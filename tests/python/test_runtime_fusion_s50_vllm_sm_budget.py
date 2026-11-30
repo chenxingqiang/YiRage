@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from serving_test_utils import serving
 from test_runtime_fusion_s36_serving_dashboard import _synthetic_combined_for_dashboard
 
@@ -87,3 +89,58 @@ def test_vllm_paged_sm_budget_three_layers(serving):
     assert payload["step_used_rf"] == [False, True]
     assert payload["paged_kv_bridged"] is True
     assert payload["engine_token_ids"] == payload["hybrid_token_ids"]
+
+
+def _valid_s50_sm_budget_report() -> dict:
+    return {
+        "version": "s50",
+        "functional_chain": "chain_c_vllm_paged_generation_sm_budget",
+        "parity_ok": True,
+        "token_match_ok": True,
+        "sm_skip_observed": True,
+        "sm_run_observed": True,
+        "paged_kv_bridged": True,
+        "decode_steps": 2,
+        "step_sm_budget": [0, 64],
+        "step_used_rf": [False, True],
+        "step_parity_ok": [True, True],
+        "step_token_match_ok": [True, True],
+        "engine_token_ids": [[1], [2]],
+        "hybrid_token_ids": [[1], [2]],
+    }
+
+
+def test_vllm_paged_sm_budget_validator_accepts_complete_report(serving):
+    serving.validate_vllm_paged_sm_budget_generation(_valid_s50_sm_budget_report())
+
+
+def test_vllm_paged_sm_budget_validator_rejects_gate_flags(serving):
+    cases = (
+        ("version", "s49", "version must be s50"),
+        ("functional_chain", "chain_c_vllm_paged_multistep", "functional_chain must be"),
+        ("parity_ok", False, "parity/token match failed"),
+        ("token_match_ok", False, "parity/token match failed"),
+        ("sm_skip_observed", False, "both skip and run"),
+        ("sm_run_observed", False, "both skip and run"),
+    )
+    for key, value, match in cases:
+        payload = _valid_s50_sm_budget_report()
+        payload[key] = value
+        with pytest.raises(ValueError, match=match):
+            serving.validate_vllm_paged_sm_budget_generation(payload)
+
+
+def test_vllm_paged_sm_budget_validator_requires_strict_kv_bridge(serving):
+    """Only the boolean True keeps paged KV attached; truthy substitutes are rejected."""
+    for bad in (False, None, 1):
+        payload = _valid_s50_sm_budget_report()
+        payload["paged_kv_bridged"] = bad
+        with pytest.raises(ValueError, match="paged KV meta must stay bridged"):
+            serving.validate_vllm_paged_sm_budget_generation(payload)
+
+
+def test_vllm_paged_sm_budget_validator_rejects_truncated_step_trace(serving):
+    payload = _valid_s50_sm_budget_report()
+    payload["step_used_rf"] = [False]
+    with pytest.raises(ValueError, match="step_used_rf length 1 != decode_steps 2"):
+        serving.validate_vllm_paged_sm_budget_generation(payload)
