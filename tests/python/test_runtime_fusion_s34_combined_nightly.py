@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 
@@ -235,6 +236,124 @@ def test_run_combined_nightly_archive_quick(serving):
     assert payload["engine_g1"]["parity_ok"] is True
     assert payload["multistep"]["token_match_ok"] is True
     assert payload["paged_multistep"]["token_match_ok"] is True
+
+
+def test_combined_archive_rejects_shell_that_claims_parity(serving):
+    """A true top-level parity flag must not admit a structurally empty nightly archive."""
+    from yirage.serving.combined_nightly_archive import (
+        validate_serving_combined_nightly_archive,
+    )
+
+    validate = validate_serving_combined_nightly_archive
+
+    missing_marker = _synthetic_combined_archive()
+    missing_marker["serving_combined_nightly_archive"] = False
+    assert "missing serving_combined_nightly_archive=true marker" in validate(missing_marker)
+
+    empty_version = _synthetic_combined_archive()
+    empty_version["version"] = ""
+    assert "missing or empty version string" in validate(empty_version)
+    numeric_version = _synthetic_combined_archive()
+    numeric_version["version"] = 34
+    assert "missing or empty version string" in validate(numeric_version)
+
+    numeric_parity = _synthetic_combined_archive()
+    numeric_parity["parity_ok"] = 1
+    assert "parity_ok must be true for combined nightly merge" in validate(numeric_parity)
+
+    short_chains = _synthetic_combined_archive()
+    short_chains["functional_chains"] = short_chains["functional_chains"][:-1]
+    assert len(short_chains["functional_chains"]) == 6
+    assert any("functional_chains must" in err for err in validate(short_chains))
+    not_a_list = _synthetic_combined_archive()
+    not_a_list["functional_chains"] = "chain_b_decode_step"
+    assert any("functional_chains must" in err for err in validate(not_a_list))
+
+    bad_decode = _synthetic_combined_archive()
+    bad_decode["decode"] = []
+    errors = validate(bad_decode)
+    assert "decode subsection must be a dict" in errors
+    assert not any(err.startswith("decode.") for err in errors)
+
+
+def test_combined_archive_prefixes_nested_subsection_failures(serving):
+    """Nested merge-gate failures stay attributable to the subsection that failed."""
+    from yirage.serving.combined_nightly_archive import (
+        validate_serving_combined_nightly_archive,
+    )
+
+    validate = validate_serving_combined_nightly_archive
+
+    decode = _synthetic_combined_archive()
+    decode["decode"]["speedup_yirage_vs_native"] = 0
+    decode["decode"]["rows"] = [{"name": "native_decode_step"}, "not-a-row"]
+    decode_errors = validate(decode)
+    assert "decode.speedup_yirage_vs_native must be a positive number" in decode_errors
+    assert "decode.rows missing yirage_rf_decode_step" in decode_errors
+
+    engine_g1 = _synthetic_combined_archive()
+    engine_g1["engine_g1"]["chains"] = [{"chain_id": "chain_d_sglang_torch"}, "not-a-chain"]
+    assert "engine_g1.missing chain_c_vllm_torch" in validate(engine_g1)
+    engine_g1["engine_g1"]["chains"] = [{"chain_id": "chain_c_vllm_torch"}]
+    assert "engine_g1.chains must include vLLM and SGLang torch paths" in validate(engine_g1)
+
+    multistep = _synthetic_combined_archive()
+    multistep["multistep"]["max_new_tokens"] = 0
+    multistep["multistep"]["native_token_ids"] = [1]
+    multistep["multistep"]["rf_token_ids"] = [1, 2]
+    multistep_errors = validate(multistep)
+    assert "multistep.max_new_tokens must be >= 1" in multistep_errors
+    assert (
+        "multistep.native_token_ids and rf_token_ids must be same-length lists"
+        in multistep_errors
+    )
+    multistep["multistep"]["max_new_tokens"] = 1.5
+    assert "multistep.max_new_tokens must be >= 1" in validate(multistep)
+
+    engine_multistep = _synthetic_combined_archive()
+    engine_multistep["engine_multistep"]["decode_steps"] = 0
+    engine_multistep["engine_multistep"]["chains"] = [
+        {"chain_id": "chain_c_vllm_torch_multistep"},
+        {"chain_id": "other"},
+    ]
+    engine_errors = validate(engine_multistep)
+    assert "engine_multistep.decode_steps must be >= 1" in engine_errors
+    assert "engine_multistep.missing chain_d_sglang_torch_multistep" in engine_errors
+
+    paged = _synthetic_combined_archive()
+    paged["paged_multistep"]["paged_kv_bridged"] = False
+    paged["paged_multistep"]["decode_steps"] = "3"
+    paged["paged_multistep"]["generation_hybrid_token_ids"] = [[1]]
+    paged_errors = validate(paged)
+    assert "paged_multistep.paged_kv_bridged must be true" in paged_errors
+    assert "paged_multistep.decode_steps must be >= 1" in paged_errors
+    assert (
+        "paged_multistep.generation_engine_token_ids and "
+        "generation_hybrid_token_ids must be same-length lists"
+    ) in paged_errors
+
+
+def test_combined_metadata_sha_tracks_canonical_payload(serving):
+    from yirage.serving.combined_nightly_archive import (
+        serving_combined_nightly_archive_metadata,
+    )
+
+    payload = _synthetic_combined_archive()
+    meta = serving_combined_nightly_archive_metadata(
+        payload, archive_path="artifacts/combined.json", validation_ok=True, quick=True
+    )
+    raw = json.dumps(payload, sort_keys=True, default=str)
+    assert meta["archive_sha256"] == hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    payload["decode"] = None
+    payload["sglang_generation"] = ["not-a-report"]
+    absent = serving_combined_nightly_archive_metadata(
+        payload, archive_path="artifacts/combined.json", validation_ok=True, quick=True
+    )
+    assert absent["decode_parity_ok"] is None
+    assert absent["sglang_generation_parity_ok"] is None
+    assert absent["sglang_generation_token_match_ok"] is None
+    assert absent["sglang_native_generation_parity_ok"] is None
 
 
 def test_combined_metadata_paged_sm_budget_defaults_none(serving):
