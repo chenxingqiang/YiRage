@@ -24,6 +24,32 @@ def capsule_name_for_layer(layer_id: int) -> str:
     return f"mlp_layer_{layer_id}"
 
 
+def engine_mlp_respecting_radix(layer, hidden, radix_hit_mask):
+    """Engine MLP for rows the capsule did not run, leaving Radix hits unchanged.
+
+    An SM-budget skip still carries the step's ``radix_hit_mask``. All-hit rows
+    stay at ``hidden``; only miss rows take ``layer.mlp_forward``. A full-batch
+    MLP here would recompute prefix-cache hits.
+    """
+    if radix_hit_mask is None:
+        return layer.mlp_forward(hidden)
+    from .radix_meta import (
+        apply_radix_shrink,
+        infer_batch_size_from_hidden,
+        parse_radix_hit_mask,
+    )
+
+    radix = parse_radix_hit_mask(
+        radix_hit_mask,
+        batch_size=infer_batch_size_from_hidden(hidden),
+    )
+    if radix is None or not radix.any_hit:
+        return layer.mlp_forward(hidden)
+    if radix.all_hit:
+        return hidden
+    return apply_radix_shrink(hidden, radix, layer.mlp_forward)
+
+
 def build_layer_mlp_capsule(
     layer,
     *,
@@ -126,8 +152,9 @@ class RuntimeFusionMlpLayerOverride:
                 return LayerForwardResult(
                     hidden=h, rf=result, used_rf_mlp=False, layer_id=self.layer.layer_id
                 )
-            # RF skipped (SM budget / internal policy) → engine owns MLP.
-            out = self.layer.mlp_forward(h)
+            # RF skipped (SM budget / internal policy). Miss rows use the engine
+            # MLP; Radix hits stay unchanged.
+            out = engine_mlp_respecting_radix(self.layer, h, meta.radix_hit_mask)
             return LayerForwardResult(
                 hidden=out, rf=result, used_rf_mlp=False, layer_id=self.layer.layer_id
             )
@@ -174,7 +201,7 @@ class RuntimeFusionMlpLayerOverride:
                 return LayerForwardResult(
                     hidden=h, rf=result, used_rf_mlp=False, layer_id=self.layer.layer_id
                 )
-            out = self.layer.mlp_forward(h)
+            out = engine_mlp_respecting_radix(self.layer, h, meta.radix_hit_mask)
             return LayerForwardResult(
                 hidden=out, rf=result, used_rf_mlp=False, layer_id=self.layer.layer_id
             )
