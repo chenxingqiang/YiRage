@@ -144,3 +144,102 @@ def test_dashboard_validate_accepts_archive_without_sm_budget_row(serving):
         markdown_document=md_doc,
     )
     assert errors == []
+
+
+def test_dashboard_artifact_bundle_rejects_sibling_drift(serving):
+    import html as html_lib
+
+    from yirage.serving.serving_dashboard import (
+        build_serving_dashboard_from_combined_archive,
+        render_serving_dashboard_html,
+        render_serving_dashboard_markdown,
+        validate_serving_dashboard_artifact_bundle,
+    )
+
+    report = build_serving_dashboard_from_combined_archive(_synthetic_combined_for_dashboard())
+    payload = report.to_dict()
+    html_doc = render_serving_dashboard_html(report)
+    md_doc = render_serving_dashboard_markdown(report)
+
+    stale_version = validate_serving_dashboard_artifact_bundle(
+        json_payload=payload,
+        html_document=html_doc.replace(report.version, "s0", 1),
+    )
+    assert "html version mismatch with dashboard json" in stale_version
+    assert "html archive_version mismatch with dashboard json" not in stale_version
+
+    stale_archive = validate_serving_dashboard_artifact_bundle(
+        json_payload=payload,
+        html_document=html_doc.replace(report.archive_version, "s0", 1),
+    )
+    assert "html archive_version mismatch with dashboard json" in stale_archive
+    assert "html version mismatch with dashboard json" not in stale_archive
+
+    stale_markdown = validate_serving_dashboard_artifact_bundle(
+        json_payload=payload,
+        markdown_document=md_doc.replace(f"`{report.version}`", "`s0`", 1),
+    )
+    assert "markdown version mismatch with dashboard json" in stale_markdown
+
+    missing_table = validate_serving_dashboard_artifact_bundle(
+        json_payload=payload,
+        markdown_document=md_doc.replace("| Section |", "| Section"),
+    )
+    assert "markdown.markdown missing marker: '| Section |'" in missing_table
+    assert "markdown version mismatch with dashboard json" not in missing_table
+
+    empty = validate_serving_dashboard_artifact_bundle(
+        json_payload=payload,
+        html_document="   ",
+        markdown_document="\n",
+    )
+    assert "html.html document is empty" in empty
+    assert "html version mismatch with dashboard json" in empty
+    assert "html archive_version mismatch with dashboard json" in empty
+    assert "markdown.markdown document is empty" in empty
+    assert "markdown version mismatch with dashboard json" in empty
+    assert not any("missing marker" in item for item in empty)
+
+    escaped_payload = dict(payload)
+    escaped_payload["version"] = "s50<script>"
+    escaped_payload["archive_version"] = "s38&amp;"
+    shell = (
+        "<!DOCTYPE html> Serving Loop Dashboard <table> "
+        'class="badge pass" Functional chains '
+    )
+    escaped_html = shell + (
+        f"{html_lib.escape(escaped_payload['version'])} "
+        f"{html_lib.escape(escaped_payload['archive_version'])}"
+    )
+    assert (
+        validate_serving_dashboard_artifact_bundle(
+            json_payload=escaped_payload,
+            html_document=escaped_html,
+        )
+        == []
+    )
+    raw_html = shell + f"{escaped_payload['version']} {escaped_payload['archive_version']}"
+    raw_errors = validate_serving_dashboard_artifact_bundle(
+        json_payload=escaped_payload,
+        html_document=raw_html,
+    )
+    assert "html version mismatch with dashboard json" in raw_errors
+    assert "html archive_version mismatch with dashboard json" in raw_errors
+
+
+def test_load_combined_archive_rejects_non_object(tmp_path, serving):
+    from yirage.serving.serving_dashboard import load_combined_archive
+
+    path = tmp_path / "archive.json"
+    path.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="combined archive root must be a JSON object"):
+        load_combined_archive(str(path))
+    path.write_text('"s50"', encoding="utf-8")
+    with pytest.raises(ValueError, match="combined archive root must be a JSON object"):
+        load_combined_archive(str(path))
+
+    payload = _synthetic_combined_for_dashboard()
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    loaded = load_combined_archive(str(path))
+    assert loaded["serving_combined_nightly_archive"] is True
+    assert loaded["version"] == payload["version"]
