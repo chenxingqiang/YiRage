@@ -71,3 +71,13 @@ def test_yirage_core_full_layer_auto_entry(yirage_serving):
 
 def test_rf_inspect_version_s14(yirage_serving):
     assert yirage_serving.RuntimeFusion([]).inspect()["version"] == "s50"
+
+
+def test_yirage_cpu_full_layer_e2e_rejects_non_decode_batch(serving, monkeypatch):
+    """Batch other than 1 must fail before a yirage_cpu runner is built."""
+    import yirage.serving.yirage_core_e2e as e2e
+
+    monkeypatch.setattr(e2e, "require_yirage_core", lambda: None)
+    for batch in (0, 2):
+        with pytest.raises(ValueError, match=rf"batch=1 decode shape, got batch={batch}"):
+            e2e.run_yirage_core_full_layer_e2e(batch=batch, bench=False)

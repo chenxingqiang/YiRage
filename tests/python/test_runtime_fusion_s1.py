@@ -154,6 +154,75 @@ def test_runtime_fusion_rejects_duplicate_capsule_names(serving):
         rf.register(second)
 
 
+def test_mlp_capsule_rejects_bad_plan_and_weight_layout(serving, torch):
+    """Wrong FusionPlan kind or weight orientation must fail before a matmul."""
+    hidden, intermediate = 4, 8
+    plan = serving.FusionPlan.mlp(
+        hidden_size=hidden,
+        intermediate_size=intermediate,
+        backend=serving.BACKEND_TORCH,
+    )
+
+    def build(**overrides):
+        weights = {
+            "rms_weight": torch.ones(hidden),
+            "w_gate": torch.ones(hidden, intermediate),
+            "w_up": torch.ones(hidden, intermediate),
+            "w_down": torch.ones(intermediate, hidden),
+        }
+        weights.update(overrides)
+        return serving.MlpFusionCapsule(plan, **weights)
+
+    attn = serving.FusionPlan(
+        name="attn",
+        kind="attn_tile",
+        hidden_size=hidden,
+        intermediate_size=intermediate,
+        backend=serving.BACKEND_TORCH,
+    )
+    with pytest.raises(ValueError, match="plan.kind"):
+        serving.MlpFusionCapsule(
+            attn,
+            rms_weight=torch.ones(hidden),
+            w_gate=torch.ones(hidden, intermediate),
+            w_up=torch.ones(hidden, intermediate),
+            w_down=torch.ones(intermediate, hidden),
+        )
+
+    missing_intermediate = serving.FusionPlan(
+        name="mlp",
+        kind="mlp",
+        hidden_size=hidden,
+        intermediate_size=None,
+        backend=serving.BACKEND_TORCH,
+    )
+    with pytest.raises(ValueError, match="intermediate_size"):
+        serving.MlpFusionCapsule(
+            missing_intermediate,
+            rms_weight=torch.ones(hidden),
+            w_gate=torch.ones(hidden, intermediate),
+            w_up=torch.ones(hidden, intermediate),
+            w_down=torch.ones(intermediate, hidden),
+        )
+
+    with pytest.raises(ValueError, match=r"rms_weight shape"):
+        build(rms_weight=torch.ones(hidden + 1))
+    with pytest.raises(ValueError, match=r"w_gate shape"):
+        build(w_gate=torch.ones(intermediate, hidden))
+    with pytest.raises(ValueError, match=r"w_up shape"):
+        build(w_up=torch.ones(hidden, intermediate + 1))
+    with pytest.raises(ValueError, match=r"w_down shape"):
+        build(w_down=torch.ones(hidden, intermediate))
+
+    cap = build()
+    with pytest.raises(KeyError, match="hidden"):
+        cap.execute({})
+    with pytest.raises(ValueError, match="rank-2"):
+        cap.execute({"hidden": torch.randn(hidden)})
+    with pytest.raises(ValueError, match="rank-2"):
+        cap.execute({"hidden": torch.randn(2, 3, hidden)})
+
+
 def test_mlp_capsule_batch1_matches_oracle(serving, torch):
     cap = serving.MlpFusionCapsule.from_random(
         hidden_size=16, intermediate_size=32, seed=3, backend=serving.BACKEND_TORCH
