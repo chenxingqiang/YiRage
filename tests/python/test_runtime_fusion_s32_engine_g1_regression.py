@@ -66,6 +66,111 @@ def test_validate_engine_g1_regression_rejects_bad_parity(serving):
     assert any("parity_ok" in e for e in errors)
 
 
+def test_g1_native_exception_stays_off_the_torch_gate(serving, monkeypatch):
+    """A crashing optional native tier records an error payload and must not
+    append a chain or flip the torch merge gate.
+
+    ``native_parity_ok`` stays None: the failure happened before a native chain
+    existed. Treating the exception as a failed chain, or folding it into
+    ``parity_ok``, would fail CPU cert whenever the wheel cannot serve e2e.
+    """
+    from yirage.serving import engine_g1_regression as g1
+
+    monkeypatch.setattr(g1, "is_vllm_available", lambda: True)
+    monkeypatch.setattr(g1, "is_sglang_available", lambda: True)
+
+    def _boom(**_kwargs):
+        raise RuntimeError("native wheel cannot serve this forward")
+
+    monkeypatch.setattr(g1, "run_vllm_qwen2_mlp_rf_e2e", _boom)
+    monkeypatch.setattr(g1, "run_sglang_qwen2_mlp_rf_e2e", _boom)
+
+    report = g1.run_engine_g1_regression(quick=True, try_native=True, version="s32")
+    assert report.parity_ok is True
+    assert report.native_parity_ok is None
+    assert report.vllm_native_available is True
+    assert report.sglang_native_available is True
+    assert report.vllm_native == {"parity_ok": False, "error": "native_vllm_e2e_failed"}
+    assert report.sglang_native == {"parity_ok": False, "error": "native_sglang_e2e_failed"}
+    assert {c.chain_id for c in report.chains} == {
+        "chain_c_vllm_torch",
+        "chain_d_sglang_torch",
+    }
+    assert all(c.parity_ok for c in report.chains)
+    assert g1.validate_serving_engine_g1_regression(report.to_dict()) == []
+
+
+def test_g1_native_false_parity_is_separate_from_torch_gate(serving, monkeypatch):
+    """A native report with parity_ok False is recorded, and the torch gate stays true.
+
+    The archive validator still accepts that payload. A truthy non-bool
+    ``parity_ok`` (``1``) and a missing torch chain id are rejected.
+    """
+    from yirage.serving import engine_g1_regression as g1
+
+    class _Native:
+        def __init__(self, plugin: str) -> None:
+            self.parity_ok = False
+            self.plugin = plugin
+
+        def to_dict(self):
+            return {"parity_ok": False, "plugin": self.plugin}
+
+    monkeypatch.setattr(g1, "is_vllm_available", lambda: True)
+    monkeypatch.setattr(g1, "is_sglang_available", lambda: False)
+    monkeypatch.setattr(
+        g1,
+        "run_vllm_qwen2_mlp_rf_e2e",
+        lambda **_kwargs: _Native("vllm_native"),
+    )
+
+    report = g1.run_engine_g1_regression(quick=True, try_native=True, version="s32")
+    assert report.parity_ok is True
+    assert report.native_parity_ok is False
+    assert report.sglang_native is None
+    assert report.sglang_native_available is False
+    native = [c for c in report.chains if c.engine == "vllm_native"]
+    torch_chains = [c for c in report.chains if c.engine == "torch_surrogate"]
+    assert len(native) == 1
+    assert native[0].chain_id == "chain_c_vllm_native"
+    assert native[0].parity_ok is False
+    assert len(torch_chains) == 2
+    assert all(c.parity_ok for c in torch_chains)
+
+    payload = report.to_dict()
+    assert g1.validate_serving_engine_g1_regression(payload) == []
+
+    numeric = dict(payload)
+    numeric["parity_ok"] = 1
+    assert (
+        "parity_ok must be true for G1 regression archive"
+        in g1.validate_serving_engine_g1_regression(numeric)
+    )
+
+    unmarked = dict(payload)
+    unmarked["serving_engine_g1_regression"] = False
+    assert any(
+        "marker" in err
+        for err in g1.validate_serving_engine_g1_regression(unmarked)
+    )
+
+    short = dict(payload)
+    short["chains"] = [c for c in payload["chains"] if c["chain_id"] == "chain_c_vllm_torch"]
+    assert (
+        "chains must include vLLM and SGLang torch paths"
+        in g1.validate_serving_engine_g1_regression(short)
+    )
+    both_ids_missing_sglang = {
+        "serving_engine_g1_regression": True,
+        "parity_ok": True,
+        "chains": [{"chain_id": "chain_c_vllm_torch"}, "not-a-chain"],
+    }
+    assert (
+        "missing chain_d_sglang_torch"
+        in g1.validate_serving_engine_g1_regression(both_ids_missing_sglang)
+    )
+
+
 def test_cpu_cert_manifest_s32_contract():
     from yirage.serving.cpu_cert import serving_cpu_cert_manifest
 

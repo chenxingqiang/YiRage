@@ -83,12 +83,13 @@ class EngineNativeMultistepReport:
 
 def validate_serving_engine_native_multistep_bench(payload: Dict[str, Any]) -> List[str]:
     errors: List[str] = []
-    if not payload.get("serving_engine_native_multistep_bench"):
+    if payload.get("serving_engine_native_multistep_bench") is not True:
         errors.append("missing serving_engine_native_multistep_bench=true marker")
     if payload.get("parity_ok") is not True:
         errors.append("parity_ok must be true (torch multistep chains required)")
     steps = payload.get("decode_steps")
-    if not isinstance(steps, int) or steps < 1:
+    # bool is a subclass of int; JSON true must not count as one decode step.
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
         errors.append("decode_steps must be >= 1")
     chains = payload.get("chains")
     if not isinstance(chains, list) or len(chains) < 2:
