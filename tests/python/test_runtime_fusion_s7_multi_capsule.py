@@ -241,6 +241,31 @@ def test_split_override_partial_budget_falls_back_to_engine_mlp(serving, torch):
     assert not torch.allclose(result.hidden, post_attn)
 
 
+def test_split_override_partial_budget_keeps_radix_hit_rows(serving, torch):
+    """A partial pipeline fallback must not MLP prefix-cache hits."""
+    layer = serving.TorchDecoderLayer(1, hidden_size=8, intermediate_size=16, seed=7)
+    override = serving.RuntimeFusionSplitMlpLayerOverride(
+        layer, backend=serving.BACKEND_TORCH
+    )
+    torch.manual_seed(9)
+    x = torch.randn(2, 8, dtype=torch.float32, device=layer.device)
+    extras = {"total_sms": 16, "reserved_aux_sms": 4}
+    meta = {"radix_hit_mask": [True, False], "sm_budget": 1, "extras": extras}
+    with torch.no_grad():
+        post = layer.attention_forward(x)
+        result = override.forward(x, rf_meta=meta)
+        expected = post.clone()
+        expected[1:2] = layer.mlp_forward(post[1:2])
+    assert result.used_rf_mlp is False
+    assert result.rf is not None
+    assert result.rf.ran == [serving.split_mlp_gate_up_name(1)]
+    assert serving.split_mlp_down_name(1) in result.rf.skipped
+    assert result.rf.skipped_radix == []
+    assert torch.allclose(result.hidden, expected, rtol=1e-5, atol=1e-6)
+    assert torch.allclose(result.hidden[0], post[0])
+    assert not torch.allclose(result.hidden[0], layer.mlp_forward(post)[0])
+
+
 def test_split_override_all_hit_radix_is_post_attention_identity(serving, torch):
     layer = serving.TorchDecoderLayer(0, hidden_size=8, intermediate_size=16, seed=8)
     override = serving.RuntimeFusionSplitMlpLayerOverride(
