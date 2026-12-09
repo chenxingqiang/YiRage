@@ -188,6 +188,103 @@ def test_cpu_cert_manifest_s42_contract():
     assert "s42_contract" in names
 
 
+def test_bundle_allow_partial_keeps_subsection_content_errors(serving):
+    """Partial mode drops only missing-section noise; a bad present section still fails."""
+    from yirage.serving.serving_nightly_bundle import (
+        validate_serving_combined_nightly_bundle,
+    )
+
+    shell = {
+        "serving_combined_nightly_archive": True,
+        "version": "s45",
+        "parity_ok": True,
+        "quick": True,
+        "functional_chains": ["chain_b_decode_step"],
+    }
+    strict = validate_serving_combined_nightly_bundle(archive_payload=shell)
+    assert any("functional_chains must" in err for err in strict)
+    assert any(err.endswith("subsection must be a dict") for err in strict)
+    assert validate_serving_combined_nightly_bundle(
+        archive_payload=shell, allow_partial=True
+    ) == []
+
+    bundle = _synthetic_bundle_artifacts(version="s45")
+    bad = bundle["archive"]
+    bad["decode"]["speedup_yirage_vs_native"] = -1
+    bad["parity_ok"] = False
+    errors = validate_serving_combined_nightly_bundle(
+        archive_payload=bad, allow_partial=True
+    )
+    assert "decode.speedup_yirage_vs_native must be a positive number" in errors
+    assert "parity_ok must be true for combined nightly merge" in errors
+    assert not any(err.endswith("subsection must be a dict") for err in errors)
+
+
+def test_bundle_rejects_mismatched_archive_sha(serving):
+    from yirage.serving.serving_nightly_bundle import (
+        validate_serving_combined_nightly_bundle,
+    )
+
+    bundle = _synthetic_bundle_artifacts(version="s45")
+    bad_meta = dict(bundle["archive_meta"])
+    bad_meta["archive_sha256"] = "0" * 64
+    errors = validate_serving_combined_nightly_bundle(
+        archive_payload=bundle["archive"],
+        archive_metadata=bad_meta,
+    )
+    assert "archive_metadata archive_sha256 mismatch with combined archive payload" in errors
+
+    matched = validate_serving_combined_nightly_bundle(
+        archive_payload=bundle["archive"],
+        archive_metadata=bundle["archive_meta"],
+    )
+    assert not any("archive_sha256" in err for err in matched)
+
+
+def test_bundle_metadata_and_ci_contract_reject_incomplete_sidecars(serving):
+    from yirage.serving.serving_nightly_bundle import (
+        serving_combined_nightly_bundle_metadata,
+        serving_nightly_bundle_ci_contract,
+        validate_serving_combined_nightly_bundle_metadata,
+        validate_serving_nightly_bundle_ci_contract,
+    )
+
+    bundle = _synthetic_bundle_artifacts(version="s45")
+    meta = serving_combined_nightly_bundle_metadata(
+        archive_payload=bundle["archive"],
+        archive_metadata=bundle["archive_meta"],
+        dashboard_metadata=bundle["dashboard_meta"],
+        validation_ok=True,
+        archive_path="artifacts/serving-combined-nightly.json",
+        archive_meta_path="artifacts/serving-combined-nightly.meta.json",
+        dashboard_json_path="artifacts/serving-dashboard.json",
+        dashboard_meta_path="artifacts/serving-dashboard.meta.json",
+    )
+    broken = dict(meta)
+    broken.pop("serving_combined_nightly_bundle_metadata")
+    broken.pop("archive_sha256")
+    broken["validation_ok"] = 1
+    broken["dashboard_json_sha256"] = None
+    broken.pop("sglang_sm_budget_run_observed")
+    broken.pop("vllm_paged_sm_budget_parity_ok")
+    errors = validate_serving_combined_nightly_bundle_metadata(broken)
+    assert "missing serving_combined_nightly_bundle_metadata marker" in errors
+    assert "validation_ok must be true" in errors
+    assert "archive_sha256 must be present" in errors
+    assert "dashboard_json_sha256 must be present" in errors
+    assert "sglang_sm_budget_run_observed must be present" in errors
+    assert "vllm_paged_sm_budget_parity_ok must be present" in errors
+
+    contract = dict(serving_nightly_bundle_ci_contract())
+    contract["serving_nightly_bundle_ci_contract"] = False
+    contract["artifact_files"] = contract["artifact_files"][:6]
+    contract["make_profile_target"] = None
+    contract_errors = validate_serving_nightly_bundle_ci_contract(contract)
+    assert "missing serving_nightly_bundle_ci_contract marker" in contract_errors
+    assert "artifact_files must list all nightly bundle outputs" in contract_errors
+    assert "make_profile_target must be a string" in contract_errors
+
+
 def test_bundle_metadata_sm_budget_absent_is_none(serving):
     from yirage.serving.combined_nightly_archive import (
         serving_combined_nightly_archive_metadata,

@@ -101,14 +101,14 @@ def test_vllm_hook_raises_without_package(serving):
 
 
 def test_split_gate_up_weights_halves_transposed_fused_proj(serving):
-    serving.require_torch()
-    import torch
     """vLLM 0.26 stores fused gate_up as [2F, H]. The fallback needs [H, F] halves.
 
     Splitting before the transpose, or on an odd fused width, feeds the residual
     MLP reference a swapped or truncated gate and the S51 fallback matches the
     wrong function.
     """
+    serving.require_torch()
+    import torch
     from yirage.serving.vllm_plugin import _split_gate_up_weights
 
     class _Linear:
