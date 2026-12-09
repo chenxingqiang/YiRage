@@ -35,11 +35,17 @@ jobs:
       - name: Install Python dependencies
         run: |
           python3 -m pip install --upgrade pip
-          # pytest lives on PyPI. `--index-url` replaces that index, and the
-          # PyTorch CPU wheel index does not host pytest, so the gate exited
-          # here before any cert test (Actions run 44114956773).
-          python3 -m pip install pytest
-          python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          # pytest and numpy are on PyPI. The CPU torch index replaces that
+          # index and does not host them (Actions run 44114956773 stopped
+          # before cert tests; G1 later failed on a missing numpy import).
+          python3 -m pip install pytest numpy \
+            --index-url https://pypi.org/simple
+          python3 -m pip install torch \
+            --index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update
+          sudo apt-get install -y python3-cairo
+          python3 -m pip check
+          python3 -c "import pytest, numpy, torch; print(torch.__version__)"
 
       - name: Install vLLM CPU wheel + transformers
         run: bash scripts/setup_serving_vllm_cpu.sh

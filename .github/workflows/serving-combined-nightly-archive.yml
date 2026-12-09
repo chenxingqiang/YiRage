@@ -102,10 +102,14 @@ jobs:
       - name: Install Python dependencies
         run: |
           python3 -m pip install --upgrade pip
-          # pytest is on PyPI. --index-url replaces that index, and the
-          # PyTorch CPU wheel index does not host pytest.
-          python3 -m pip install pytest
-          python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python3 -m pip install pytest numpy \
+            --index-url https://pypi.org/simple
+          python3 -m pip install torch \
+            --index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update
+          sudo apt-get install -y python3-cairo
+          python3 -m pip check
+          python3 -c "import pytest, numpy, torch; print(torch.__version__)"
 
       - name: S34–S45 combined archive + dashboard contract
         env:
