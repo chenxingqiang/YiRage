@@ -194,3 +194,146 @@ def test_dashboard_row_for_vllm_paged_sm_budget(serving):
     assert row.parity_ok is True
     assert "sm_skip_observed" in row.metrics
     assert "paged_kv_bridged" in row.metrics
+
+
+def test_dashboard_validator_rejects_incomplete_payload(serving):
+    from yirage.serving.serving_dashboard import (
+        build_serving_dashboard_from_combined_archive,
+        validate_serving_dashboard,
+    )
+
+    good = build_serving_dashboard_from_combined_archive(
+        _synthetic_combined_for_dashboard()
+    ).to_dict()
+    assert validate_serving_dashboard(good) == []
+
+    cases = []
+    missing_marker = dict(good)
+    missing_marker["serving_dashboard"] = False
+    cases.append((missing_marker, "missing serving_dashboard=true marker"))
+
+    for version in ("", 50):
+        bad_version = dict(good)
+        bad_version["version"] = version
+        cases.append((bad_version, "missing dashboard version"))
+
+    for archive_version in (None, 38):
+        bad_archive_version = dict(good)
+        bad_archive_version["archive_version"] = archive_version
+        cases.append((bad_archive_version, "missing archive_version"))
+
+    empty_rows = dict(good)
+    empty_rows["rows"] = []
+    cases.append((empty_rows, "rows must be a non-empty list"))
+    rows_not_list = dict(good)
+    rows_not_list["rows"] = {"section": "decode"}
+    cases.append((rows_not_list, "rows must be a non-empty list"))
+
+    for flag in (False, 1, "true"):
+        bad_gate = dict(good)
+        bad_gate["merge_gate_ok"] = flag
+        cases.append(
+            (bad_gate, "merge_gate_ok must be true when dashboard built from valid archive")
+        )
+
+    for payload, expected in cases:
+        errors = validate_serving_dashboard(payload)
+        assert expected in errors, (expected, errors)
+
+
+def test_dashboard_optional_section_flags_fail_the_row(serving):
+    from yirage.serving.serving_dashboard import (
+        _row_from_subsection,
+        build_serving_dashboard_from_combined_archive,
+    )
+
+    archive = _synthetic_combined_for_dashboard()
+    archive["vllm_paged_sm_budget"] = {
+        "parity_ok": True,
+        "token_match_ok": True,
+        "sm_skip_observed": False,
+        "sm_run_observed": True,
+        "paged_kv_bridged": True,
+        "functional_chain": "",
+        "decode_steps": 2,
+    }
+    report = build_serving_dashboard_from_combined_archive(archive)
+    row = next(item for item in report.rows if item.section == "vllm_paged_sm_budget")
+    assert report.merge_gate_ok is True
+    assert row.parity_ok is False
+    assert row.functional_chain == "chain_c_vllm_paged_generation_sm_budget"
+    assert report.parity_ok is False
+
+    numeric = _row_from_subsection(
+        "vllm_paged_sm_budget",
+        "chain_c_vllm_paged_generation_sm_budget",
+        {
+            "parity_ok": True,
+            "token_match_ok": 1,
+            "sm_skip_observed": True,
+            "sm_run_observed": True,
+            "paged_kv_bridged": True,
+        },
+        parity_keys=(
+            "parity_ok",
+            "token_match_ok",
+            "sm_skip_observed",
+            "sm_run_observed",
+            "paged_kv_bridged",
+        ),
+    )
+    assert numeric.parity_ok is False
+    assert numeric.metrics["present"] is True
+
+    absent = _row_from_subsection("decode", "chain_b_decode_step", ["not-a-section"])
+    assert absent.parity_ok is False
+    assert absent.metrics == {"present": False}
+
+    named = _synthetic_combined_for_dashboard()
+    named["sglang_generation"] = {
+        "parity_ok": True,
+        "token_match_ok": True,
+        "functional_chain": "chain_custom",
+    }
+    named_report = build_serving_dashboard_from_combined_archive(named)
+    custom = next(item for item in named_report.rows if item.section == "sglang_generation")
+    assert custom.functional_chain == "chain_custom"
+    assert custom.parity_ok is True
+    assert named_report.parity_ok is True
+
+    unnamed = _synthetic_combined_for_dashboard()
+    unnamed["sglang_generation"] = {
+        "parity_ok": True,
+        "token_match_ok": True,
+        "functional_chain": 0,
+    }
+    unnamed_report = build_serving_dashboard_from_combined_archive(unnamed)
+    fallback = next(item for item in unnamed_report.rows if item.section == "sglang_generation")
+    assert fallback.functional_chain == "chain_d_sglang_forward_batch_generation"
+
+
+def test_dashboard_allow_partial_keeps_content_errors(serving):
+    from yirage.serving.serving_dashboard import build_serving_dashboard_from_combined_archive
+
+    partial = {
+        "serving_combined_nightly_archive": True,
+        "version": "s36",
+        "parity_ok": True,
+        "quick": True,
+        "functional_chains": ["chain_c_vllm_torch"],
+        "engine_g1": {
+            "serving_engine_g1_regression": True,
+            "parity_ok": False,
+            "chains": [
+                {"chain_id": "chain_c_vllm_torch"},
+                {"chain_id": "chain_d_sglang_torch"},
+            ],
+        },
+    }
+    report = build_serving_dashboard_from_combined_archive(partial, allow_partial=True)
+    assert report.merge_gate_ok is False
+    assert report.parity_ok is False
+    assert len(report.rows) == 1
+    assert report.rows[0].section == "engine_g1"
+    assert report.rows[0].parity_ok is False
+    assert report.functional_chains == ["chain_c_vllm_torch"]

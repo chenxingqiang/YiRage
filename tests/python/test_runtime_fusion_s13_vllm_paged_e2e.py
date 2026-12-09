@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from serving_test_utils import serving, torch  # noqa: F401
@@ -18,6 +19,45 @@ def test_vllm_paged_kv_batch_spec_meta(serving):
     meta = spec.as_rf_meta()
     assert "paged_kv" in meta["extras"]
     assert meta["extras"]["paged_kv"]["paged_kv_indptr"] == [0, 2, 4]
+
+
+def test_paged_kv_batch_spec_keeps_engine_quota_and_trims_pages(serving):
+    """The paged spec is the meta vLLM steps actually pass into RF.
+
+    A zero SM budget must stay zero, caller quota must replace the 108/8
+    default, and indices must stop at the pages ``seq_len`` needs.
+    """
+    tables = [[10, 11, 12, -1, 99], [7, 8, 9, -1, -1]]
+    spec = serving.VllmPagedKvBatchSpec(
+        block_tables=tables,
+        seq_lens=[20, 16],
+        page_size=16,
+    )
+    caller = {"total_sms": 32, "reserved_aux_sms": 4, "note": "engine"}
+    meta = spec.as_rf_meta(sm_budget=0, extras=caller)
+    assert meta is not caller
+    assert meta["sm_budget"] == 0
+    assert meta["page_size"] == 16
+    assert meta["extras"]["total_sms"] == 32
+    assert meta["extras"]["reserved_aux_sms"] == 4
+    assert meta["extras"]["note"] == "engine"
+    assert meta["extras"]["page_size"] == 16
+    assert caller == {"total_sms": 32, "reserved_aux_sms": 4, "note": "engine"}
+
+    paged = meta["extras"]["paged_kv"]
+    assert paged["paged_kv_indptr"] == [0, 2, 3]
+    assert paged["paged_kv_indices"] == [10, 11, 7]
+    assert paged["paged_kv_last_page_len"] == [4, 16]
+    assert paged["seq_lens"] == [20, 16]
+    np.testing.assert_array_equal(meta["extras"]["paged_kv_indptr"], [0, 2, 3])
+    np.testing.assert_array_equal(meta["block_tables"], tables)
+
+    with pytest.raises(ValueError, match="needs >="):
+        serving.VllmPagedKvBatchSpec(
+            block_tables=[[1, -1, 2]],
+            seq_lens=[48],
+            page_size=16,
+        ).as_rf_meta()
 
 
 def test_torch_vllm_paged_full_layer_e2e(serving):
