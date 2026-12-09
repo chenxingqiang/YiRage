@@ -85,6 +85,43 @@ def test_multilayer_torch_generation_parity(serving):
     assert serving.validate_serving_vllm_paged_multistep_bench(report.to_dict()) == []
 
 
+def test_paged_multistep_validator_rejects_failed_generation_gate(serving):
+    """S46 made generation parity part of the paged multistep merge gate."""
+    payload = _synthetic_paged_multistep_generation()
+    payload["generation_parity_ok"] = False
+    payload["generation_token_match_ok"] = 1
+    payload["generation_hybrid_token_ids"] = payload["generation_hybrid_token_ids"][:-1]
+    payload["paged_kv_bridged"] = False
+    payload["decode_steps"] = 0
+    errors = serving.validate_serving_vllm_paged_multistep_bench(payload)
+    assert "generation_parity_ok must be true" in errors
+    assert "generation_token_match_ok must be true" in errors
+    assert any(
+        "generation_engine_token_ids" in err and "generation_hybrid_token_ids" in err
+        for err in errors
+    )
+    assert "paged_kv_bridged must be true" in errors
+    assert "decode_steps must be >= 1" in errors
+
+
+def test_paged_multistep_validator_requires_generation_fields(serving):
+    payload = _synthetic_paged_multistep_generation()
+    for key in (
+        "generation_parity_ok",
+        "generation_token_match_ok",
+        "generation_engine_token_ids",
+        "generation_hybrid_token_ids",
+    ):
+        del payload[key]
+    errors = serving.validate_serving_vllm_paged_multistep_bench(payload)
+    assert "generation_parity_ok must be true" in errors
+    assert "generation_token_match_ok must be true" in errors
+    assert any(
+        "generation_engine_token_ids" in err and "generation_hybrid_token_ids" in err
+        for err in errors
+    )
+
+
 def test_cpu_cert_manifest_s46_contract():
     from yirage.serving.cpu_cert import serving_cpu_cert_manifest
 

@@ -187,6 +187,9 @@ def build_sglang_rf_step_meta(
     merged_extras = dict(out.get("extras") or {})
     if extras:
         merged_extras.update(dict(extras))
+    # Attach reads extras from ``out``. Keep the merged engine extras there so
+    # a later paged/radix rebuild cannot drop SM quota, notes, or slot_mapping.
+    out["extras"] = merged_extras
 
     if block_tables is not None and seq_lens is not None:
         from .kv_meta import attach_paged_kv_to_step_meta
