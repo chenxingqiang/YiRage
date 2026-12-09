@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "backend/backend_interface.h"
@@ -33,7 +32,7 @@ namespace backend {
 
 /**
  * @brief Singleton registry for managing backend implementations
- * 
+ *
  * This class maintains a registry of all available backends and provides
  * methods to query, retrieve, and manage them.
  */
@@ -150,7 +149,7 @@ private:
 
 /**
  * @brief Helper macro to register a backend at program startup
- * 
+ *
  * Usage:
  *   REGISTER_BACKEND(CUDABackend);
  */
@@ -162,9 +161,8 @@ private:
           std::make_unique<BackendClass>());                                   \
     }                                                                          \
   };                                                                           \
-  static BackendClass##Registrar g_##BackendClass##_registrar;                \
+  static BackendClass##Registrar g_##BackendClass##_registrar;                 \
   }
 
 } // namespace backend
 } // namespace yirage
-

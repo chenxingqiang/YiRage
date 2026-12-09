@@ -46,8 +46,7 @@ DTensor *Graph::rms_norm(DTensor const *input,
   return &op->output_tensors[0];
 }
 
-DTensor Graph::rms_norm(DTensor const &input,
-                        DTensor const &elementwise_affine,
+DTensor Graph::rms_norm(DTensor const &input, DTensor const &elementwise_affine,
                         std::vector<int> const &normalized_shape) {
   KNOperator *op =
       create_rms_norm_op(input, elementwise_affine, normalized_shape);
@@ -70,8 +69,8 @@ DTensor *Graph::rms_norm(DTensor const *input,
 }
 
 KNOperator *
-    Graph::create_rms_norm_op(DTensor const &input,
-                              std::vector<int> const &normalized_shape) {
+Graph::create_rms_norm_op(DTensor const &input,
+                          std::vector<int> const &normalized_shape) {
   int num_norm_dims = normalized_shape.size();
   if (num_norm_dims > input.num_dims) {
     return nullptr;
@@ -90,16 +89,15 @@ KNOperator *
 }
 
 KNOperator *
-    Graph::create_rms_norm_op(DTensor const &input,
-                              DTensor const &elementwise_affine,
-                              std::vector<int> const &normalized_shape) {
+Graph::create_rms_norm_op(DTensor const &input,
+                          DTensor const &elementwise_affine,
+                          std::vector<int> const &normalized_shape) {
   // We currently only allow normalizing the last dimension
   KNOperator *op = new KNRMSNormOp(this, input, normalized_shape);
   return op;
 }
 
-KNRMSNormOp::KNRMSNormOp(Graph *_kgraph,
-                         DTensor const &input,
+KNRMSNormOp::KNRMSNormOp(Graph *_kgraph, DTensor const &input,
                          std::vector<int> const &normalized_shape)
     : KNOperator(_kgraph, KN_RMS_NORM_OP, input),
       normalized_shape(normalized_shape) {
@@ -128,13 +126,14 @@ KNRMSNormOp::operator json() const {
               {"normalized_shape", normalized_shape}};
 }
 
-// Note: For ASCEND backend, fingerprint is defined in src/kernel/ascend/rms_norm_kernel.ascend
+// Note: For ASCEND backend, fingerprint is defined in
+// src/kernel/ascend/rms_norm_kernel.ascend
 #if defined(YIRAGE_FINGERPRINT_USE_CPU)
 bool KNRMSNormOp::fingerprint(void) {
   // Safety checks for fp_offset
   if (input_tensors[0].fp_offset < 0 || output_tensors[0].fp_offset < 0) {
     std::cerr << "[ERROR] KNRMSNormOp::fingerprint: Invalid fp_offset "
-              << "(input=" << input_tensors[0].fp_offset 
+              << "(input=" << input_tensors[0].fp_offset
               << ", output=" << output_tensors[0].fp_offset << ")" << std::endl;
     return false;
   }
@@ -144,29 +143,30 @@ bool KNRMSNormOp::fingerprint(void) {
       kernel::DeviceMemoryManager::get_instance();
 
   // Safety check for lookup tables
-  if (dmm->div_p_lookup_table == nullptr || dmm->div_q_lookup_table == nullptr ||
-      dmm->sqrt_p_lookup_table == nullptr || dmm->sqrt_q_lookup_table == nullptr) {
-    std::cerr << "[ERROR] KNRMSNormOp::fingerprint: Lookup tables not initialized" << std::endl;
+  if (dmm->div_p_lookup_table == nullptr ||
+      dmm->div_q_lookup_table == nullptr ||
+      dmm->sqrt_p_lookup_table == nullptr ||
+      dmm->sqrt_q_lookup_table == nullptr) {
+    std::cerr
+        << "[ERROR] KNRMSNormOp::fingerprint: Lookup tables not initialized"
+        << std::endl;
     return false;
   }
 
   for (int device_id = 0; device_id < dmm->num_gpus; ++device_id) {
     if (dmm->fp_base_ptr[device_id] == nullptr) {
-      std::cerr << "[ERROR] KNRMSNormOp::fingerprint: fp_base_ptr[" << device_id << "] is null" << std::endl;
+      std::cerr << "[ERROR] KNRMSNormOp::fingerprint: fp_base_ptr[" << device_id
+                << "] is null" << std::endl;
       return false;
     }
     FPType *input_ptr = reinterpret_cast<FPType *>(dmm->fp_base_ptr[device_id] +
                                                    input_tensors[0].fp_offset);
     FPType *output_ptr = reinterpret_cast<FPType *>(
         dmm->fp_base_ptr[device_id] + output_tensors[0].fp_offset);
-    utils::compute_rms_norm_fingerprint(input_ptr,
-                                        output_ptr,
-                                        dmm->div_p_lookup_table,
-                                        dmm->div_q_lookup_table,
-                                        dmm->sqrt_p_lookup_table,
-                                        dmm->sqrt_q_lookup_table,
-                                        num_samples,
-                                        normalized_size);
+    utils::compute_rms_norm_fingerprint(
+        input_ptr, output_ptr, dmm->div_p_lookup_table, dmm->div_q_lookup_table,
+        dmm->sqrt_p_lookup_table, dmm->sqrt_q_lookup_table, num_samples,
+        normalized_size);
   }
 
   return true;

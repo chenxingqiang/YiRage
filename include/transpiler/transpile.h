@@ -26,9 +26,8 @@ namespace yirage {
 namespace transpiler {
 
 TranspileResult
-    transpile(kernel::Graph const *g,
-              TranspilerConfig const &config,
-              std::vector<std::vector<size_t>> const &input_strides);
+transpile(kernel::Graph const *g, TranspilerConfig const &config,
+          std::vector<std::vector<size_t>> const &input_strides);
 
 }
 } // namespace yirage

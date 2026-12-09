@@ -277,8 +277,8 @@ docker run -it yirage:cpu
 
 | Platform | Backends | Status |
 |----------|----------|--------|
-| Linux x86_64 | CUDA, ROCm, CPU | ✅ Full support |
-| Linux aarch64 | Ascend, CPU | ✅ Full support |
-| macOS arm64 | MPS, CPU | ✅ Full support |
-| macOS x86_64 | CPU | ✅ CPU only |
-| Windows x86_64 | CUDA, CPU | 🔧 Experimental |
+| Linux x86_64 | CUDA, ROCm, CPU | Partial — CPU cert only; CUDA and ROCm are not release-complete |
+| Linux aarch64 | Ascend, CPU | Partial — CPU cert only; Ascend is experimental |
+| macOS arm64 | MPS, CPU | Partial — MPS implementation exists; no required Apple runner |
+| macOS x86_64 | CPU | Partial — CPU only |
+| Windows x86_64 | CUDA, CPU | Experimental |

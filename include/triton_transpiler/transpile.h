@@ -38,10 +38,10 @@ struct STensorMeta {
 struct TritonTranspilerConfig {
   // CUDA compute capability
   int target_cc;
-  
+
   // Ascend NPU support (via BiSheng compiler)
   bool is_ascend_target = false;
-  std::string ascend_soc = "Ascend910B";  // Ascend910, Ascend910B, Ascend310P
+  std::string ascend_soc = "Ascend910B"; // Ascend910, Ascend910B, Ascend310P
 };
 
 // Result of transpiling a custom kernel operator
@@ -79,7 +79,7 @@ public:
   TritonTranspileResult generate_code();
   // Transpile a custom kernel operator
   TritonCustomOPTranspileResult
-      transpile_kn_custom_op(kn::KNCustomizedOp const *op);
+  transpile_kn_custom_op(kn::KNCustomizedOp const *op);
 
   // Transpile the kernel graph
   TritonTranspileResult transpile_ugraph();

@@ -15,8 +15,8 @@ namespace kn {
 // TODO(intlsy): Use half2
 template <typename Config>
 static __global__ void
-    reduction_kernel_fwd(typename Config::T *__restrict__ out,
-                         typename Config::T const *__restrict__ in) {
+reduction_kernel_fwd(typename Config::T *__restrict__ out,
+                     typename Config::T const *__restrict__ in) {
   using T = typename Config::T;
   auto dst_layout = (typename Config::DstLayout){};
   auto dst_in_src_layout = (typename Config::DstInSrcLayout){};
@@ -33,9 +33,7 @@ static __global__ void
   }
 }
 
-template <typename T_,
-          typename SrcLayout_,
-          typename DstLayout_,
+template <typename T_, typename SrcLayout_, typename DstLayout_,
           int REDUCTION_DIM_>
 class ReductionKernel {
 public:
@@ -71,8 +69,8 @@ public:
 
   static constexpr int BLOCK_SIZE = 512;
   static constexpr dim3 block_shape = {BLOCK_SIZE, 1, 1};
-  static constexpr dim3 grid_shape = {
-      ceil_div(size(DstLayout{}), BLOCK_SIZE), 1, 1};
+  static constexpr dim3 grid_shape = {ceil_div(size(DstLayout{}), BLOCK_SIZE),
+                                      1, 1};
 
   static void run(T *out, T const *in) {
     // Except the reduction dimension, the other dimensions should be the same.

@@ -12,9 +12,9 @@ namespace threadblock {
 // XPU fingerprinting via SYCL-compatible reference (XMX simulation)
 class TBMatmulFingerprinter {
 public:
-  void compute(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr,
-               int a_m_size, int c_n_size, int a_k_size,
-               int thread_id = 0, int num_threads = 1) {
+  void compute(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr, int a_m_size,
+               int c_n_size, int a_k_size, int thread_id = 0,
+               int num_threads = 1) {
     // XMX 8x16 tile-based reference
     int num_elements = a_m_size * c_n_size;
     for (int i = thread_id; i < num_elements; i += num_threads) {
@@ -31,7 +31,7 @@ public:
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
 #endif

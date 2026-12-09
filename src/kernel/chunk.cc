@@ -22,8 +22,8 @@
 namespace yirage {
 namespace kernel {
 
-std::vector<DTensor>
-    Graph::chunk(DTensor const &input, int chunk_size, int dim) {
+std::vector<DTensor> Graph::chunk(DTensor const &input, int chunk_size,
+                                  int dim) {
   KNOperator *op = create_chunk_op(input, chunk_size, dim);
   assert(op != nullptr);
   operators.push_back(op);
@@ -35,8 +35,8 @@ int Graph::chunk(DTensor const *input, int chunk_size, int dim) {
   return (int)chunk(*input, chunk_size, dim).size();
 }
 
-KNOperator *
-    Graph::create_chunk_op(DTensor const &input, int chunk_size, int dim) {
+KNOperator *Graph::create_chunk_op(DTensor const &input, int chunk_size,
+                                   int dim) {
   if (dim < 0 || dim >= input.num_dims || chunk_size <= 0) {
     return nullptr;
   }
@@ -51,12 +51,10 @@ KNOperator *
   return op;
 }
 
-KNChunkOp::KNChunkOp(Graph *_graph,
-                     DTensor const &input,
-                     int chunk_size,
+KNChunkOp::KNChunkOp(Graph *_graph, DTensor const &input, int chunk_size,
                      int dim)
-    : KNOperator(
-          _graph, (type::KNOperatorType)(type::KN_CHUNK_0_OP + dim), input),
+    : KNOperator(_graph, (type::KNOperatorType)(type::KN_CHUNK_0_OP + dim),
+                 input),
       chunk_size(chunk_size), chunk_dim(dim) {
   assert(input.dim[dim] % chunk_size == 0);
 
@@ -95,7 +93,8 @@ void from_json(json const &j, KNChunkOp &op) {
   j.at("chunk_dim").get_to(op.chunk_dim);
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNChunkOp::fingerprint(void) {
   // CPU/Ascend fingerprint simplified
   return true;

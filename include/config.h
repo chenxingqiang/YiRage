@@ -53,52 +53,55 @@ int const NUM_THREADS_PER_GROUP = NUM_WARPS_PER_GROUP * NUM_THREADS_PER_WARP;
 constexpr int MAX_TMA_DESC_PER_TENSOR = 3;
 
 // Multi-backend configuration
-// Each backend has its own memory limits, defined in backend-specific namespaces
+// Each backend has its own memory limits, defined in backend-specific
+// namespaces
 
 #ifdef YIRAGE_BACKEND_MACA_ENABLED
 namespace maca {
-size_t const MAX_DMEM_SIZE = (size_t)2 * 1024 * 1024 * 1024;    // 2 GB
-size_t const MAX_SMEM_SIZE = 64 * 1024;                         // 64 KB (C500 per-block limit)
-}
+size_t const MAX_DMEM_SIZE = (size_t)2 * 1024 * 1024 * 1024; // 2 GB
+size_t const MAX_SMEM_SIZE = 64 * 1024; // 64 KB (C500 per-block limit)
+} // namespace maca
 #endif
 
 #if defined(YIRAGE_BACKEND_CUDA_ENABLED) || defined(YIRAGE_BACKEND_USE_CUDA)
 namespace cuda {
-size_t const MAX_DMEM_SIZE = (size_t)2 * 1024 * 1024 * 1024;    // 2 GB
-size_t const MAX_SMEM_SIZE = 96 * 1024;                         // 96 KB
-}
+size_t const MAX_DMEM_SIZE = (size_t)2 * 1024 * 1024 * 1024; // 2 GB
+size_t const MAX_SMEM_SIZE = 96 * 1024;                      // 96 KB
+} // namespace cuda
 #endif
 
 #ifdef YIRAGE_BACKEND_CPU_ENABLED
 namespace cpu {
-size_t const MAX_DMEM_SIZE = (size_t)64 * 1024 * 1024 * 1024;   // 64 GB
-size_t const MAX_SMEM_SIZE = (size_t)32 * 1024 * 1024;          // 32 MB (L3 cache)
-}
+size_t const MAX_DMEM_SIZE = (size_t)64 * 1024 * 1024 * 1024; // 64 GB
+size_t const MAX_SMEM_SIZE = (size_t)32 * 1024 * 1024; // 32 MB (L3 cache)
+} // namespace cpu
 #endif
 
 #ifdef YIRAGE_BACKEND_MPS_ENABLED
 namespace mps {
-// NOTE: This is a compile-time upper bound. Actual usable memory varies by Mac model:
-// M1/M2/M3: 8GB, 16GB, 24GB | Pro: 16GB, 18GB, 32GB, 36GB | Max: 32GB-128GB | Ultra: 64GB-512GB
-// Runtime should query system memory (see python/yirage/mps_config.py::get_mps_memory_config)
-size_t const MAX_DMEM_SIZE = (size_t)64 * 1024 * 1024 * 1024;   // 64 GB (upper limit for most Macs)
-size_t const MAX_SMEM_SIZE = 32 * 1024;                         // 32 KB (threadgroup) - All M-series
-}
+// NOTE: This is a compile-time upper bound. Actual usable memory varies by Mac
+// model: M1/M2/M3: 8GB, 16GB, 24GB | Pro: 16GB, 18GB, 32GB, 36GB | Max:
+// 32GB-128GB | Ultra: 64GB-512GB Runtime should query system memory (see
+// python/yirage/mps_config.py::get_mps_memory_config)
+size_t const MAX_DMEM_SIZE =
+    (size_t)64 * 1024 * 1024 * 1024;    // 64 GB (upper limit for most Macs)
+size_t const MAX_SMEM_SIZE = 32 * 1024; // 32 KB (threadgroup) - All M-series
+} // namespace mps
 #endif
 
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
 namespace nki {
-size_t const MAX_DMEM_SIZE = (size_t)32 * 1024 * 1024 * 1024;   // 32 GB
-size_t const MAX_SMEM_SIZE = (size_t)24 * 1024 * 1024;          // 24 MB (SBUF)
-}
+size_t const MAX_DMEM_SIZE = (size_t)32 * 1024 * 1024 * 1024; // 32 GB
+size_t const MAX_SMEM_SIZE = (size_t)24 * 1024 * 1024;        // 24 MB (SBUF)
+} // namespace nki
 #endif
 
 #ifdef YIRAGE_BACKEND_ASCEND_ENABLED
 namespace ascend {
 // Ascend 910: 32GB HBM, Ascend 910B: 64GB HBM2e
-size_t const MAX_DMEM_SIZE = (size_t)64 * 1024 * 1024 * 1024;   // 64 GB (910B)
-size_t const MAX_SMEM_SIZE = 512 * 1024;                        // 512 KB (AI Core L1)
-}
+size_t const MAX_DMEM_SIZE = (size_t)64 * 1024 * 1024 * 1024; // 64 GB (910B)
+size_t const MAX_SMEM_SIZE = 512 * 1024; // 512 KB (AI Core L1)
+} // namespace ascend
 #endif
 
 // Global constants based on primary backend (with fallback)
@@ -122,8 +125,8 @@ size_t const MAX_DMEM_SIZE = ascend::MAX_DMEM_SIZE;
 size_t const MAX_SMEM_SIZE = ascend::MAX_SMEM_SIZE;
 #else
 // Default limits (fallback if no backend specified)
-size_t const MAX_DMEM_SIZE = (size_t)16 * 1024 * 1024 * 1024;   // 16 GB
-size_t const MAX_SMEM_SIZE = (size_t)1 * 1024 * 1024;           // 1 MB
+size_t const MAX_DMEM_SIZE = (size_t)16 * 1024 * 1024 * 1024; // 16 GB
+size_t const MAX_SMEM_SIZE = (size_t)1 * 1024 * 1024;         // 1 MB
 #endif
 
 // Note that we actually save stensors' fingerprints on GPU device memory

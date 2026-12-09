@@ -185,9 +185,8 @@ class FirstFitMemoryPlanner : public OnlineAllocMemoryPlannerBase {
 protected:
   Range select_range(size_t size) override {
     auto it = std::find_if(
-        free_ranges.begin(), free_ranges.end(), [&](Range const &range) {
-          return range.second - range.first >= size;
-        });
+        free_ranges.begin(), free_ranges.end(),
+        [&](Range const &range) { return range.second - range.first >= size; });
     assert(it != free_ranges.end() &&
            "No enough free space for the new tensor");
     return {it->first, it->first + size};
@@ -298,8 +297,7 @@ TBMemoryPlan Transpiler::get_threadblock_memory_plan(tb::Graph const &tb_graph,
   //   }
   //   return first_used_time;
   // };
-  auto find_last_used_time = [](sguid_t sguid,
-                                vector<TBSchedNode> const &nodes,
+  auto find_last_used_time = [](sguid_t sguid, vector<TBSchedNode> const &nodes,
                                 int time_delta) -> int {
     int last_used_time = -1;
     for (size_t i = 0; i < nodes.size(); ++i) {
@@ -317,8 +315,7 @@ TBMemoryPlan Transpiler::get_threadblock_memory_plan(tb::Graph const &tb_graph,
     return last_used_time;
   };
   auto find_earlist_free_time =
-      [&find_last_used_time](sguid_t sguid,
-                             vector<TBSchedNode> const &nodes,
+      [&find_last_used_time](sguid_t sguid, vector<TBSchedNode> const &nodes,
                              int time_delta) -> int {
     int last_used_time = find_last_used_time(sguid, nodes, time_delta);
     if (last_used_time == -1) {
@@ -380,9 +377,7 @@ TBMemoryPlan Transpiler::get_threadblock_memory_plan(tb::Graph const &tb_graph,
         tensor_decls.push_back(
             {accum.guid, phy_size, 2 * T, earlist_free_time});
       } else {
-        tensor_decls.push_back({accum.guid,
-                                phy_size,
-                                T - 1,
+        tensor_decls.push_back({accum.guid, phy_size, T - 1,
                                 earlist_free_time}); // Use T-1 here since we
                                                      // should clear the accum
       }
@@ -449,8 +444,7 @@ TBMemoryPlan Transpiler::get_threadblock_memory_plan(tb::Graph const &tb_graph,
         if (stensor_metas[stensor.guid].m_input && stensor.dim[0] <= 64) {
           tensor_decls.push_back(
               {stensor.guid,
-               phy_size * config.pipeline_stages * (64 / stensor.dim[0]),
-               T - 1,
+               phy_size * config.pipeline_stages * (64 / stensor.dim[0]), T - 1,
                2 * T});
         } else {
           tensor_decls.push_back(
@@ -460,9 +454,7 @@ TBMemoryPlan Transpiler::get_threadblock_memory_plan(tb::Graph const &tb_graph,
         // double buffer
         tensor_decls.push_back({stensor.guid, phy_size, T - 1, 2 * T});
         tensor_decls.push_back({stensor.guid + PIPELINED_INPUT_BUF_GUID_OFFSET,
-                                phy_size,
-                                T - 1,
-                                2 * T});
+                                phy_size, T - 1, 2 * T});
       }
     }
   }
@@ -536,8 +528,7 @@ TBMemoryPlan Transpiler::get_threadblock_memory_plan(tb::Graph const &tb_graph,
 
   if (plan.smem_size > yirage::config::MAX_SMEM_SIZE) {
     printf("Warning: planned smem_size(%zu) exceeds MAX_SMEM_SIZE(%zu)\n",
-           plan.smem_size,
-           yirage::config::MAX_SMEM_SIZE);
+           plan.smem_size, yirage::config::MAX_SMEM_SIZE);
     // for (const auto &kv : plan.addrs)
     //   printf("sguid(%zu) offset(%zu)\n", kv.first, kv.second);
   }

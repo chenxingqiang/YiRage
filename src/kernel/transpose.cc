@@ -67,10 +67,9 @@ void from_json(json const &j, KNTranspose01Op &op) {
   j.at("output_tensors").get_to(op.output_tensors);
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNTranspose01Op::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNTranspose01Op::fingerprint(void) { return true; }
 #endif
 
 } // namespace kernel

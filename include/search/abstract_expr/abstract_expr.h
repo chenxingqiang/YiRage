@@ -48,7 +48,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_var(std::string const &name);
+abstract_expr_make_var(std::string const &name);
 
 class Add : public AbstractExpr {
 public:
@@ -60,8 +60,8 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_add(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs);
+abstract_expr_make_add(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs);
 
 class Mul : public AbstractExpr {
 public:
@@ -73,8 +73,8 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_mul(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs);
+abstract_expr_make_mul(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs);
 
 class Div : public AbstractExpr {
 public:
@@ -86,8 +86,8 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_div(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs);
+abstract_expr_make_div(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs);
 
 class Pow : public AbstractExpr {
 public:
@@ -99,8 +99,8 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_pow(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs);
+abstract_expr_make_pow(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs);
 
 class Exp : public AbstractExpr {
 public:
@@ -111,7 +111,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_exp(std::shared_ptr<AbstractExpr const> exponent);
+abstract_expr_make_exp(std::shared_ptr<AbstractExpr const> exponent);
 
 class Square : public AbstractExpr {
 public:
@@ -122,7 +122,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_square(std::shared_ptr<AbstractExpr const> a);
+abstract_expr_make_square(std::shared_ptr<AbstractExpr const> a);
 
 class Sqrt : public AbstractExpr {
 public:
@@ -133,7 +133,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_sqrt(std::shared_ptr<AbstractExpr const> a);
+abstract_expr_make_sqrt(std::shared_ptr<AbstractExpr const> a);
 
 class Silu : public AbstractExpr {
 public:
@@ -144,7 +144,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_silu(std::shared_ptr<AbstractExpr const> a);
+abstract_expr_make_silu(std::shared_ptr<AbstractExpr const> a);
 
 class Gelu : public AbstractExpr {
 public:
@@ -155,7 +155,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_gelu(std::shared_ptr<AbstractExpr const> a);
+abstract_expr_make_gelu(std::shared_ptr<AbstractExpr const> a);
 
 class Relu : public AbstractExpr {
 public:
@@ -166,7 +166,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_relu(std::shared_ptr<AbstractExpr const> a);
+abstract_expr_make_relu(std::shared_ptr<AbstractExpr const> a);
 
 class Sigmoid : public AbstractExpr {
 public:
@@ -177,7 +177,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_sigmoid(std::shared_ptr<AbstractExpr const> a);
+abstract_expr_make_sigmoid(std::shared_ptr<AbstractExpr const> a);
 
 class Log : public AbstractExpr {
 public:
@@ -188,7 +188,7 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_log(std::shared_ptr<AbstractExpr const> a);
+abstract_expr_make_log(std::shared_ptr<AbstractExpr const> a);
 
 class Sub : public AbstractExpr {
 public:
@@ -200,13 +200,12 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_sub(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs);
+abstract_expr_make_sub(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs);
 
 class Clamp : public AbstractExpr {
 public:
-  Clamp(float min_val,
-        float max_val,
+  Clamp(float min_val, float max_val,
         std::shared_ptr<AbstractExpr const> elems);
   std::string to_string() const override;
   std::string to_egg() const override;
@@ -215,8 +214,9 @@ public:
   std::shared_ptr<AbstractExpr const> elems;
 };
 
-std::shared_ptr<AbstractExpr const> abstract_expr_make_clamp(
-    float min_val, float max_val, std::shared_ptr<AbstractExpr const> elems);
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_clamp(float min_val, float max_val,
+                         std::shared_ptr<AbstractExpr const> elems);
 
 // Note(@Mengdi): Replace it with Sqr and Sqrt once we have related algebraic
 // transformation
@@ -231,14 +231,14 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_rms(int reduction_degree,
-                           std::shared_ptr<AbstractExpr const> elems);
-std::shared_ptr<AbstractExpr const> abstract_expr_make_rms(
-    std::shared_ptr<TensorDimExpr const> reduction_degree,
-    std::shared_ptr<AbstractExpr const> elems);
+abstract_expr_make_rms(int reduction_degree,
+                       std::shared_ptr<AbstractExpr const> elems);
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_rms(SymbolicTensorDim const &reduction_dim,
-                           std::shared_ptr<AbstractExpr const> elems);
+abstract_expr_make_rms(std::shared_ptr<TensorDimExpr const> reduction_degree,
+                       std::shared_ptr<AbstractExpr const> elems);
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_rms(SymbolicTensorDim const &reduction_dim,
+                       std::shared_ptr<AbstractExpr const> elems);
 
 class Red : public AbstractExpr {
 public:
@@ -251,21 +251,20 @@ public:
 };
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_red(int reduction_degree,
-                           std::shared_ptr<AbstractExpr const> summand);
-
-std::shared_ptr<AbstractExpr const> abstract_expr_make_red(
-    std::shared_ptr<TensorDimExpr const> reduction_degree,
-    std::shared_ptr<AbstractExpr const> summand);
+abstract_expr_make_red(int reduction_degree,
+                       std::shared_ptr<AbstractExpr const> summand);
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_red(SymbolicTensorDim const &reduction_dim,
-                           std::shared_ptr<AbstractExpr const> summand);
+abstract_expr_make_red(std::shared_ptr<TensorDimExpr const> reduction_degree,
+                       std::shared_ptr<AbstractExpr const> summand);
+
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_red(SymbolicTensorDim const &reduction_dim,
+                       std::shared_ptr<AbstractExpr const> summand);
 
 class Concat : public AbstractExpr {
 public:
-  Concat(int concat_dim,
-         std::shared_ptr<AbstractExpr const> lhs,
+  Concat(int concat_dim, std::shared_ptr<AbstractExpr const> lhs,
          std::shared_ptr<AbstractExpr const> rhs);
   std::string to_string() const override;
   std::string to_egg() const override;
@@ -273,16 +272,14 @@ public:
   std::shared_ptr<AbstractExpr const> lhs, rhs;
 };
 
-std::shared_ptr<AbstractExpr const> abstract_expr_make_concat(
-    int concat_dim,
-    std::shared_ptr<AbstractExpr const> lhs,
-    std::shared_ptr<AbstractExpr const> rhs);
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_concat(int concat_dim,
+                          std::shared_ptr<AbstractExpr const> lhs,
+                          std::shared_ptr<AbstractExpr const> rhs);
 
 class Split : public AbstractExpr {
 public:
-  Split(int split_dim,
-        int split_size,
-        int output_part,
+  Split(int split_dim, int split_size, int output_part,
         std::shared_ptr<AbstractExpr const> input);
   std::string to_string() const override;
   std::string to_egg() const override;
@@ -292,11 +289,9 @@ public:
   std::shared_ptr<AbstractExpr const> input;
 };
 
-std::shared_ptr<AbstractExpr const> abstract_expr_make_split(
-    int split_dim,
-    int split_size,
-    int output_part,
-    std::shared_ptr<AbstractExpr const> input);
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_split(int split_dim, int split_size, int output_part,
+                         std::shared_ptr<AbstractExpr const> input);
 
 } // namespace search
 } // namespace yirage

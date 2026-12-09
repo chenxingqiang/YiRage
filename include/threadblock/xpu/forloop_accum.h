@@ -3,7 +3,8 @@
 #ifdef YIRAGE_FINGERPRINT_USE_XPU
 #include "threadblock/smem_tensor.h"
 #include "utils/fingerprint_functions.h"
-namespace yirage { namespace threadblock {
+namespace yirage {
+namespace threadblock {
 class TBForloopAccumFingerprinter {
 public:
   void compute(FPType *accum_ptr, FPType *input_ptr, int num_elements,
@@ -12,5 +13,6 @@ public:
       accum_ptr[i] = compute_add_fingerprint(accum_ptr[i], input_ptr[i]);
   }
 };
-}}
+} // namespace threadblock
+} // namespace yirage
 #endif

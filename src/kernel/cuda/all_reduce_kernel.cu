@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#include "cutlass/fast_math.h"
 #include "config.h"
+#include "cutlass/fast_math.h"
 #include "kernel/all_reduce.h"
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
@@ -31,8 +31,9 @@ using namespace yirage::config;
 using namespace yirage::utils;
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
-__global__ void compute_allreduce_fingerprint(
-    yirage::utils::FpPointerList fp_ptr_list, int num_gpus, int num_elements) {
+__global__ void
+compute_allreduce_fingerprint(yirage::utils::FpPointerList fp_ptr_list,
+                              int num_gpus, int num_elements) {
   int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_elements) {
     FPType x = 0;

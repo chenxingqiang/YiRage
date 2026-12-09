@@ -38,6 +38,7 @@ mlir/build/
 
 # Python
 __pycache__/
+python/yirage/_build_info.py
 *.pyc
 *.egg-info
 dist/

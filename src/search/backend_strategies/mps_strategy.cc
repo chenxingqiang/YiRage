@@ -28,8 +28,9 @@ namespace search {
 MPSProfiler MPSSearchStrategy::profiler_;
 
 MPSSearchStrategy::MPSSearchStrategy(int gpu_family)
-    : gpu_family_(gpu_family > 0 ? gpu_family
-                                  : kernel::mps::MPSOptimizer::detect_gpu_family()),
+    : gpu_family_(gpu_family > 0
+                      ? gpu_family
+                      : kernel::mps::MPSOptimizer::detect_gpu_family()),
       gpu_cores_(kernel::mps::MPSOptimizer::get_gpu_core_count()) {}
 
 bool MPSSearchStrategy::initialize(SearchConfig const &config) {
@@ -53,9 +54,9 @@ MPSSearchStrategy::generate_candidates(kernel::Graph const &graph) {
         auto const &lhs = op->input_tensors[0];
         auto const &rhs = op->input_tensors[1];
         if (lhs.num_dims >= 2 && rhs.num_dims >= 2) {
-          m = lhs.dim[lhs.num_dims - 2];  // M dimension
-          k = lhs.dim[lhs.num_dims - 1];  // K dimension
-          n = rhs.dim[rhs.num_dims - 1];  // N dimension
+          m = lhs.dim[lhs.num_dims - 2]; // M dimension
+          k = lhs.dim[lhs.num_dims - 1]; // K dimension
+          n = rhs.dim[rhs.num_dims - 1]; // N dimension
           break;
         }
       }
@@ -112,9 +113,8 @@ float MPSSearchStrategy::evaluate_candidate(CandidateConfig &candidate,
   float tg_memory_score = evaluate_threadgroup_memory(*mps_config);
 
   // Base weighted combination
-  float base_score = 0.4f * gpu_util_score +
-                     0.3f * memory_score +
-                     0.3f * tg_memory_score;
+  float base_score =
+      0.4f * gpu_util_score + 0.3f * memory_score + 0.3f * tg_memory_score;
 
   // Apply M3+ Dynamic Caching optimization bonus
   float dynamic_caching_bonus = apply_dynamic_caching_optimization(*mps_config);
@@ -138,11 +138,11 @@ kernel::KernelConfig *MPSSearchStrategy::select_best_config(
     return nullptr;
   }
 
-  auto best_it = std::max_element(
-      candidates.begin(), candidates.end(),
-      [](CandidateConfig const &a, CandidateConfig const &b) {
-        return a.score < b.score;
-      });
+  auto best_it =
+      std::max_element(candidates.begin(), candidates.end(),
+                       [](CandidateConfig const &a, CandidateConfig const &b) {
+                         return a.score < b.score;
+                       });
 
   return best_it->config.get();
 }
@@ -152,24 +152,24 @@ MPSSearchStrategy::optimize(kernel::Graph const &graph) {
   // Extract problem dimensions from graph operators
   int m = 1024, n = 1024, k = 1024;
   std::string kernel_type = "matmul";
-  
+
   if (!graph.operators.empty()) {
     for (auto const *op : graph.operators) {
       // Detect kernel type from operator type
       switch (op->op_type) {
-        case type::KN_MATMUL_OP:
-          kernel_type = "matmul";
-          break;
-        case type::KN_REDUCTION_0_OP:
-        case type::KN_REDUCTION_1_OP:
-        case type::KN_REDUCTION_2_OP:
-          kernel_type = "reduction";
-          break;
-        default:
-          kernel_type = "generic";
-          break;
+      case type::KN_MATMUL_OP:
+        kernel_type = "matmul";
+        break;
+      case type::KN_REDUCTION_0_OP:
+      case type::KN_REDUCTION_1_OP:
+      case type::KN_REDUCTION_2_OP:
+        kernel_type = "reduction";
+        break;
+      default:
+        kernel_type = "generic";
+        break;
       }
-      
+
       // Extract dimensions from first matmul-like operator
       if (op->input_tensors.size() >= 2) {
         auto const &lhs = op->input_tensors[0];
@@ -190,9 +190,10 @@ MPSSearchStrategy::optimize(kernel::Graph const &graph) {
     suggested_config = profiler_.suggest_config(m, n, k, kernel_type);
     if (suggested_config) {
       // Use suggested config as a strong candidate
-      auto candidate = std::make_unique<kernel::mps::MPSKernelConfig>(*suggested_config);
+      auto candidate =
+          std::make_unique<kernel::mps::MPSKernelConfig>(*suggested_config);
       CandidateConfig suggested_candidate(std::move(candidate));
-      suggested_candidate.score = 0.95f;  // High initial score
+      suggested_candidate.score = 0.95f; // High initial score
 
       // Still do some exploration, but focused
       adaptive_search_enabled_ = true;
@@ -204,7 +205,8 @@ MPSSearchStrategy::optimize(kernel::Graph const &graph) {
 
   // Add suggested config if available
   if (suggested_config) {
-    auto candidate = std::make_unique<kernel::mps::MPSKernelConfig>(*suggested_config);
+    auto candidate =
+        std::make_unique<kernel::mps::MPSKernelConfig>(*suggested_config);
     candidates.emplace_back(std::move(candidate));
   }
 
@@ -234,8 +236,8 @@ MPSSearchStrategy::optimize(kernel::Graph const &graph) {
     if (!top_config_ptrs.empty()) {
       int sum_tg = 0, sum_tm = 0, sum_tn = 0, sum_tk = 0;
       for (auto const *cfg_ptr : top_config_ptrs) {
-        auto *mps_cfg = static_cast<kernel::mps::MPSKernelConfig*>(
-            cfg_ptr->config.get());
+        auto *mps_cfg =
+            static_cast<kernel::mps::MPSKernelConfig *>(cfg_ptr->config.get());
         sum_tg += mps_cfg->threads_per_threadgroup;
         sum_tm += mps_cfg->tile_m;
         sum_tn += mps_cfg->tile_n;
@@ -284,14 +286,16 @@ std::string MPSSearchStrategy::get_statistics() const {
 
 // Private helper methods
 
-std::vector<int> MPSSearchStrategy::generate_threadgroup_configs(
-    size_t problem_size) {
+std::vector<int>
+MPSSearchStrategy::generate_threadgroup_configs(size_t problem_size) {
   std::vector<int> configs;
   int simd_width = 32;
 
   // Dynamically adjust range based on problem size
-  int min_mult = (problem_size < 1024) ? 2 : 4;      // Small problems use smaller threadgroups
-  int max_mult = (problem_size > 1048576) ? 32 : 20; // Large problems can use bigger ones
+  int min_mult =
+      (problem_size < 1024) ? 2 : 4; // Small problems use smaller threadgroups
+  int max_mult =
+      (problem_size > 1048576) ? 32 : 20; // Large problems can use bigger ones
 
   // Generate all multiples of SIMD width in range
   for (int mult = min_mult; mult <= max_mult; mult++) {
@@ -320,7 +324,7 @@ std::vector<int> MPSSearchStrategy::generate_threadgroup_configs(
     configs = {128, 256, 512}; // Fallback
   }
 
-  return configs;  // Now returns 10-20 candidates instead of 4
+  return configs; // Now returns 10-20 candidates instead of 4
 }
 
 std::vector<std::tuple<int, int, int>>
@@ -329,7 +333,7 @@ MPSSearchStrategy::generate_tile_configs(int m, int n, int k) {
 
   // Threadgroup memory = 32KB
   const size_t tg_memory = 32 * 1024;
-  const size_t dtype_size = 2;  // float16
+  const size_t dtype_size = 2; // float16
 
   // Try different combinations of tile sizes
   // Adjust ranges based on problem dimensions
@@ -338,27 +342,36 @@ MPSSearchStrategy::generate_tile_configs(int m, int n, int k) {
   std::vector<int> tile_k_sizes = {8, 16, 24, 32};
 
   // Add larger tiles for big matrices
-  if (m >= 128) tile_m_sizes.push_back(96);
-  if (m >= 192) tile_m_sizes.push_back(128);
-  if (n >= 128) tile_n_sizes.push_back(96);
-  if (n >= 192) tile_n_sizes.push_back(128);
-  if (k >= 64) tile_k_sizes.push_back(48);
-  if (k >= 96) tile_k_sizes.push_back(64);
+  if (m >= 128)
+    tile_m_sizes.push_back(96);
+  if (m >= 192)
+    tile_m_sizes.push_back(128);
+  if (n >= 128)
+    tile_n_sizes.push_back(96);
+  if (n >= 192)
+    tile_n_sizes.push_back(128);
+  if (k >= 64)
+    tile_k_sizes.push_back(48);
+  if (k >= 96)
+    tile_k_sizes.push_back(64);
 
   for (int tm : tile_m_sizes) {
-    if (tm > m) continue;  // Skip if larger than dimension
+    if (tm > m)
+      continue; // Skip if larger than dimension
 
     for (int tn : tile_n_sizes) {
-      if (tn > n) continue;
+      if (tn > n)
+        continue;
 
       for (int tk : tile_k_sizes) {
-        if (tk > k) continue;
+        if (tk > k)
+          continue;
 
         // Calculate required threadgroup memory
         // A: tm x tk, B: tk x tn (float16)
         // C: tm x tn (float32 accumulation)
-        size_t memory_needed = (tm * tk + tk * tn) * dtype_size +
-                               tm * tn * sizeof(float);
+        size_t memory_needed =
+            (tm * tk + tk * tn) * dtype_size + tm * tn * sizeof(float);
 
         // Ensure fits in threadgroup memory (with 20% safety margin)
         if (memory_needed > tg_memory * 0.8f) {
@@ -368,30 +381,24 @@ MPSSearchStrategy::generate_tile_configs(int m, int n, int k) {
         // Prefer balanced tile configurations
         float aspect_ratio = static_cast<float>(tm * tn) / (tk * tk);
         if (aspect_ratio < 0.25f || aspect_ratio > 4.0f) {
-          continue;  // Skip very unbalanced tiles
+          continue; // Skip very unbalanced tiles
         }
 
-        configs.emplace_back(
-            std::min(m, tm),
-            std::min(n, tn),
-            std::min(k, tk));
+        configs.emplace_back(std::min(m, tm), std::min(n, tn), std::min(k, tk));
       }
     }
   }
 
   // Ensure at least one valid configuration
   if (configs.empty()) {
-    configs.emplace_back(
-        std::min(m, 32),
-        std::min(n, 32),
-        std::min(k, 16));
+    configs.emplace_back(std::min(m, 32), std::min(n, 32), std::min(k, 16));
   }
 
   // Remove duplicates
   std::sort(configs.begin(), configs.end());
   configs.erase(std::unique(configs.begin(), configs.end()), configs.end());
 
-  return configs;  // Now returns much more candidates
+  return configs; // Now returns much more candidates
 }
 
 std::vector<kernel::mps::MemoryPattern>
@@ -418,14 +425,15 @@ float MPSSearchStrategy::evaluate_gpu_utilization(
 
   // Estimate concurrent threadgroups per GPU core
   // Based on threadgroup memory usage
-  size_t dtype_size = 2;  // float16
-  size_t tg_memory_used = (config.tile_m * config.tile_k +
-                           config.tile_k * config.tile_n) * dtype_size +
-                          config.tile_m * config.tile_n * sizeof(float);
+  size_t dtype_size = 2; // float16
+  size_t tg_memory_used =
+      (config.tile_m * config.tile_k + config.tile_k * config.tile_n) *
+          dtype_size +
+      config.tile_m * config.tile_n * sizeof(float);
   size_t tg_memory_available = 32 * 1024;
 
-  int max_tg_per_core_memory = std::max(1,
-      static_cast<int>(tg_memory_available / tg_memory_used));
+  int max_tg_per_core_memory =
+      std::max(1, static_cast<int>(tg_memory_available / tg_memory_used));
 
   // Apple Silicon concurrency based on GPU family
   // M1: ~4 concurrent threadgroups per core
@@ -433,54 +441,52 @@ float MPSSearchStrategy::evaluate_gpu_utilization(
   // M3: ~8 concurrent (dynamic caching)
   float concurrency_factor = 4.0f;
   switch (gpu_family_) {
-    case 7:  // M1
-      concurrency_factor = 4.0f;
-      break;
-    case 8:  // M2
-      concurrency_factor = 6.0f;
-      break;
-    case 9:  // M3
-      concurrency_factor = 8.0f;  // M3's Dynamic Caching helps
-      break;
-    case 10: // M4
-      concurrency_factor = 10.0f; // Further improved
-      break;
-    default:
-      concurrency_factor = 4.0f;
+  case 7: // M1
+    concurrency_factor = 4.0f;
+    break;
+  case 8: // M2
+    concurrency_factor = 6.0f;
+    break;
+  case 9:                      // M3
+    concurrency_factor = 8.0f; // M3's Dynamic Caching helps
+    break;
+  case 10:                      // M4
+    concurrency_factor = 10.0f; // Further improved
+    break;
+  default:
+    concurrency_factor = 4.0f;
   }
 
-  int max_concurrent_tg_per_core = std::min(
-      max_tg_per_core_memory,
-      static_cast<int>(concurrency_factor));
+  int max_concurrent_tg_per_core =
+      std::min(max_tg_per_core_memory, static_cast<int>(concurrency_factor));
 
   // Ideal case: enough threadgroups to fill all GPU cores
   int ideal_threadgroups = gpu_cores_ * max_concurrent_tg_per_core;
 
   // Calculate base utilization
-  float utilization = std::min(1.0f,
-      static_cast<float>(num_threadgroups) / ideal_threadgroups);
+  float utilization =
+      std::min(1.0f, static_cast<float>(num_threadgroups) / ideal_threadgroups);
 
   // Bonus for optimal threadgroup size (192-512 threads)
   // This range balances parallelism and resource usage
   float size_bonus = 1.0f;
   if (threads_per_tg >= 192 && threads_per_tg <= 512) {
-    size_bonus = 1.15f;  // Sweet spot for Apple GPUs
+    size_bonus = 1.15f; // Sweet spot for Apple GPUs
   } else if (threads_per_tg >= 128 && threads_per_tg < 192) {
-    size_bonus = 1.05f;  // Still good
+    size_bonus = 1.05f; // Still good
   } else if (threads_per_tg < 64 || threads_per_tg > 768) {
-    size_bonus = 0.85f;  // Too small or too large
+    size_bonus = 0.85f; // Too small or too large
   }
 
   // Bonus for SIMD group alignment
   // Apple GPUs execute most efficiently with power-of-2 SIMD groups
-  if (num_simd_groups == 4 || num_simd_groups == 8 ||
-      num_simd_groups == 16) {
+  if (num_simd_groups == 4 || num_simd_groups == 8 || num_simd_groups == 16) {
     size_bonus *= 1.05f;
   }
 
   // Penalty for under-utilization
   if (utilization < 0.5f && num_threadgroups < gpu_cores_) {
-    utilization *= 0.8f;  // Not enough parallelism
+    utilization *= 0.8f; // Not enough parallelism
   }
 
   return std::min(1.2f, utilization * size_bonus);
@@ -493,13 +499,14 @@ float MPSSearchStrategy::evaluate_memory_efficiency(
 
   switch (config.access_pattern) {
   case kernel::mps::MemoryPattern::COALESCED:
-    pattern_score = 1.0f;   // Best for sequential access
+    pattern_score = 1.0f; // Best for sequential access
     break;
   case kernel::mps::MemoryPattern::TILED:
-    pattern_score = 0.95f;  // Actually excellent for Apple GPU (tile-based architecture)
+    pattern_score =
+        0.95f; // Actually excellent for Apple GPU (tile-based architecture)
     break;
   case kernel::mps::MemoryPattern::STRIDED:
-    pattern_score = 0.75f;  // Acceptable but not optimal
+    pattern_score = 0.75f; // Acceptable but not optimal
     break;
   }
 
@@ -508,7 +515,7 @@ float MPSSearchStrategy::evaluate_memory_efficiency(
   size_t tile_size = config.tile_m * config.tile_n * config.tile_k;
   float bandwidth_score = 1.0f;
 
-  if (tile_size >= 32768) {  // 32K elements (~64KB for float16)
+  if (tile_size >= 32768) { // 32K elements (~64KB for float16)
     // Large data transfers are more efficient on unified memory
     bandwidth_score = 1.15f;
   } else if (tile_size >= 16384) {
@@ -522,20 +529,21 @@ float MPSSearchStrategy::evaluate_memory_efficiency(
 
   // Threadgroup memory reuse factor
   // Higher K dimension means more reuse of A and B tiles
-  float reuse_factor = static_cast<float>(config.tile_k) /
-                      std::sqrt(static_cast<float>(config.tile_m) * config.tile_n);
+  float reuse_factor =
+      static_cast<float>(config.tile_k) /
+      std::sqrt(static_cast<float>(config.tile_m) * config.tile_n);
   float reuse_score = std::min(1.2f, 0.8f + reuse_factor * 0.4f);
 
   // Memory bandwidth varies by M-series chip
   float bandwidth_multiplier = 1.0f;
   switch (gpu_family_) {
-  case 7:  // M1: 68.25 GB/s (base), 200-400 GB/s (Pro/Max)
+  case 7: // M1: 68.25 GB/s (base), 200-400 GB/s (Pro/Max)
     bandwidth_multiplier = (gpu_cores_ > 16) ? 1.1f : 0.95f;
     break;
-  case 8:  // M2: 100 GB/s (base), 200-400 GB/s (Pro/Max)
+  case 8: // M2: 100 GB/s (base), 200-400 GB/s (Pro/Max)
     bandwidth_multiplier = (gpu_cores_ > 16) ? 1.15f : 1.0f;
     break;
-  case 9:  // M3: 100 GB/s (base), 150-400 GB/s (Pro/Max)
+  case 9: // M3: 100 GB/s (base), 150-400 GB/s (Pro/Max)
     bandwidth_multiplier = (gpu_cores_ > 16) ? 1.2f : 1.05f;
     break;
   case 10: // M4: Improved bandwidth
@@ -546,9 +554,9 @@ float MPSSearchStrategy::evaluate_memory_efficiency(
   }
 
   // Combined score
-  float total_score = (pattern_score * 0.35f +
-                      bandwidth_score * 0.35f +
-                      reuse_score * 0.30f) * bandwidth_multiplier;
+  float total_score =
+      (pattern_score * 0.35f + bandwidth_score * 0.35f + reuse_score * 0.30f) *
+      bandwidth_multiplier;
 
   return std::min(1.3f, total_score);
 }
@@ -556,7 +564,7 @@ float MPSSearchStrategy::evaluate_memory_efficiency(
 float MPSSearchStrategy::evaluate_threadgroup_memory(
     kernel::mps::MPSKernelConfig const &config) {
   // Use correct data type size (float16 = 2 bytes)
-  const size_t dtype_size = 2;  // float16
+  const size_t dtype_size = 2; // float16
 
   // Calculate actual memory needed for matrix tiles
   // Matrix A: tile_m x tile_k (float16)
@@ -585,7 +593,7 @@ float MPSSearchStrategy::evaluate_threadgroup_memory(
   // Optimal range: 60-80% (leave headroom but don't waste)
   float score = 1.0f;
   if (utilization >= 0.60f && utilization <= 0.80f) {
-    score = 1.0f;  // Ideal range
+    score = 1.0f; // Ideal range
   } else if (utilization > 0.80f && utilization <= 0.95f) {
     // Gradually penalize as we approach limit
     score = 0.9f - (utilization - 0.80f) * 2.0f;
@@ -633,11 +641,11 @@ bool MPSSearchStrategy::is_valid_config(
 // Adaptive search implementation (simplified version)
 std::vector<CandidateConfig>
 MPSSearchStrategy::generate_adaptive_candidates_simple(
-    kernel::Graph const &graph,
-    int avg_tg, int avg_tm, int avg_tn, int avg_tk) {
-  
+    kernel::Graph const &graph, int avg_tg, int avg_tm, int avg_tn,
+    int avg_tk) {
+
   std::vector<CandidateConfig> adaptive_candidates;
-  
+
   // Generate fine-grained candidates around the average
   std::vector<int> tg_variants;
   std::vector<int> tm_variants, tn_variants, tk_variants;
@@ -653,7 +661,7 @@ MPSSearchStrategy::generate_adaptive_candidates_simple(
   // Tile size variants (±25%)
   auto generate_tile_variants = [](int avg) {
     std::vector<int> variants;
-    for (int delta = -avg/4; delta <= avg/4; delta += 8) {
+    for (int delta = -avg / 4; delta <= avg / 4; delta += 8) {
       int val = avg + delta;
       if (val >= 8 && val <= 128) {
         variants.push_back(val);
@@ -675,9 +683,10 @@ MPSSearchStrategy::generate_adaptive_candidates_simple(
       for (int tn : tn_variants) {
         for (int tk : tk_variants) {
           // Check memory constraint
-          size_t memory_needed = (tm * tk + tk * tn) * dtype_size +
-                                 tm * tn * sizeof(float);
-          if (memory_needed > tg_memory * 0.8f) continue;
+          size_t memory_needed =
+              (tm * tk + tk * tn) * dtype_size + tm * tn * sizeof(float);
+          if (memory_needed > tg_memory * 0.8f)
+            continue;
 
           // Create config
           auto config = std::make_unique<kernel::mps::MPSKernelConfig>();
@@ -710,7 +719,7 @@ float MPSSearchStrategy::apply_dynamic_caching_optimization(
 
   // M3+ has Dynamic Caching - GPU memory can be dynamically allocated
   if (gpu_family_ < 9) {
-    return 1.0f;  // No bonus for M1/M2
+    return 1.0f; // No bonus for M1/M2
   }
 
   float bonus = 1.0f;
@@ -718,21 +727,22 @@ float MPSSearchStrategy::apply_dynamic_caching_optimization(
   // M3's Dynamic Caching benefits:
   // 1. Larger threadgroups can use more cache
   if (config.threads_per_threadgroup >= 256) {
-    bonus *= 1.1f;  // Larger threadgroups benefit more
+    bonus *= 1.1f; // Larger threadgroups benefit more
   }
 
   // 2. Multiple SIMD groups can share cache more efficiently
   int num_simd_groups = config.get_num_simd_groups();
   if (num_simd_groups >= 8) {
-    bonus *= 1.08f;  // 8+ SIMD groups benefit from dynamic allocation
+    bonus *= 1.08f; // 8+ SIMD groups benefit from dynamic allocation
   }
 
   // 3. Larger tiles can leverage the dynamic cache
-  size_t tile_memory = (config.tile_m * config.tile_k +
-                       config.tile_k * config.tile_n +
-                       config.tile_m * config.tile_n) * 2;  // float16
+  size_t tile_memory =
+      (config.tile_m * config.tile_k + config.tile_k * config.tile_n +
+       config.tile_m * config.tile_n) *
+      2; // float16
 
-  if (tile_memory >= 16 * 1024) {  // 16KB+ benefits most
+  if (tile_memory >= 16 * 1024) { // 16KB+ benefits most
     bonus *= 1.12f;
   } else if (tile_memory >= 8 * 1024) {
     bonus *= 1.06f;
@@ -740,7 +750,7 @@ float MPSSearchStrategy::apply_dynamic_caching_optimization(
 
   // 4. M4 has even better Dynamic Caching
   if (gpu_family_ >= 10) {
-    bonus *= 1.05f;  // Additional M4 bonus
+    bonus *= 1.05f; // Additional M4 bonus
   }
 
   return std::min(1.3f, bonus);
@@ -750,8 +760,3 @@ float MPSSearchStrategy::apply_dynamic_caching_optimization(
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MPS_ENABLED
-
-
-
-
-

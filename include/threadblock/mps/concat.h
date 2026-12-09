@@ -22,7 +22,7 @@ public:
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
 #endif

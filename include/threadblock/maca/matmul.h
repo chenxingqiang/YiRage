@@ -21,8 +21,8 @@
 #ifdef YIRAGE_FINGERPRINT_USE_MACA
 
 #include "threadblock/smem_tensor.h"
-#include "utils/maca_helper.h"
 #include "utils/fingerprint_functions.h"
+#include "utils/maca_helper.h"
 #include "utils/static_switch.h"
 
 #ifndef MACA_DEVICE
@@ -35,13 +35,8 @@ namespace threadblock {
 class TBMatmulFingerprinter {
 public:
   MACA_DEVICE
-  TBMatmulFingerprinter(FPType *A_ptr,
-                        FPType *B_ptr,
-                        FPType *C_ptr,
-                        int a_m_size,
-                        int c_n_size,
-                        int a_k_size,
-                        int thread_id,
+  TBMatmulFingerprinter(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr,
+                        int a_m_size, int c_n_size, int a_k_size, int thread_id,
                         int num_threads) {
     // Note that we assume all tensors are in row-major layouts
     // when computing fingerprints
@@ -66,4 +61,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_MACA
-

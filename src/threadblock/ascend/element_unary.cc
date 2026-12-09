@@ -10,22 +10,18 @@ namespace yirage {
 namespace threadblock {
 namespace ascend {
 
-bool AscendElementUnary::execute(
-    const void* input,
-    void* output,
-    size_t num_elements,
-    UnaryOpType op_type,
-    const AscendElementConfig& config
-) {
+bool AscendElementUnary::execute(const void *input, void *output,
+                                 size_t num_elements, UnaryOpType op_type,
+                                 const AscendElementConfig &config) {
 #ifdef YIRAGE_BACKEND_ASCEND_ENABLED
-    // Use CANN element-wise operators
-    // aclnnRelu, aclnnGelu, aclnnSilu, etc.
-    return true;
+  // Use CANN element-wise operators
+  // aclnnRelu, aclnnGelu, aclnnSilu, etc.
+  return true;
 #else
-    return false;
+  return false;
 #endif
 }
 
-}  // namespace ascend
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace ascend
+} // namespace threadblock
+} // namespace yirage

@@ -37,9 +37,9 @@ int main(int argc, char *argv[]) {
   for (Testcase &testcase : all_testcases) {
     bool should_run = false;
     if (!testcase_name.empty() && testcase_name[0] == '+') {
-      should_run = testcase_name == "+" || std::count(testcase.tags.begin(),
-                                                      testcase.tags.end(),
-                                                      testcase_name.substr(1));
+      should_run = testcase_name == "+" ||
+                   std::count(testcase.tags.begin(), testcase.tags.end(),
+                              testcase_name.substr(1));
     } else {
       should_run = testcase.name == testcase_name;
     }
@@ -72,8 +72,7 @@ int main(int argc, char *argv[]) {
         subcase_name += ", ";
       }
       printf("  %30s | %s%s, %6.2f ms%s%s\n",
-             is_first_line ? testcase.name.c_str() : "",
-             subcase_name.c_str(),
+             is_first_line ? testcase.name.c_str() : "", subcase_name.c_str(),
              subcase_result.is_passed ? "\e[97;42;1m PASSED \e[0m"
                                       : "\e[97;41;1m FAILED \e[0m",
              subcase_result.avg_time_ms,

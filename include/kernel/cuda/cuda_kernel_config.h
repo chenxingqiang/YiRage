@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "kernel/common/kernel_interface.h"
@@ -109,8 +108,7 @@ public:
    * @param compute_capability CUDA compute capability
    * @return Optimal number of warps
    */
-  static int compute_optimal_warps(size_t problem_size,
-                                  int compute_capability);
+  static int compute_optimal_warps(size_t problem_size, int compute_capability);
 
   /**
    * @brief Compute optimal shared memory configuration
@@ -120,7 +118,7 @@ public:
    * @return Optimal shared memory size in bytes
    */
   static size_t compute_optimal_smem(size_t data_size, SmemLayout layout,
-                                    int padding = 8);
+                                     int padding = 8);
 
   /**
    * @brief Check if memory access pattern has bank conflicts
@@ -138,7 +136,7 @@ public:
    * @return Estimated occupancy (0.0 - 1.0)
    */
   static float estimate_occupancy(CUDAKernelConfig const &config,
-                                 int registers_per_thread);
+                                  int registers_per_thread);
 
   /**
    * @brief Select optimal Tensor Core configuration
@@ -150,8 +148,8 @@ public:
    * @return true if Tensor Cores can be used
    */
   static bool select_tensor_core_config(int m, int n, int k,
-                                       int compute_capability,
-                                       CUDAKernelConfig &config);
+                                        int compute_capability,
+                                        CUDAKernelConfig &config);
 
   /**
    * @brief Optimize grid and block dimensions
@@ -162,8 +160,8 @@ public:
    * @param config Output configuration
    */
   static void optimize_grid_block_dims(int problem_m, int problem_n,
-                                      int problem_k, int compute_capability,
-                                      CUDAKernelConfig &config);
+                                       int problem_k, int compute_capability,
+                                       CUDAKernelConfig &config);
 
   /**
    * @brief Estimate memory bandwidth utilization
@@ -173,8 +171,8 @@ public:
    * @return Memory bandwidth in GB/s
    */
   static float estimate_memory_bandwidth(CUDAKernelConfig const &config,
-                                        size_t bytes_accessed,
-                                        float execution_time_ms);
+                                         size_t bytes_accessed,
+                                         float execution_time_ms);
 
   /**
    * @brief Estimate compute throughput
@@ -184,8 +182,8 @@ public:
    * @return Compute throughput in TFLOPS
    */
   static float estimate_compute_throughput(CUDAKernelConfig const &config,
-                                          size_t num_operations,
-                                          float execution_time_ms);
+                                           size_t num_operations,
+                                           float execution_time_ms);
 };
 
 } // namespace cuda
@@ -193,8 +191,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDA_ENABLED
-
-
-
-
-

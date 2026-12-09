@@ -49,7 +49,7 @@ constexpr int M1_SHARED_MEM_KB = 32;
 /**
  * @brief Get M1-optimized kernel source
  */
-constexpr const char* M1_KERNEL_SOURCE = R"(
+constexpr const char *M1_KERNEL_SOURCE = R"(
 #include <metal_stdlib>
 using namespace metal;
 
@@ -213,7 +213,7 @@ kernel void attention_score_m1(
 }
 )";
 
-}  // namespace m1
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace m1
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

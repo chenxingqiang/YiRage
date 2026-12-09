@@ -5,8 +5,7 @@
 namespace yirage {
 namespace search {
 
-template <typename T>
-class PropagationPath {
+template <typename T> class PropagationPath {
 public:
   PropagationPath() = default;
 
@@ -14,9 +13,7 @@ public:
     return existed.find(idx) != existed.end();
   }
 
-  void visit(T const &idx) {
-    existed.insert(idx);
-  }
+  void visit(T const &idx) { existed.insert(idx); }
 
   template <typename U>
   friend std::ostream &operator<<(std::ostream &os,

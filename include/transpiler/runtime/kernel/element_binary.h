@@ -31,9 +31,9 @@ static __device__ __forceinline__ T perform_element_binary_op(T a, T b) {
 // TODO(intlsy): Use half2
 template <typename Config>
 static __global__ void
-    element_binary_kernel_fwd(typename Config::T *__restrict__ out,
-                              typename Config::T const *__restrict__ in0,
-                              typename Config::T const *__restrict__ in1) {
+element_binary_kernel_fwd(typename Config::T *__restrict__ out,
+                          typename Config::T const *__restrict__ in0,
+                          typename Config::T const *__restrict__ in1) {
   using T = typename Config::T;
   using Numel = typename Config::Numel;
   auto src0_in_dst_layout = (typename Config::Src0InDstLayout){};
@@ -53,16 +53,13 @@ class ReplacementFunctionClass {
 public:
   template <auto cur_dim_shape, auto cur_dim_stride>
   constexpr Int<cur_dim_shape == 1 ? 0 : cur_dim_stride>
-      operator()(Int<cur_dim_shape>, Int<cur_dim_stride>) {
+  operator()(Int<cur_dim_shape>, Int<cur_dim_stride>) {
     return {};
   }
 };
 
-template <typename T_,
-          ElementBinaryOpType OP_,
-          typename Src0Layout_,
-          typename Src1Layout_,
-          typename DstLayout_>
+template <typename T_, ElementBinaryOpType OP_, typename Src0Layout_,
+          typename Src1Layout_, typename DstLayout_>
 class ElementBinaryKernel {
 public:
   using T = T_;
@@ -77,16 +74,12 @@ public:
   // physical index in src0 and src1. We use this to implement broadcast: both
   // two layouts have the same shape as DstLayout, while for broadcast
   // dimentions, we set the stride to 0
-  using Src0InDstLayout =
-      decltype(make_layout(shape(DstLayout{}),
-                           transform(shape(Src0Layout{}),
-                                     stride(Src0Layout{}),
-                                     ReplacementFunctionClass{})));
-  using Src1InDstLayout =
-      decltype(make_layout(shape(DstLayout{}),
-                           transform(shape(Src1Layout{}),
-                                     stride(Src1Layout{}),
-                                     ReplacementFunctionClass{})));
+  using Src0InDstLayout = decltype(make_layout(
+      shape(DstLayout{}), transform(shape(Src0Layout{}), stride(Src0Layout{}),
+                                    ReplacementFunctionClass{})));
+  using Src1InDstLayout = decltype(make_layout(
+      shape(DstLayout{}), transform(shape(Src1Layout{}), stride(Src1Layout{}),
+                                    ReplacementFunctionClass{})));
   static_assert(is_static_v<Src0InDstLayout>);
   static_assert(is_static_v<Src1InDstLayout>);
 

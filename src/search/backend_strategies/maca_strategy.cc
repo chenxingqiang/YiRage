@@ -13,9 +13,9 @@
  * limitations under the License.
  *
  * This file is part of YiRage (Yi Revolutionary AGile Engine)
- * 
+ *
  * MACA Search Strategy Implementation
- * 
+ *
  * Search strategy optimized for MetaX MACA GPU hardware.
  * Key optimizations:
  * - 64-thread warp configuration
@@ -36,18 +36,18 @@ namespace search {
 
 // MACA hardware constants
 namespace {
-  constexpr int MACA_WARP_SIZE = 64;
-  constexpr int MACA_MAX_THREADS_PER_BLOCK = 1024;
-  constexpr int MACA_MAX_WARPS_PER_SM = 32;  // 2048 / 64
-  constexpr int MACA_MAX_BLOCKS_PER_SM = 16;
-  constexpr int MACA_REGISTERS_PER_SM = 131072;
-  constexpr size_t MACA_SHARED_MEM_PER_BLOCK = 65536;  // 64 KB
-  constexpr int MACA_SM_COUNT = 104;  // MetaX C500
-}
+constexpr int MACA_WARP_SIZE = 64;
+constexpr int MACA_MAX_THREADS_PER_BLOCK = 1024;
+constexpr int MACA_MAX_WARPS_PER_SM = 32; // 2048 / 64
+constexpr int MACA_MAX_BLOCKS_PER_SM = 16;
+constexpr int MACA_REGISTERS_PER_SM = 131072;
+constexpr size_t MACA_SHARED_MEM_PER_BLOCK = 65536; // 64 KB
+constexpr int MACA_SM_COUNT = 104;                  // MetaX C500
+} // namespace
 
 MACASearchStrategy::MACASearchStrategy()
     : arch_config_(kernel::maca::get_maca_arch_config(100)),
-      compute_capability_(100),  // MetaX C500 = 10.0
+      compute_capability_(100), // MetaX C500 = 10.0
       has_tensor_cores_(true) {}
 
 MACASearchStrategy::MACASearchStrategy(int compute_capability)
@@ -65,10 +65,12 @@ bool MACASearchStrategy::initialize(SearchConfig const &config) {
 
 namespace {
 // Extract problem dimensions from kernel graph
-void extract_maca_problem_dimensions(kernel::Graph const &graph, 
-                                     int &m, int &n, int &k) {
-  m = 1; n = 1; k = 1;
-  
+void extract_maca_problem_dimensions(kernel::Graph const &graph, int &m, int &n,
+                                     int &k) {
+  m = 1;
+  n = 1;
+  k = 1;
+
   for (const auto &op : graph.operators) {
     if (op->op_type == type::KN_MATMUL_OP) {
       if (op->input_tensors.size() >= 2) {
@@ -88,11 +90,14 @@ void extract_maca_problem_dimensions(kernel::Graph const &graph,
       }
     }
   }
-  
+
   // MACA 64-thread warps prefer larger dimensions
-  if (m < 64) m = 64;
-  if (n < 64) n = 64;
-  if (k < 32) k = 32;
+  if (m < 64)
+    m = 64;
+  if (n < 64)
+    n = 64;
+  if (k < 32)
+    k = 32;
 }
 } // anonymous namespace
 
@@ -130,7 +135,8 @@ MACASearchStrategy::generate_candidates(kernel::Graph const &graph) {
         config->warp_size = MACA_WARP_SIZE;
         config->num_warps = num_warps;
         config->matmul_config = matmul_cfg;
-        config->use_tensor_cores = has_tensor_cores_ && matmul_cfg.use_tensor_cores;
+        config->use_tensor_cores =
+            has_tensor_cores_ && matmul_cfg.use_tensor_cores;
         config->use_vectorized_load = matmul_cfg.use_vectorized_load;
 
         if (is_valid_config(*config)) {
@@ -154,9 +160,8 @@ float MACASearchStrategy::evaluate_candidate(CandidateConfig &candidate,
   float compute_score = evaluate_compute_throughput(*maca_config);
 
   // Weighted combination
-  float score = 0.35f * occupancy_score + 
-                0.35f * memory_score +
-                0.30f * compute_score;
+  float score =
+      0.35f * occupancy_score + 0.35f * memory_score + 0.30f * compute_score;
 
   candidate.score = score;
   num_candidates_evaluated_++;
@@ -174,11 +179,11 @@ kernel::KernelConfig *MACASearchStrategy::select_best_config(
     return nullptr;
   }
 
-  auto best_it = std::max_element(
-      candidates.begin(), candidates.end(),
-      [](CandidateConfig const &a, CandidateConfig const &b) {
-        return a.score < b.score;
-      });
+  auto best_it =
+      std::max_element(candidates.begin(), candidates.end(),
+                       [](CandidateConfig const &a, CandidateConfig const &b) {
+                         return a.score < b.score;
+                       });
 
   return best_it->config.get();
 }
@@ -217,17 +222,17 @@ std::string MACASearchStrategy::get_statistics() const {
 }
 
 bool MACASearchStrategy::should_use_tensor_cores(int M, int N, int K,
-                                                  type::DataType dtype) const {
+                                                 type::DataType dtype) const {
   // Tensor cores work best with:
   // - FP16 or BF16 data types
   // - Dimensions aligned to 16
   // - Sufficiently large matrices
-  
+
   bool aligned = (M % 16 == 0) && (N % 16 == 0) && (K % 16 == 0);
   bool large_enough = (M * N * K) >= (128 * 128 * 128);
-  bool supported_type = (dtype == type::DT_FLOAT16 || 
-                        dtype == type::DT_BFLOAT16);
-  
+  bool supported_type =
+      (dtype == type::DT_FLOAT16 || dtype == type::DT_BFLOAT16);
+
   return has_tensor_cores_ && aligned && large_enough && supported_type;
 }
 
@@ -235,7 +240,8 @@ bool MACASearchStrategy::should_use_tensor_cores(int M, int N, int K,
 // Private helper methods
 // ============================================================
 
-std::vector<int> MACASearchStrategy::generate_warp_configs(size_t problem_size) {
+std::vector<int>
+MACASearchStrategy::generate_warp_configs(size_t problem_size) {
   std::vector<int> configs;
 
   // MACA uses 64-thread warps, so valid warp counts differ
@@ -248,12 +254,14 @@ std::vector<int> MACASearchStrategy::generate_warp_configs(size_t problem_size) 
   return configs;
 }
 
-std::vector<size_t> MACASearchStrategy::generate_smem_configs(size_t data_size) {
+std::vector<size_t>
+MACASearchStrategy::generate_smem_configs(size_t data_size) {
   std::vector<size_t> configs;
 
   // MACA has 64KB shared memory per block
   // Try different sizes up to max
-  for (size_t size = 16 * 1024; size <= MACA_SHARED_MEM_PER_BLOCK; size += 16 * 1024) {
+  for (size_t size = 16 * 1024; size <= MACA_SHARED_MEM_PER_BLOCK;
+       size += 16 * 1024) {
     configs.push_back(size);
   }
 
@@ -280,11 +288,11 @@ MACASearchStrategy::generate_grid_block_configs(int m, int n) {
 
   // Also try 2D block configurations
   std::vector<std::pair<int, int>> block_2d = {
-    {64, 1},    // 1 warp
-    {64, 2},    // 2 warps
-    {64, 4},    // 4 warps
-    {128, 2},   // 4 warps, different shape
-    {256, 2},   // 8 warps
+      {64, 1},  // 1 warp
+      {64, 2},  // 2 warps
+      {64, 4},  // 4 warps
+      {128, 2}, // 4 warps, different shape
+      {256, 2}, // 8 warps
   };
 
   for (auto const &[bx, by] : block_2d) {
@@ -310,17 +318,17 @@ MACASearchStrategy::generate_matmul_configs(int m, int n, int k) {
   };
 
   std::vector<TileConfig> tile_configs = {
-    // Small tiles for small problems
-    {64, 64, 32, 32, 64, 2},
-    {64, 128, 32, 32, 64, 2},
-    
-    // Medium tiles
-    {128, 128, 32, 64, 64, 3},
-    {128, 256, 32, 64, 64, 3},
-    
-    // Large tiles for large problems
-    {256, 128, 32, 64, 64, 4},
-    {256, 256, 32, 64, 64, 4},
+      // Small tiles for small problems
+      {64, 64, 32, 32, 64, 2},
+      {64, 128, 32, 32, 64, 2},
+
+      // Medium tiles
+      {128, 128, 32, 64, 64, 3},
+      {128, 256, 32, 64, 64, 3},
+
+      // Large tiles for large problems
+      {256, 128, 32, 64, 64, 4},
+      {256, 256, 32, 64, 64, 4},
   };
 
   for (auto const &tc : tile_configs) {
@@ -331,12 +339,11 @@ MACASearchStrategy::generate_matmul_configs(int m, int n, int k) {
     config.warp_m = tc.warp_m;
     config.warp_n = tc.warp_n;
     config.num_stages = tc.num_stages;
-    
+
     // Check if this config fits in shared memory
-    size_t smem_needed = 
-        (tc.tile_m * tc.tile_k + tc.tile_k * tc.tile_n) * 
-        sizeof(float) * tc.num_stages;
-    
+    size_t smem_needed = (tc.tile_m * tc.tile_k + tc.tile_k * tc.tile_n) *
+                         sizeof(float) * tc.num_stages;
+
     if (smem_needed <= MACA_SHARED_MEM_PER_BLOCK) {
       config.use_tensor_cores = has_tensor_cores_;
       config.use_vectorized_load = true;
@@ -350,58 +357,62 @@ MACASearchStrategy::generate_matmul_configs(int m, int n, int k) {
 float MACASearchStrategy::evaluate_occupancy(MACAKernelConfig const &config) {
   // Calculate occupancy for MACA's 64-thread warps
   int threads_per_block = config.get_total_threads();
-  int warps_per_block = (threads_per_block + MACA_WARP_SIZE - 1) / MACA_WARP_SIZE;
-  
+  int warps_per_block =
+      (threads_per_block + MACA_WARP_SIZE - 1) / MACA_WARP_SIZE;
+
   // Calculate blocks limited by warps
   int blocks_by_warps = MACA_MAX_WARPS_PER_SM / warps_per_block;
-  
+
   // Calculate blocks limited by registers (estimate 64 regs per thread)
   int regs_per_thread = 64;
   int regs_per_block = regs_per_thread * threads_per_block;
   int blocks_by_regs = MACA_REGISTERS_PER_SM / regs_per_block;
-  
+
   // Calculate blocks limited by shared memory
   size_t smem_per_block = config.shared_memory_size;
-  int blocks_by_smem = (smem_per_block > 0) ? 
-      MACA_SHARED_MEM_PER_BLOCK / smem_per_block : 
-      MACA_MAX_BLOCKS_PER_SM;
-  
+  int blocks_by_smem = (smem_per_block > 0)
+                           ? MACA_SHARED_MEM_PER_BLOCK / smem_per_block
+                           : MACA_MAX_BLOCKS_PER_SM;
+
   // Take minimum
-  int blocks_per_sm = std::min({blocks_by_warps, blocks_by_regs, 
-                                blocks_by_smem, MACA_MAX_BLOCKS_PER_SM});
-  
+  int blocks_per_sm = std::min({blocks_by_warps, blocks_by_regs, blocks_by_smem,
+                                MACA_MAX_BLOCKS_PER_SM});
+
   // Calculate occupancy
   int active_warps = blocks_per_sm * warps_per_block;
   return static_cast<float>(active_warps) / MACA_MAX_WARPS_PER_SM;
 }
 
-float MACASearchStrategy::evaluate_memory_efficiency(MACAKernelConfig const &config) {
+float MACASearchStrategy::evaluate_memory_efficiency(
+    MACAKernelConfig const &config) {
   // Score based on memory access patterns
   float vectorized_score = config.use_vectorized_load ? 1.0f : 0.7f;
-  
+
   // Penalize if shared memory is underutilized
-  float smem_utilization = static_cast<float>(config.shared_memory_size) / 
-                           MACA_SHARED_MEM_PER_BLOCK;
-  float smem_score = (smem_utilization > 0.1f && smem_utilization < 0.9f) ? 
-                     1.0f : 0.8f;
-  
+  float smem_utilization =
+      static_cast<float>(config.shared_memory_size) / MACA_SHARED_MEM_PER_BLOCK;
+  float smem_score =
+      (smem_utilization > 0.1f && smem_utilization < 0.9f) ? 1.0f : 0.8f;
+
   // MACA has wide memory bus (4096-bit), favor larger transactions
   int threads_per_block = config.get_total_threads();
   float coalescing_score = (threads_per_block % 64 == 0) ? 1.0f : 0.7f;
-  
+
   return 0.4f * vectorized_score + 0.3f * smem_score + 0.3f * coalescing_score;
 }
 
-float MACASearchStrategy::evaluate_compute_throughput(MACAKernelConfig const &config) {
+float MACASearchStrategy::evaluate_compute_throughput(
+    MACAKernelConfig const &config) {
   // Score based on Tensor Core usage and warp utilization
   float tc_score = config.use_tensor_cores ? 1.0f : 0.7f;
 
   // Higher warp count generally better for MACA (max 16 warps per block)
   float warp_score = std::min(1.0f, config.num_warps / 16.0f);
-  
+
   // Tile size efficiency
   float tile_score = 0.8f;
-  if (config.matmul_config.tile_m >= 128 && config.matmul_config.tile_n >= 128) {
+  if (config.matmul_config.tile_m >= 128 &&
+      config.matmul_config.tile_n >= 128) {
     tile_score = 1.0f;
   }
 
@@ -411,7 +422,7 @@ float MACASearchStrategy::evaluate_compute_throughput(MACAKernelConfig const &co
 bool MACASearchStrategy::is_valid_config(MACAKernelConfig const &config) {
   // Check basic constraints
   int total_threads = config.get_total_threads();
-  
+
   if (total_threads == 0 || total_threads > MACA_MAX_THREADS_PER_BLOCK) {
     return false;
   }
@@ -427,8 +438,7 @@ bool MACASearchStrategy::is_valid_config(MACAKernelConfig const &config) {
   }
 
   // Check block dimension limits
-  if (config.block_dim_x > 1024 || 
-      config.block_dim_y > 1024 || 
+  if (config.block_dim_x > 1024 || config.block_dim_y > 1024 ||
       config.block_dim_z > 64) {
     return false;
   }
@@ -440,4 +450,3 @@ bool MACASearchStrategy::is_valid_config(MACAKernelConfig const &config) {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MACA_ENABLED
-

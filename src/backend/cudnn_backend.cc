@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/cudnn_backend.h"
 
 #ifdef YIRAGE_BACKEND_CUDNN_ENABLED
@@ -36,7 +35,7 @@
 namespace yirage {
 namespace backend {
 
-CUDNNBackend::CUDNNBackend() 
+CUDNNBackend::CUDNNBackend()
     : CUDABackend(), cudnn_available_(false), cudnn_version_(0) {
   cudnn_available_ = check_cudnn_availability();
 }
@@ -50,17 +49,11 @@ bool CUDNNBackend::check_cudnn_availability() {
 #endif
 }
 
-type::BackendType CUDNNBackend::get_type() const {
-  return type::BT_CUDNN;
-}
+type::BackendType CUDNNBackend::get_type() const { return type::BT_CUDNN; }
 
-std::string CUDNNBackend::get_name() const {
-  return "cudnn";
-}
+std::string CUDNNBackend::get_name() const { return "cudnn"; }
 
-std::string CUDNNBackend::get_display_name() const {
-  return "cuDNN";
-}
+std::string CUDNNBackend::get_display_name() const { return "cuDNN"; }
 
 bool CUDNNBackend::is_available() const {
   return CUDABackend::is_available() && cudnn_available_;
@@ -94,4 +87,3 @@ REGISTER_BACKEND(CUDNNBackend);
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDNN_ENABLED
-

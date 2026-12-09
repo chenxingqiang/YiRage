@@ -10,7 +10,8 @@ namespace threadblock {
 
 class TBConcatFingerprinter {
 public:
-  void compute(FPType **input_ptrs, int *input_sizes, int num_inputs, FPType *output_ptr) {
+  void compute(FPType **input_ptrs, int *input_sizes, int num_inputs,
+               FPType *output_ptr) {
     int offset = 0;
     for (int n = 0; n < num_inputs; n++) {
       for (int i = 0; i < input_sizes[n]; i++) {
@@ -21,7 +22,7 @@ public:
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
 #endif

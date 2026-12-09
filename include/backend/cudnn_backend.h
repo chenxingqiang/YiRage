@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "backend/cuda_backend.h"
@@ -48,7 +47,7 @@ public:
 
 private:
   bool check_cudnn_availability();
-  
+
   bool cudnn_available_;
   int cudnn_version_;
 };
@@ -57,4 +56,3 @@ private:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDNN_ENABLED
-

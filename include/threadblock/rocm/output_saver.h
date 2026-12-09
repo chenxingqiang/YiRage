@@ -10,16 +10,16 @@ namespace threadblock {
 
 class TBOutputSaverFingerprinter {
 public:
-  __device__
-  TBOutputSaverFingerprinter(FPType *smem_ptr, FPType *global_ptr,
-                              int num_elements, int thread_id, int num_threads) {
+  __device__ TBOutputSaverFingerprinter(FPType *smem_ptr, FPType *global_ptr,
+                                        int num_elements, int thread_id,
+                                        int num_threads) {
     for (int i = thread_id; i < num_elements; i += num_threads) {
       global_ptr[i] = smem_ptr[i];
     }
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
-#endif  // YIRAGE_FINGERPRINT_USE_ROCM
+#endif // YIRAGE_FINGERPRINT_USE_ROCM

@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "kernel/mps/mps_kernel_config.h"
 
 #ifdef YIRAGE_BACKEND_MPS_ENABLED
@@ -34,25 +33,41 @@ namespace yirage {
 namespace kernel {
 namespace mps {
 
+int apple_gpu_family_from_hw_model(std::string const &model) {
+  // Specific SKUs before the generation prefix. Mac14,13-15 are M1 Ultra, and
+  // Mac15,4-5 are M2 Ultra. Anything else is unknown (0), not a guessed M2.
+  if (model.find("Mac14,13") != std::string::npos ||
+      model.find("Mac14,14") != std::string::npos ||
+      model.find("Mac14,15") != std::string::npos) {
+    return 7;
+  }
+  if (model.find("Mac15,4") != std::string::npos ||
+      model.find("Mac15,5") != std::string::npos) {
+    return 8;
+  }
+  if (model.find("Mac16") != std::string::npos) {
+    return 10;
+  }
+  if (model.find("Mac15") != std::string::npos) {
+    return 9;
+  }
+  if (model.find("Mac14") != std::string::npos) {
+    return 8;
+  }
+  if (model.find("Mac13") != std::string::npos) {
+    return 7;
+  }
+  return 0;
+}
+
 int MPSOptimizer::detect_gpu_family() {
 #ifdef __APPLE__
-  // Try to detect Apple Silicon generation
   char model[256];
   size_t len = sizeof(model);
   if (sysctlbyname("hw.model", model, &len, NULL, 0) == 0) {
-    std::string model_str(model);
-    // M1: Family 7, M2: Family 8, M3: Family 9
-    if (model_str.find("Mac14") != std::string::npos) {
-      return 8; // M2
-    } else if (model_str.find("Mac15") != std::string::npos) {
-      return 9; // M3
-    } else if (model_str.find("Mac13") != std::string::npos) {
-      return 7; // M1
-    }
+    return apple_gpu_family_from_hw_model(model);
   }
-  
-  // Default to M2
-  return 8;
+  return 0;
 #else
   return 0;
 #endif
@@ -65,78 +80,78 @@ int MPSOptimizer::get_gpu_core_count() {
   size_t len = sizeof(model);
   if (sysctlbyname("hw.model", model, &len, NULL, 0) == 0) {
     std::string model_str(model);
-    
+
     // M1 series (Family 7)
     // Mac13,x models
     if (model_str.find("Mac13,1") != std::string::npos) {
-      return 24;  // M1 Max (24 or 32 cores)
+      return 24; // M1 Max (24 or 32 cores)
     } else if (model_str.find("Mac13,2") != std::string::npos) {
-      return 16;  // M1 Pro (14 or 16 cores)
+      return 16; // M1 Pro (14 or 16 cores)
     } else if (model_str.find("Mac13,") != std::string::npos) {
-      return 8;   // M1 (7 or 8 cores)
+      return 8; // M1 (7 or 8 cores)
     } else if (model_str.find("Mac14,13") != std::string::npos ||
                model_str.find("Mac14,14") != std::string::npos ||
                model_str.find("Mac14,15") != std::string::npos) {
-      return 64;  // M1 Ultra (48 or 64 cores)
+      return 64; // M1 Ultra (48 or 64 cores)
     }
-    
+
     // M2 series (Family 8)
     // Mac14,x and Mac15,x models
     if (model_str.find("Mac14,6") != std::string::npos ||
         model_str.find("Mac14,10") != std::string::npos) {
-      return 38;  // M2 Max (30 or 38 cores)
+      return 38; // M2 Max (30 or 38 cores)
     } else if (model_str.find("Mac14,5") != std::string::npos ||
                model_str.find("Mac14,9") != std::string::npos ||
                model_str.find("Mac14,12") != std::string::npos) {
-      return 19;  // M2 Pro (16 or 19 cores)
+      return 19; // M2 Pro (16 or 19 cores)
     } else if (model_str.find("Mac14,") != std::string::npos) {
-      return 10;  // M2 (8 or 10 cores)
+      return 10; // M2 (8 or 10 cores)
     } else if (model_str.find("Mac15,4") != std::string::npos ||
                model_str.find("Mac15,5") != std::string::npos) {
-      return 76;  // M2 Ultra (60 or 76 cores)
+      return 76; // M2 Ultra (60 or 76 cores)
     }
-    
+
     // M3 series (Family 9)
     // Mac15,x and Mac16,x models
     if (model_str.find("Mac15,7") != std::string::npos ||
         model_str.find("Mac15,10") != std::string::npos ||
         model_str.find("Mac15,11") != std::string::npos) {
-      return 40;  // M3 Max (30 or 40 cores)
+      return 40; // M3 Max (30 or 40 cores)
     } else if (model_str.find("Mac15,3") != std::string::npos ||
                model_str.find("Mac15,6") != std::string::npos ||
                model_str.find("Mac15,8") != std::string::npos) {
-      return 18;  // M3 Pro (14 or 18 cores)
+      return 18; // M3 Pro (14 or 18 cores)
     } else if (model_str.find("Mac15,") != std::string::npos) {
-      return 10;  // M3 (10 cores)
+      return 10; // M3 (10 cores)
     }
-    
+
     // M4 series (Family 10 - future)
     if (model_str.find("Mac16,") != std::string::npos) {
       // M4 detection based on sub-model
       if (model_str.find("Mac16,6") != std::string::npos ||
           model_str.find("Mac16,7") != std::string::npos) {
-        return 40;  // M4 Max (estimated)
+        return 40; // M4 Max (estimated)
       } else if (model_str.find("Mac16,3") != std::string::npos ||
                  model_str.find("Mac16,4") != std::string::npos) {
-        return 20;  // M4 Pro (estimated)
+        return 20; // M4 Pro (estimated)
       }
-      return 10;  // M4 base (estimated)
+      return 10; // M4 base (estimated)
     }
   }
-  
+
   // Fallback: use GPU family
   int family = detect_gpu_family();
   switch (family) {
-  case 7:  // M1
+  case 7: // M1
     return 8;
-  case 8:  // M2
+  case 8: // M2
     return 10;
-  case 9:  // M3
+  case 9: // M3
     return 10;
   case 10: // M4
     return 10;
   default:
-    return 8;
+    return 0;
   }
 #else
   return 0;
@@ -167,7 +182,7 @@ int MPSOptimizer::compute_optimal_threadgroup_size(size_t problem_size,
 }
 
 void MPSOptimizer::compute_optimal_tiles(int m, int n, int k, int gpu_family,
-                                        MPSKernelConfig &config) {
+                                         MPSKernelConfig &config) {
   // Threadgroup memory is similar to CUDA shared memory
   size_t tg_memory = config.threadgroup_memory_size;
 
@@ -262,8 +277,3 @@ void MPSOptimizer::optimize_for_apple_silicon(int m, int n, int k,
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MPS_ENABLED
-
-
-
-
-

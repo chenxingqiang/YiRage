@@ -41,8 +41,7 @@ public:
   int register_single_batch_extend_attention_task(
       threadblock::Graph const &bgraph, std::vector<int> const &params);
   int register_linear_task(threadblock::Graph const &bgraph,
-                           std::vector<int> const &params,
-                           bool with_residual);
+                           std::vector<int> const &params, bool with_residual);
   int register_silu_mul_task(threadblock::Graph const &bgraph,
                              std::vector<int> const &params);
   int register_identity_task(threadblock::Graph const &bgraph,
@@ -83,8 +82,7 @@ public:
                                     std::vector<int> const &params,
                                     bool w13_linear);
   int register_splitk_linear_swapAB_hopper_task(
-      threadblock::Graph const &bgraph,
-      std::vector<int> const &params,
+      threadblock::Graph const &bgraph, std::vector<int> const &params,
       bool with_residual);
   // SM100 tasks
   int register_splitk_linear_sm100_task(threadblock::Graph const &bgraph,

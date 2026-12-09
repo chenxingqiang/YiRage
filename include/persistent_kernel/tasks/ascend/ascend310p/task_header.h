@@ -44,7 +44,7 @@ constexpr int ASCEND310P_AI_CORES = 8;
 constexpr int ASCEND310P_L1_KB = 256;
 constexpr int ASCEND310P_CUBE_SIZE = 16;
 
-constexpr const char* ASCEND310P_KERNEL_SOURCE = R"(
+constexpr const char *ASCEND310P_KERNEL_SOURCE = R"(
 // =============================================================================
 // Ascend 310P Optimized Kernels (TBE/CANN)
 // Enhanced inference - 8 AI Cores, 256KB L1, BF16 support
@@ -451,7 +451,7 @@ extern "C" __global__ __aicore__ void flash_attn_310p(GM_ADDR Q, GM_ADDR K, GM_A
 }
 )";
 
-}  // namespace ascend310p
-}  // namespace ascend
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace ascend310p
+} // namespace ascend
+} // namespace persistent_kernel
+} // namespace yirage

@@ -41,7 +41,7 @@ constexpr int MI200_CUS = 104;
 
 // MI200 uses same kernels as MI250 with smaller tiles
 // Include MI250 and alias
-constexpr const char* MI200_KERNEL_SOURCE = R"(
+constexpr const char *MI200_KERNEL_SOURCE = R"(
 // =============================================================================
 // AMD MI200/MI210 Optimized HIP Kernels (CDNA2 Single Die)
 // 104 CUs, 64GB HBM2e, gfx90a
@@ -227,7 +227,7 @@ __global__ void silu_mul_mi200(
 }
 )";
 
-}  // namespace mi200
-}  // namespace rocm
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mi200
+} // namespace rocm
+} // namespace persistent_kernel
+} // namespace yirage

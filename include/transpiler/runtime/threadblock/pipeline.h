@@ -12,14 +12,13 @@ struct PipelineStorage : cute::aligned_struct<16, _1> {
   MainloopPipelineStorage *mainloop;
 
   __device__ __forceinline__
-      PipelineStorage(void *__restrict__ shared_memory_offset) {
+  PipelineStorage(void *__restrict__ shared_memory_offset) {
     mainloop =
         reinterpret_cast<MainloopPipelineStorage *>(shared_memory_offset);
   }
 };
 
-template <int _Stage>
-struct HopperAsyncPipeline {
+template <int _Stage> struct HopperAsyncPipeline {
   static constexpr int Stage = _Stage;
   using MainloopPipeline = typename cutlass::PipelineTmaAsync<Stage>;
   using PipelineState = typename cutlass::PipelineState<Stage>;
@@ -36,12 +35,9 @@ public:
 
   PipelineStorage<MainloopPipeline> pipeline_storage;
 
-  __device__ __forceinline__
-      HopperAsyncPipeline(void *__restrict__ shared_memory_offset,
-                          bool producer,
-                          bool consumer,
-                          uint32_t transactionBytes,
-                          uint32_t num_consumer_wgs)
+  __device__ __forceinline__ HopperAsyncPipeline(
+      void *__restrict__ shared_memory_offset, bool producer, bool consumer,
+      uint32_t transactionBytes, uint32_t num_consumer_wgs)
       : smem_pipe_read(),
         smem_pipe_write(cutlass::make_producer_start_state<MainloopPipeline>()),
         pipeline_params{
@@ -53,8 +49,7 @@ public:
             (threadIdx.x % cutlass::NumThreadsPerWarpGroup) == 0,
             cutlass::NumThreadsPerWarpGroup * num_consumer_wgs},
         pipeline_storage(shared_memory_offset),
-        pipeline(*(pipeline_storage.mainloop),
-                 pipeline_params,
+        pipeline(*(pipeline_storage.mainloop), pipeline_params,
                  Shape<_1, _1, _1>{}) {}
 
   __device__ __forceinline__ std::pair<BarrierType *, int> producer_acquire() {
@@ -64,9 +59,7 @@ public:
     return {tma_barrier, write_stage};
   }
 
-  __device__ __forceinline__ void producer_advance() {
-    ++smem_pipe_write;
-  }
+  __device__ __forceinline__ void producer_advance() { ++smem_pipe_write; }
 
   __device__ __forceinline__ int consumer_wait() {
     auto barrier_token = pipeline.consumer_try_wait(smem_pipe_read);

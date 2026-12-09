@@ -24,47 +24,24 @@ using bfloat16 = type::bfloat16_t;
 
 #ifdef DEPRECATED_TESTS
 template <typename T>
-__global__ void single_batch_gqa_kernel_wrapper(void const *qkv_ptr,
-                                                void *k_cache_ptr,
-                                                void *v_cache_ptr,
-                                                void *output_ptr,
-                                                size_t seq_len,
-                                                bool qk_norm,
-                                                bool rotary_embed,
-                                                void const *qnorm_weight_ptr,
-                                                void const *knorm_weight_ptr,
-                                                void const *cos_ptr,
-                                                void const *sin_ptr,
-                                                float q_eps,
-                                                float k_eps) {
-  single_batch_gqa_kernel<T, 4>(qkv_ptr,
-                                k_cache_ptr,
-                                v_cache_ptr,
-                                output_ptr,
-                                seq_len,
-                                qk_norm,
-                                rotary_embed,
-                                qnorm_weight_ptr,
-                                knorm_weight_ptr,
-                                cos_ptr,
-                                sin_ptr,
-                                q_eps,
-                                k_eps);
+__global__ void single_batch_gqa_kernel_wrapper(
+    void const *qkv_ptr, void *k_cache_ptr, void *v_cache_ptr, void *output_ptr,
+    size_t seq_len, bool qk_norm, bool rotary_embed,
+    void const *qnorm_weight_ptr, void const *knorm_weight_ptr,
+    void const *cos_ptr, void const *sin_ptr, float q_eps, float k_eps) {
+  single_batch_gqa_kernel<T, 4>(qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr,
+                                seq_len, qk_norm, rotary_embed,
+                                qnorm_weight_ptr, knorm_weight_ptr, cos_ptr,
+                                sin_ptr, q_eps, k_eps);
 }
 
 void single_batch_gqa(
-    torch::Tensor qkv,
-    torch::Tensor k_cache,
-    torch::Tensor v_cache,
-    torch::Tensor output,
-    size_t seq_len,
-    bool qk_norm,
-    bool rotary_embed,
+    torch::Tensor qkv, torch::Tensor k_cache, torch::Tensor v_cache,
+    torch::Tensor output, size_t seq_len, bool qk_norm, bool rotary_embed,
     torch::optional<torch::Tensor> qnorm_weight = torch::nullopt,
     torch::optional<torch::Tensor> knorm_weight = torch::nullopt,
     torch::optional<torch::Tensor> cos = torch::nullopt,
-    torch::optional<torch::Tensor> sin = torch::nullopt,
-    float q_eps = 0.0f,
+    torch::optional<torch::Tensor> sin = torch::nullopt, float q_eps = 0.0f,
     float k_eps = 0.0f) {
   void const *qkv_ptr = qkv.data_ptr();
   void *k_cache_ptr = k_cache.data_ptr();
@@ -81,23 +58,12 @@ void single_batch_gqa(
   void const *sin_ptr = rotary_embed ? sin->data_ptr() : nullptr;
 
   cudaFuncSetAttribute(single_batch_gqa_kernel_wrapper<bfloat16>,
-                       cudaFuncAttributeMaxDynamicSharedMemorySize,
-                       smem_size);
+                       cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
-  single_batch_gqa_kernel_wrapper<bfloat16>
-      <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                           k_cache_ptr,
-                                           v_cache_ptr,
-                                           output_ptr,
-                                           seq_len,
-                                           qk_norm,
-                                           rotary_embed,
-                                           qnorm_weight_ptr,
-                                           knorm_weight_ptr,
-                                           cos_ptr,
-                                           sin_ptr,
-                                           q_eps,
-                                           k_eps);
+  single_batch_gqa_kernel_wrapper<bfloat16><<<grid_dim, block_dim, smem_size>>>(
+      qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr, seq_len, qk_norm,
+      rotary_embed, qnorm_weight_ptr, knorm_weight_ptr, cos_ptr, sin_ptr, q_eps,
+      k_eps);
 
   cudaError_t err = cudaDeviceSynchronize();
   if (err != cudaSuccess) {
@@ -107,56 +73,27 @@ void single_batch_gqa(
 
 // Single Batch Decoding
 
-template <typename T,
-          int NUM_Q_HEADS,
-          int NUM_KV_HEADS,
-          int HEAD_DIM,
+template <typename T, int NUM_Q_HEADS, int NUM_KV_HEADS, int HEAD_DIM,
           int WEIGHT_STRIDE>
-__global__ void single_batch_decoding_wrapper(void const *qkv_ptr,
-                                              void *k_cache_ptr,
-                                              void *v_cache_ptr,
-                                              void *output_ptr,
-                                              size_t seq_len,
-                                              bool qk_norm,
-                                              bool rotary_emd,
-                                              void const *qnorm_weight_ptr,
-                                              void const *knorm_weight_ptr,
-                                              void const *cos_ptr,
-                                              void const *sin_ptr,
-                                              float q_eps,
-                                              float k_eps) {
-  single_batch_decoding_kernel<T,
-                               NUM_Q_HEADS,
-                               NUM_KV_HEADS,
-                               HEAD_DIM,
-                               WEIGHT_STRIDE>(qkv_ptr,
-                                              k_cache_ptr,
-                                              v_cache_ptr,
-                                              output_ptr,
-                                              seq_len,
-                                              qk_norm,
-                                              rotary_emd,
-                                              qnorm_weight_ptr,
-                                              knorm_weight_ptr,
-                                              cos_ptr,
-                                              sin_ptr,
-                                              q_eps,
-                                              k_eps);
+__global__ void single_batch_decoding_wrapper(
+    void const *qkv_ptr, void *k_cache_ptr, void *v_cache_ptr, void *output_ptr,
+    size_t seq_len, bool qk_norm, bool rotary_emd, void const *qnorm_weight_ptr,
+    void const *knorm_weight_ptr, void const *cos_ptr, void const *sin_ptr,
+    float q_eps, float k_eps) {
+  single_batch_decoding_kernel<T, NUM_Q_HEADS, NUM_KV_HEADS, HEAD_DIM,
+                               WEIGHT_STRIDE>(
+      qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr, seq_len, qk_norm,
+      rotary_emd, qnorm_weight_ptr, knorm_weight_ptr, cos_ptr, sin_ptr, q_eps,
+      k_eps);
 }
 
 void single_batch_decoding(
-    torch::Tensor qkv,
-    torch::Tensor k_cache,
-    torch::Tensor v_cache,
-    torch::Tensor output,
-    size_t seq_len,
-    bool qk_norm,
-    bool rotary_emd,
+    torch::Tensor qkv, torch::Tensor k_cache, torch::Tensor v_cache,
+    torch::Tensor output, size_t seq_len, bool qk_norm, bool rotary_emd,
     torch::optional<torch::Tensor> qnorm_weight = torch::nullopt,
     torch::optional<torch::Tensor> knorm_weight = torch::nullopt,
     torch::optional<torch::Tensor> cos = torch::nullopt,
-    torch::optional<torch::Tensor> sin = torch::nullopt,
-    float q_eps = 0.0f,
+    torch::optional<torch::Tensor> sin = torch::nullopt, float q_eps = 0.0f,
     float k_eps = 0.0f) {
   void const *qkv_ptr = qkv.data_ptr();
   void *k_cache_ptr = k_cache.data_ptr();
@@ -173,23 +110,13 @@ void single_batch_decoding(
   void const *sin_ptr = rotary_emd ? sin->data_ptr() : nullptr;
 
   cudaFuncSetAttribute(single_batch_decoding_wrapper<bfloat16, 4, 1, 128, 128>,
-                       cudaFuncAttributeMaxDynamicSharedMemorySize,
-                       smem_size);
+                       cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
   single_batch_decoding_wrapper<bfloat16, 4, 1, 128, 128>
-      <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                           k_cache_ptr,
-                                           v_cache_ptr,
-                                           output_ptr,
-                                           seq_len,
-                                           qk_norm,
-                                           rotary_emd,
-                                           qnorm_weight_ptr,
-                                           knorm_weight_ptr,
-                                           cos_ptr,
-                                           sin_ptr,
-                                           q_eps,
-                                           k_eps);
+      <<<grid_dim, block_dim, smem_size>>>(
+          qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr, seq_len, qk_norm,
+          rotary_emd, qnorm_weight_ptr, knorm_weight_ptr, cos_ptr, sin_ptr,
+          q_eps, k_eps);
 
   cudaError_t err = cudaDeviceSynchronize();
   if (err != cudaSuccess) {
@@ -199,94 +126,41 @@ void single_batch_decoding(
 
 // Single Batch Extend
 
-template <typename T,
-          int NUM_Q_HEADS,
-          int NUM_KV_HEADS,
-          int HEAD_DIM,
-          int WEIGHT_STRIDE,
-          int OUTPUT_STRIDE,
-          int EXTEND_NUM>
-__global__ void single_batch_extend_wrapper(void const *qkv_ptr,
-                                            void *k_cache_ptr,
-                                            void *v_cache_ptr,
-                                            void *output_ptr,
-                                            size_t seq_len,
-                                            bool qk_norm,
-                                            bool rotary_emd,
-                                            void const *qnorm_weight_ptr,
-                                            void const *knorm_weight_ptr,
-                                            void const *cos_ptr,
-                                            void const *sin_ptr,
-                                            float q_eps,
-                                            float k_eps,
-                                            void *q_norm_debug_ptr,
-                                            void *k_norm_debug_ptr) {
-  single_batch_extend_kernel<T,
-                             NUM_Q_HEADS,
-                             NUM_KV_HEADS,
-                             HEAD_DIM,
-                             WEIGHT_STRIDE,
-                             OUTPUT_STRIDE,
-                             EXTEND_NUM>(qkv_ptr,
-                                         k_cache_ptr,
-                                         v_cache_ptr,
-                                         output_ptr,
-                                         seq_len,
-                                         qk_norm,
-                                         rotary_emd,
-                                         qnorm_weight_ptr,
-                                         knorm_weight_ptr,
-                                         cos_ptr,
-                                         sin_ptr,
-                                         q_eps,
-                                         k_eps,
-                                         q_norm_debug_ptr,
-                                         k_norm_debug_ptr);
+template <typename T, int NUM_Q_HEADS, int NUM_KV_HEADS, int HEAD_DIM,
+          int WEIGHT_STRIDE, int OUTPUT_STRIDE, int EXTEND_NUM>
+__global__ void single_batch_extend_wrapper(
+    void const *qkv_ptr, void *k_cache_ptr, void *v_cache_ptr, void *output_ptr,
+    size_t seq_len, bool qk_norm, bool rotary_emd, void const *qnorm_weight_ptr,
+    void const *knorm_weight_ptr, void const *cos_ptr, void const *sin_ptr,
+    float q_eps, float k_eps, void *q_norm_debug_ptr, void *k_norm_debug_ptr) {
+  single_batch_extend_kernel<T, NUM_Q_HEADS, NUM_KV_HEADS, HEAD_DIM,
+                             WEIGHT_STRIDE, OUTPUT_STRIDE, EXTEND_NUM>(
+      qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr, seq_len, qk_norm,
+      rotary_emd, qnorm_weight_ptr, knorm_weight_ptr, cos_ptr, sin_ptr, q_eps,
+      k_eps, q_norm_debug_ptr, k_norm_debug_ptr);
 }
 
 #define SINGLE_BATCH_EXTEND_NUM_CASE(BATCH_SIZE)                               \
   case BATCH_SIZE:                                                             \
-    cudaFuncSetAttribute(single_batch_extend_wrapper<bfloat16,                 \
-                                                     4,                        \
-                                                     1,                        \
-                                                     128,                      \
-                                                     128,                      \
-                                                     128,                      \
-                                                     BATCH_SIZE>,              \
+    cudaFuncSetAttribute(single_batch_extend_wrapper<bfloat16, 4, 1, 128, 128, \
+                                                     128, BATCH_SIZE>,         \
                          cudaFuncAttributeMaxDynamicSharedMemorySize,          \
                          smem_size);                                           \
     single_batch_extend_wrapper<bfloat16, 4, 1, 128, 128, 128, BATCH_SIZE>     \
-        <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,                          \
-                                             k_cache_ptr,                      \
-                                             v_cache_ptr,                      \
-                                             output_ptr,                       \
-                                             seq_len,                          \
-                                             qk_norm,                          \
-                                             rotary_emd,                       \
-                                             qnorm_weight_ptr,                 \
-                                             knorm_weight_ptr,                 \
-                                             cos_ptr,                          \
-                                             sin_ptr,                          \
-                                             q_eps,                            \
-                                             k_eps,                            \
-                                             q_norm_debug_ptr,                 \
-                                             k_norm_debug_ptr);                \
+        <<<grid_dim, block_dim, smem_size>>>(                                  \
+            qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr, seq_len, qk_norm,   \
+            rotary_emd, qnorm_weight_ptr, knorm_weight_ptr, cos_ptr, sin_ptr,  \
+            q_eps, k_eps, q_norm_debug_ptr, k_norm_debug_ptr);                 \
     break;
 
 void single_batch_extend(
-    torch::Tensor qkv,
-    torch::Tensor k_cache,
-    torch::Tensor v_cache,
-    torch::Tensor output,
-    size_t seq_len,
-    int extend_num,
-    bool qk_norm,
+    torch::Tensor qkv, torch::Tensor k_cache, torch::Tensor v_cache,
+    torch::Tensor output, size_t seq_len, int extend_num, bool qk_norm,
     bool rotary_emd,
     torch::optional<torch::Tensor> qnorm_weight = torch::nullopt,
     torch::optional<torch::Tensor> knorm_weight = torch::nullopt,
     torch::optional<torch::Tensor> cos = torch::nullopt,
-    torch::optional<torch::Tensor> sin = torch::nullopt,
-    float q_eps = 0.0f,
+    torch::optional<torch::Tensor> sin = torch::nullopt, float q_eps = 0.0f,
     float k_eps = 0.0f,
     torch::optional<torch::Tensor> q_norm_debug = torch::nullopt,
     torch::optional<torch::Tensor> k_norm_debug = torch::nullopt) {
@@ -319,9 +193,9 @@ void single_batch_extend(
     SINGLE_BATCH_EXTEND_NUM_CASE(3);
     SINGLE_BATCH_EXTEND_NUM_CASE(4);
     SINGLE_BATCH_EXTEND_NUM_CASE(5);
-    default:
-      printf("Unsupported extend_num: %d\n", extend_num);
-      break;
+  default:
+    printf("Unsupported extend_num: %d\n", extend_num);
+    break;
   }
 
   cudaError_t err = cudaDeviceSynchronize();
@@ -335,116 +209,55 @@ void single_batch_extend(
 // Paged Attention
 
 #ifdef DEPRECATED_TESTS
-template <typename T,
-          int NUM_Q_PER_KV,
-          int HEAD_DIM,
-          int PAGE_SIZE,
-          int MAX_SEQ_LEN,
-          int KV_STRIDE>
-__global__ void paged_attention_wrapper(void const *qkv_ptr,
-                                        void *paged_k_cache_ptr,
-                                        void *paged_v_cache_ptr,
-                                        void *output_ptr,
-                                        void const *paged_kv_indices_buffer_ptr,
-                                        size_t seq_len,
-                                        bool qk_norm,
-                                        bool rope,
-                                        void const *q_norm_weight_ptr,
-                                        void const *k_norm_weight_ptr,
-                                        void const *cos_ptr,
-                                        void const *sin_ptr,
-                                        float q_eps,
-                                        float k_eps) {
-  paged_attention_task_impl<T,
-                            NUM_Q_PER_KV,
-                            HEAD_DIM,
-                            PAGE_SIZE,
-                            MAX_SEQ_LEN,
-                            KV_STRIDE>(qkv_ptr,
-                                       paged_k_cache_ptr,
-                                       paged_v_cache_ptr,
-                                       output_ptr,
-                                       paged_kv_indices_buffer_ptr,
-                                       seq_len,
-                                       qk_norm,
-                                       rope,
-                                       q_norm_weight_ptr,
-                                       k_norm_weight_ptr,
-                                       cos_ptr,
-                                       sin_ptr,
-                                       q_eps,
-                                       k_eps);
+template <typename T, int NUM_Q_PER_KV, int HEAD_DIM, int PAGE_SIZE,
+          int MAX_SEQ_LEN, int KV_STRIDE>
+__global__ void
+paged_attention_wrapper(void const *qkv_ptr, void *paged_k_cache_ptr,
+                        void *paged_v_cache_ptr, void *output_ptr,
+                        void const *paged_kv_indices_buffer_ptr, size_t seq_len,
+                        bool qk_norm, bool rope, void const *q_norm_weight_ptr,
+                        void const *k_norm_weight_ptr, void const *cos_ptr,
+                        void const *sin_ptr, float q_eps, float k_eps) {
+  paged_attention_task_impl<T, NUM_Q_PER_KV, HEAD_DIM, PAGE_SIZE, MAX_SEQ_LEN,
+                            KV_STRIDE>(
+      qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+      paged_kv_indices_buffer_ptr, seq_len, qk_norm, rope, q_norm_weight_ptr,
+      k_norm_weight_ptr, cos_ptr, sin_ptr, q_eps, k_eps);
 }
 
-template <typename T,
-          int NUM_Q_PER_KV,
-          int HEAD_DIM,
-          int PAGE_SIZE,
-          int MAX_SEQ_LEN,
-          int KV_STRIDE>
-void launch_paged_attention(void const *qkv_ptr,
-                            void *paged_k_cache_ptr,
-                            void *paged_v_cache_ptr,
-                            void *output_ptr,
+template <typename T, int NUM_Q_PER_KV, int HEAD_DIM, int PAGE_SIZE,
+          int MAX_SEQ_LEN, int KV_STRIDE>
+void launch_paged_attention(void const *qkv_ptr, void *paged_k_cache_ptr,
+                            void *paged_v_cache_ptr, void *output_ptr,
                             void const *paged_kv_indices_buffer_ptr,
-                            size_t seq_len,
-                            bool qk_norm,
-                            bool rope,
+                            size_t seq_len, bool qk_norm, bool rope,
                             void const *q_norm_weight_ptr,
-                            void const *k_norm_weight_ptr,
-                            void const *cos_ptr,
-                            void const *sin_ptr,
-                            float q_eps,
-                            float k_eps) {
+                            void const *k_norm_weight_ptr, void const *cos_ptr,
+                            void const *sin_ptr, float q_eps, float k_eps) {
   dim3 grid_dim(1, 1, 1);
   dim3 block_dim(128, 1, 1);
   size_t smem_size = 112640;
 
-  cudaFuncSetAttribute(paged_attention_wrapper<T,
-                                               NUM_Q_PER_KV,
-                                               HEAD_DIM,
-                                               PAGE_SIZE,
-                                               MAX_SEQ_LEN,
-                                               KV_STRIDE>,
-                       cudaFuncAttributeMaxDynamicSharedMemorySize,
-                       smem_size);
+  cudaFuncSetAttribute(
+      paged_attention_wrapper<T, NUM_Q_PER_KV, HEAD_DIM, PAGE_SIZE, MAX_SEQ_LEN,
+                              KV_STRIDE>,
+      cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
-  paged_attention_wrapper<T,
-                          NUM_Q_PER_KV,
-                          HEAD_DIM,
-                          PAGE_SIZE,
-                          MAX_SEQ_LEN,
-                          KV_STRIDE>
-      <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                           paged_k_cache_ptr,
-                                           paged_v_cache_ptr,
-                                           output_ptr,
-                                           paged_kv_indices_buffer_ptr,
-                                           seq_len,
-                                           qk_norm,
-                                           rope,
-                                           q_norm_weight_ptr,
-                                           k_norm_weight_ptr,
-                                           cos_ptr,
-                                           sin_ptr,
-                                           q_eps,
-                                           k_eps);
+  paged_attention_wrapper<T, NUM_Q_PER_KV, HEAD_DIM, PAGE_SIZE, MAX_SEQ_LEN,
+                          KV_STRIDE><<<grid_dim, block_dim, smem_size>>>(
+      qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+      paged_kv_indices_buffer_ptr, seq_len, qk_norm, rope, q_norm_weight_ptr,
+      k_norm_weight_ptr, cos_ptr, sin_ptr, q_eps, k_eps);
 }
 
 void paged_attention(
-    torch::Tensor qkv,
-    torch::Tensor paged_k_cache,
-    torch::Tensor paged_v_cache,
-    torch::Tensor output,
-    torch::Tensor paged_kv_indices_buffer,
-    size_t seq_len,
-    bool qk_norm,
-    bool rope,
+    torch::Tensor qkv, torch::Tensor paged_k_cache, torch::Tensor paged_v_cache,
+    torch::Tensor output, torch::Tensor paged_kv_indices_buffer, size_t seq_len,
+    bool qk_norm, bool rope,
     torch::optional<torch::Tensor> q_norm_weight = torch::nullopt,
     torch::optional<torch::Tensor> k_norm_weight = torch::nullopt,
     torch::optional<torch::Tensor> cos = torch::nullopt,
-    torch::optional<torch::Tensor> sin = torch::nullopt,
-    float q_eps = 0.0f,
+    torch::optional<torch::Tensor> sin = torch::nullopt, float q_eps = 0.0f,
     float k_eps = 0.0f) {
   void const *qkv_ptr = qkv.data_ptr();
   void *paged_k_cache_ptr = paged_k_cache.data_ptr();
@@ -458,20 +271,9 @@ void paged_attention(
   void const *sin_ptr = rope ? sin->data_ptr() : nullptr;
 
   launch_paged_attention<bfloat16, 4, 128, 64, 512, 128>(
-      qkv_ptr,
-      paged_k_cache_ptr,
-      paged_v_cache_ptr,
-      output_ptr,
-      paged_kv_indices_buffer_ptr,
-      seq_len,
-      qk_norm,
-      rope,
-      q_norm_weight_ptr,
-      k_norm_weight_ptr,
-      cos_ptr,
-      sin_ptr,
-      q_eps,
-      k_eps);
+      qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+      paged_kv_indices_buffer_ptr, seq_len, qk_norm, rope, q_norm_weight_ptr,
+      k_norm_weight_ptr, cos_ptr, sin_ptr, q_eps, k_eps);
 
   cudaError_t err = cudaDeviceSynchronize();
   if (err != cudaSuccess) {
@@ -483,136 +285,58 @@ void paged_attention(
 
 // Multitoken Paged Attention
 
-template <typename T,
-          int NUM_QO_HEADS,
-          int NUM_KV_HEADS,
-          int KV_CACHE_STRIDE,
-          int QKV_STRIDE,
-          int O_STRIDE,
-          int HEAD_DIM,
-          int MAX_SEQ_LEN,
-          int PAGE_SIZE,
-          int MAX_TOKENS = 8>
+template <typename T, int NUM_QO_HEADS, int NUM_KV_HEADS, int KV_CACHE_STRIDE,
+          int QKV_STRIDE, int O_STRIDE, int HEAD_DIM, int MAX_SEQ_LEN,
+          int PAGE_SIZE, int MAX_TOKENS = 8>
 __global__ void multitoken_paged_attention_wrapper(
-    void const *qkv_ptr,
-    void *paged_k_cache_ptr,
-    void *paged_v_cache_ptr,
-    void *output_ptr,
-    int const *qo_indptr_buffer_ptr,
+    void const *qkv_ptr, void *paged_k_cache_ptr, void *paged_v_cache_ptr,
+    void *output_ptr, int const *qo_indptr_buffer_ptr,
     int const *paged_kv_indptr_buffer_ptr,
     int const *paged_kv_indices_buffer_ptr,
-    int const *paged_kv_last_page_len_buffer_ptr,
-    int request_id,
-    bool qk_norm,
-    bool rope,
-    void const *q_norm_weight_ptr,
-    void const *k_norm_weight_ptr,
-    void const *cos_ptr,
-    void const *sin_ptr,
-    float q_eps,
-    float k_eps) {
-  multitoken_paged_attention_task_impl<T,
-                                       NUM_QO_HEADS,
-                                       NUM_KV_HEADS,
-                                       KV_CACHE_STRIDE,
-                                       QKV_STRIDE,
-                                       O_STRIDE,
-                                       HEAD_DIM,
-                                       MAX_SEQ_LEN,
-                                       PAGE_SIZE,
-                                       MAX_TOKENS>(
-      qkv_ptr,
-      paged_k_cache_ptr,
-      paged_v_cache_ptr,
-      output_ptr,
-      qo_indptr_buffer_ptr,
-      paged_kv_indptr_buffer_ptr,
-      paged_kv_indices_buffer_ptr,
-      paged_kv_last_page_len_buffer_ptr,
-      request_id,
-      qk_norm,
-      rope,
-      q_norm_weight_ptr,
-      k_norm_weight_ptr,
-      cos_ptr,
-      sin_ptr,
-      q_eps,
-      k_eps);
+    int const *paged_kv_last_page_len_buffer_ptr, int request_id, bool qk_norm,
+    bool rope, void const *q_norm_weight_ptr, void const *k_norm_weight_ptr,
+    void const *cos_ptr, void const *sin_ptr, float q_eps, float k_eps) {
+  multitoken_paged_attention_task_impl<
+      T, NUM_QO_HEADS, NUM_KV_HEADS, KV_CACHE_STRIDE, QKV_STRIDE, O_STRIDE,
+      HEAD_DIM, MAX_SEQ_LEN, PAGE_SIZE, MAX_TOKENS>(
+      qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+      qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+      paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+      request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr, cos_ptr,
+      sin_ptr, q_eps, k_eps);
 }
 
-template <typename T,
-          int NUM_QO_HEADS,
-          int NUM_KV_HEADS,
-          int KV_CACHE_STRIDE,
-          int QKV_STRIDE,
-          int O_STRIDE,
-          int HEAD_DIM,
-          int MAX_SEQ_LEN,
-          int PAGE_SIZE,
-          int MAX_TOKENS = 8>
+template <typename T, int NUM_QO_HEADS, int NUM_KV_HEADS, int KV_CACHE_STRIDE,
+          int QKV_STRIDE, int O_STRIDE, int HEAD_DIM, int MAX_SEQ_LEN,
+          int PAGE_SIZE, int MAX_TOKENS = 8>
 void launch_multitoken_paged_attention(
-    void const *qkv_ptr,
-    void *paged_k_cache_ptr,
-    void *paged_v_cache_ptr,
-    void *output_ptr,
-    int const *qo_indptr_buffer_ptr,
+    void const *qkv_ptr, void *paged_k_cache_ptr, void *paged_v_cache_ptr,
+    void *output_ptr, int const *qo_indptr_buffer_ptr,
     int const *paged_kv_indptr_buffer_ptr,
     int const *paged_kv_indices_buffer_ptr,
-    int const *paged_kv_last_page_len_buffer_ptr,
-    int request_id,
-    bool qk_norm,
-    bool rope,
-    void const *q_norm_weight_ptr,
-    void const *k_norm_weight_ptr,
-    void const *cos_ptr,
-    void const *sin_ptr,
-    float q_eps,
-    float k_eps) {
+    int const *paged_kv_last_page_len_buffer_ptr, int request_id, bool qk_norm,
+    bool rope, void const *q_norm_weight_ptr, void const *k_norm_weight_ptr,
+    void const *cos_ptr, void const *sin_ptr, float q_eps, float k_eps) {
   dim3 grid_dim(1, 1, 1);
   dim3 block_dim(128, 1, 1);
   size_t smem_size = yirage::runtime::MAX_DYNAMIC_SHARED_MEMORY_SIZE;
 
-  cudaFuncSetAttribute(multitoken_paged_attention_wrapper<T,
-                                                          NUM_QO_HEADS,
-                                                          NUM_KV_HEADS,
-                                                          KV_CACHE_STRIDE,
-                                                          QKV_STRIDE,
-                                                          O_STRIDE,
-                                                          HEAD_DIM,
-                                                          MAX_SEQ_LEN,
-                                                          PAGE_SIZE,
-                                                          MAX_TOKENS>,
-                       cudaFuncAttributeMaxDynamicSharedMemorySize,
-                       smem_size);
+  cudaFuncSetAttribute(
+      multitoken_paged_attention_wrapper<
+          T, NUM_QO_HEADS, NUM_KV_HEADS, KV_CACHE_STRIDE, QKV_STRIDE, O_STRIDE,
+          HEAD_DIM, MAX_SEQ_LEN, PAGE_SIZE, MAX_TOKENS>,
+      cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
 #ifndef YIRAGE_PROFILE_AMPERE
-  multitoken_paged_attention_wrapper<T,
-                                     NUM_QO_HEADS,
-                                     NUM_KV_HEADS,
-                                     KV_CACHE_STRIDE,
-                                     QKV_STRIDE,
-                                     O_STRIDE,
-                                     HEAD_DIM,
-                                     MAX_SEQ_LEN,
-                                     PAGE_SIZE,
-                                     MAX_TOKENS>
-      <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                           paged_k_cache_ptr,
-                                           paged_v_cache_ptr,
-                                           output_ptr,
-                                           qo_indptr_buffer_ptr,
-                                           paged_kv_indptr_buffer_ptr,
-                                           paged_kv_indices_buffer_ptr,
-                                           paged_kv_last_page_len_buffer_ptr,
-                                           request_id,
-                                           qk_norm,
-                                           rope,
-                                           q_norm_weight_ptr,
-                                           k_norm_weight_ptr,
-                                           cos_ptr,
-                                           sin_ptr,
-                                           q_eps,
-                                           k_eps);
+  multitoken_paged_attention_wrapper<
+      T, NUM_QO_HEADS, NUM_KV_HEADS, KV_CACHE_STRIDE, QKV_STRIDE, O_STRIDE,
+      HEAD_DIM, MAX_SEQ_LEN, PAGE_SIZE, MAX_TOKENS>
+      <<<grid_dim, block_dim, smem_size>>>(
+          qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+          qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+          paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+          request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr,
+          cos_ptr, sin_ptr, q_eps, k_eps);
 #else
 
   cudaEvent_t start, stop;
@@ -625,30 +349,14 @@ void launch_multitoken_paged_attention(
   printf("=== Multitoken Paged Attention Kernel Performance Profiling ===\n");
 
   for (int i = 0; i < WARMUP_RUNS; i++) {
-    multitoken_paged_attention_wrapper<T,
-                                       NUM_QO_HEADS,
-                                       NUM_KV_HEADS,
-                                       HEAD_DIM,
-                                       PAGE_SIZE,
-                                       MAX_SEQ_LEN,
-                                       MAX_TOKENS>
-        <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                             paged_k_cache_ptr,
-                                             paged_v_cache_ptr,
-                                             output_ptr,
-                                             qo_indptr_buffer_ptr,
-                                             paged_kv_indptr_buffer_ptr,
-                                             paged_kv_indices_buffer_ptr,
-                                             paged_kv_last_page_len_buffer_ptr,
-                                             request_id,
-                                             qk_norm,
-                                             rope,
-                                             q_norm_weight_ptr,
-                                             k_norm_weight_ptr,
-                                             cos_ptr,
-                                             sin_ptr,
-                                             q_eps,
-                                             k_eps);
+    multitoken_paged_attention_wrapper<T, NUM_QO_HEADS, NUM_KV_HEADS, HEAD_DIM,
+                                       PAGE_SIZE, MAX_SEQ_LEN, MAX_TOKENS>
+        <<<grid_dim, block_dim, smem_size>>>(
+            qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+            qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+            paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+            request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr,
+            cos_ptr, sin_ptr, q_eps, k_eps);
   }
   cudaDeviceSynchronize();
 
@@ -659,30 +367,14 @@ void launch_multitoken_paged_attention(
 
   for (int i = 0; i < BENCHMARK_RUNS; i++) {
     cudaEventRecord(start);
-    multitoken_paged_attention_wrapper<T,
-                                       NUM_QO_HEADS,
-                                       NUM_KV_HEADS,
-                                       HEAD_DIM,
-                                       PAGE_SIZE,
-                                       MAX_SEQ_LEN,
-                                       MAX_TOKENS>
-        <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                             paged_k_cache_ptr,
-                                             paged_v_cache_ptr,
-                                             output_ptr,
-                                             qo_indptr_buffer_ptr,
-                                             paged_kv_indptr_buffer_ptr,
-                                             paged_kv_indices_buffer_ptr,
-                                             paged_kv_last_page_len_buffer_ptr,
-                                             request_id,
-                                             qk_norm,
-                                             rope,
-                                             q_norm_weight_ptr,
-                                             k_norm_weight_ptr,
-                                             cos_ptr,
-                                             sin_ptr,
-                                             q_eps,
-                                             k_eps);
+    multitoken_paged_attention_wrapper<T, NUM_QO_HEADS, NUM_KV_HEADS, HEAD_DIM,
+                                       PAGE_SIZE, MAX_SEQ_LEN, MAX_TOKENS>
+        <<<grid_dim, block_dim, smem_size>>>(
+            qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+            qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+            paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+            request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr,
+            cos_ptr, sin_ptr, q_eps, k_eps);
     cudaEventRecord(stop);
     cudaEventSynchronize(stop);
 
@@ -697,14 +389,10 @@ void launch_multitoken_paged_attention(
 
   printf("\n=== Multitoken Paged Attention Performance Results ===\n");
   printf("Configuration:\n");
-  printf("  NUM_QO_HEADS=%d, NUM_KV_HEADS=%d, HEAD_DIM=%d\n",
-         NUM_QO_HEADS,
-         NUM_KV_HEADS,
-         HEAD_DIM);
-  printf("  PAGE_SIZE=%d, MAX_SEQ_LEN=%d, MAX_TOKENS=%d\n",
-         PAGE_SIZE,
-         MAX_SEQ_LEN,
-         MAX_TOKENS);
+  printf("  NUM_QO_HEADS=%d, NUM_KV_HEADS=%d, HEAD_DIM=%d\n", NUM_QO_HEADS,
+         NUM_KV_HEADS, HEAD_DIM);
+  printf("  PAGE_SIZE=%d, MAX_SEQ_LEN=%d, MAX_TOKENS=%d\n", PAGE_SIZE,
+         MAX_SEQ_LEN, MAX_TOKENS);
   printf("  Average: %.3f ms\n", avg_time_ms);
 
   printf("===============================\n");
@@ -716,22 +404,14 @@ void launch_multitoken_paged_attention(
 }
 
 void multitoken_paged_attention(
-    torch::Tensor qkv,
-    torch::Tensor paged_k_cache,
-    torch::Tensor paged_v_cache,
-    torch::Tensor output,
-    torch::Tensor qo_indptr_buffer,
-    torch::Tensor paged_kv_indptr_buffer,
-    torch::Tensor paged_kv_indices_buffer,
-    torch::Tensor paged_kv_last_page_len_buffer,
-    int request_id,
-    bool qk_norm,
-    bool rope,
-    torch::optional<torch::Tensor> q_norm_weight = torch::nullopt,
+    torch::Tensor qkv, torch::Tensor paged_k_cache, torch::Tensor paged_v_cache,
+    torch::Tensor output, torch::Tensor qo_indptr_buffer,
+    torch::Tensor paged_kv_indptr_buffer, torch::Tensor paged_kv_indices_buffer,
+    torch::Tensor paged_kv_last_page_len_buffer, int request_id, bool qk_norm,
+    bool rope, torch::optional<torch::Tensor> q_norm_weight = torch::nullopt,
     torch::optional<torch::Tensor> k_norm_weight = torch::nullopt,
     torch::optional<torch::Tensor> cos = torch::nullopt,
-    torch::optional<torch::Tensor> sin = torch::nullopt,
-    float q_eps = 0.0f,
+    torch::optional<torch::Tensor> sin = torch::nullopt, float q_eps = 0.0f,
     float k_eps = 0.0f) {
   void const *qkv_ptr = qkv.data_ptr();
   void *paged_k_cache_ptr = paged_k_cache.data_ptr();
@@ -760,32 +440,14 @@ void multitoken_paged_attention(
   int const page_size = 4096;
   int const max_seq_len = 512;
 
-  launch_multitoken_paged_attention<bfloat16,
-                                    qo_heads,
-                                    kv_heads,
-                                    kv_stride,
-                                    qkv_stride,
-                                    o_stride,
-                                    head_dim,
-                                    max_seq_len,
+  launch_multitoken_paged_attention<bfloat16, qo_heads, kv_heads, kv_stride,
+                                    qkv_stride, o_stride, head_dim, max_seq_len,
                                     page_size>(
-      qkv_ptr,
-      paged_k_cache_ptr,
-      paged_v_cache_ptr,
-      output_ptr,
-      qo_indptr_buffer_ptr,
-      paged_kv_indptr_buffer_ptr,
-      paged_kv_indices_buffer_ptr,
-      paged_kv_last_page_len_buffer_ptr,
-      request_id,
-      qk_norm,
-      rope,
-      q_norm_weight_ptr,
-      k_norm_weight_ptr,
-      cos_ptr,
-      sin_ptr,
-      q_eps,
-      k_eps);
+      qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+      qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+      paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+      request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr, cos_ptr,
+      sin_ptr, q_eps, k_eps);
 
   cudaError_t err = cudaDeviceSynchronize();
   if (err != cudaSuccess) {
@@ -799,43 +461,33 @@ void multitoken_paged_attention(
 template <typename T, int BATCH_SIZE, int OUTPUT_SIZE, int REDUCTION_SIZE>
 __global__ void norm_linear_kernel_wrapper(void const *input_ptr,
                                            void const *norm_weight_ptr,
-                                           void const *weight_ptr,
-                                           float eps,
+                                           void const *weight_ptr, float eps,
                                            void *output_ptr) {
   // printf("norm_linear_kernel_wrapper<T, %d, %d, %d>\n",
   //        BATCH_SIZE,
   //        OUTPUT_SIZE,
   //        REDUCTION_SIZE);
-  norm_linear_task_impl<T,
-                        BATCH_SIZE,
-                        OUTPUT_SIZE,
-                        REDUCTION_SIZE,
-                        OUTPUT_SIZE>(
-      input_ptr, norm_weight_ptr, weight_ptr, eps, output_ptr);
+  norm_linear_task_impl<T, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE,
+                        OUTPUT_SIZE>(input_ptr, norm_weight_ptr, weight_ptr,
+                                     eps, output_ptr);
 }
 
 template <typename T, int BATCH_SIZE, int OUTPUT_SIZE, int REDUCTION_SIZE>
-void launch_norm_linear(void const *input_ptr,
-                        void const *norm_weight_ptr,
-                        void const *weight_ptr,
-                        float eps,
-                        void *output_ptr) {
+void launch_norm_linear(void const *input_ptr, void const *norm_weight_ptr,
+                        void const *weight_ptr, float eps, void *output_ptr) {
   dim3 grid_dim(1, 1, 1);
   dim3 block_dim(128, 1, 1);
   size_t smem_size = 1024 * 150;
 
   cudaFuncSetAttribute(
       norm_linear_kernel_wrapper<T, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE>,
-      cudaFuncAttributeMaxDynamicSharedMemorySize,
-      smem_size);
+      cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
-  printf("norm_linear_kernel_wrapper<T, %d, %d, %d>\n",
-         BATCH_SIZE,
-         OUTPUT_SIZE,
+  printf("norm_linear_kernel_wrapper<T, %d, %d, %d>\n", BATCH_SIZE, OUTPUT_SIZE,
          REDUCTION_SIZE);
   norm_linear_kernel_wrapper<T, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE>
-      <<<grid_dim, block_dim, smem_size>>>(
-          input_ptr, norm_weight_ptr, weight_ptr, eps, output_ptr);
+      <<<grid_dim, block_dim, smem_size>>>(input_ptr, norm_weight_ptr,
+                                           weight_ptr, eps, output_ptr);
 }
 
 // Macro-based dispatch system for norm_linear - Three-dimensional dispatch
@@ -843,8 +495,8 @@ void launch_norm_linear(void const *input_ptr,
   launch_norm_linear<bfloat16, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE>(       \
       input_ptr, norm_weight_ptr, weight_ptr, eps, output_ptr);
 
-#define NORM_LINEAR_DISPATCH_REDUCTION_SIZE_CASE(                              \
-    BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE)                                   \
+#define NORM_LINEAR_DISPATCH_REDUCTION_SIZE_CASE(BATCH_SIZE, OUTPUT_SIZE,      \
+                                                 REDUCTION_SIZE)               \
   case REDUCTION_SIZE:                                                         \
     NORM_LINEAR_CALL(BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE)                  \
     break;
@@ -854,9 +506,9 @@ void launch_norm_linear(void const *input_ptr,
     NORM_LINEAR_DISPATCH_REDUCTION_SIZE_CASE(BATCH_SIZE, OUTPUT_SIZE, 4096)    \
     NORM_LINEAR_DISPATCH_REDUCTION_SIZE_CASE(BATCH_SIZE, OUTPUT_SIZE, 256)     \
     NORM_LINEAR_DISPATCH_REDUCTION_SIZE_CASE(BATCH_SIZE, OUTPUT_SIZE, 128)     \
-    default:                                                                   \
-      printf("Unsupported reduction size in test: %zu\n", input.size(1));      \
-      break;                                                                   \
+  default:                                                                     \
+    printf("Unsupported reduction size in test: %zu\n", input.size(1));        \
+    break;                                                                     \
   }
 
 #define NORM_LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, OUTPUT_SIZE)              \
@@ -880,9 +532,9 @@ void launch_norm_linear(void const *input_ptr,
     NORM_LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 544)                          \
     NORM_LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 1336)                         \
     NORM_LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 1600)                         \
-    default:                                                                   \
-      printf("Unsupported output size in test: %zu\n", output.size(1));        \
-      break;                                                                   \
+  default:                                                                     \
+    printf("Unsupported output size in test: %zu\n", output.size(1));          \
+    break;                                                                     \
   }
 
 #define NORM_LINEAR_DISPATCH_BATCH_SIZE(BATCH_SIZE)                            \
@@ -891,19 +543,15 @@ void launch_norm_linear(void const *input_ptr,
     NORM_LINEAR_DISPATCH_COMBINATIONS(BATCH_SIZE)                              \
     break;
 
-void norm_linear(torch::Tensor input,
-                 torch::Tensor norm_weight,
-                 torch::Tensor weight,
-                 float eps,
-                 torch::Tensor output) {
+void norm_linear(torch::Tensor input, torch::Tensor norm_weight,
+                 torch::Tensor weight, float eps, torch::Tensor output) {
 
   void const *input_ptr = input.data_ptr();
   void const *norm_weight_ptr = norm_weight.data_ptr();
   void const *weight_ptr = weight.data_ptr();
   void *output_ptr = output.data_ptr();
 
-  printf("input.size(0): %zu, output.size(1): %zu\n",
-         input.size(0),
+  printf("input.size(0): %zu, output.size(1): %zu\n", input.size(0),
          output.size(1));
 
   switch (input.size(0)) {
@@ -915,9 +563,9 @@ void norm_linear(torch::Tensor input,
     NORM_LINEAR_DISPATCH_BATCH_SIZE(6)
     NORM_LINEAR_DISPATCH_BATCH_SIZE(7)
     NORM_LINEAR_DISPATCH_BATCH_SIZE(8)
-    default:
-      printf("Unsupported batch size in test: %zu\n", input.size(0));
-      break;
+  default:
+    printf("Unsupported batch size in test: %zu\n", input.size(0));
+    break;
   }
 
   cudaError_t err = cudaDeviceSynchronize();
@@ -929,19 +577,13 @@ void norm_linear(torch::Tensor input,
 
 // Window RMSNorm Linear
 
-template <typename T,
-          int BATCH_SIZE,
-          int HEAD_NUM,
-          int WINDOW_SIZE,
+template <typename T, int BATCH_SIZE, int HEAD_NUM, int WINDOW_SIZE,
           int HEAD_DIM>
-__global__ void rms_norm_kernel_wrapper(void const *input_ptr,
-                                        void const *weight_ptr,
-                                        float eps,
-                                        void *output_ptr,
-                                        int token_offset = 0,
-                                        bool rotary_emd = false,
-                                        void const *cos_ptr = nullptr,
-                                        void const *sin_ptr = nullptr) {
+__global__ void
+rms_norm_kernel_wrapper(void const *input_ptr, void const *weight_ptr,
+                        float eps, void *output_ptr, int token_offset = 0,
+                        bool rotary_emd = false, void const *cos_ptr = nullptr,
+                        void const *sin_ptr = nullptr) {
   // qk_num means either q_num or k_num, this wrapper function will test q and
   // k in different arguments, if token_offset is 0, we test q, if it's not 0,
   // we will test k.
@@ -981,15 +623,9 @@ __global__ void rms_norm_kernel_wrapper(void const *input_ptr,
   T const *rope_cos_ptr = static_cast<T const *>(cos_ptr);
   T const *rope_sin_ptr = static_cast<T const *>(sin_ptr);
 
-  kernel::rms_norm<T, Smem, HEAD_NUM, HEAD_DIM>(input_smem,
-                                                norm_weight_ptr,
-                                                reduce_smem,
-                                                eps,
-                                                WINDOW_SIZE,
-                                                token_offset,
-                                                rotary_emd,
-                                                rope_cos_ptr,
-                                                rope_sin_ptr);
+  kernel::rms_norm<T, Smem, HEAD_NUM, HEAD_DIM>(
+      input_smem, norm_weight_ptr, reduce_smem, eps, WINDOW_SIZE, token_offset,
+      rotary_emd, rope_cos_ptr, rope_sin_ptr);
 
   __syncthreads();
 
@@ -1006,89 +642,77 @@ __global__ void rms_norm_kernel_wrapper(void const *input_ptr,
 }
 
 #define WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, HEAD_NUM)        \
-  launch_rms_norm<bfloat16, 1, HEAD_NUM, WINDOW_SIZE, HEAD_DIM>(input_ptr,     \
-                                                                weight_ptr,    \
-                                                                eps,           \
-                                                                output_ptr,    \
-                                                                token_offset,  \
-                                                                rotary_emd,    \
-                                                                cos_ptr,       \
-                                                                sin_ptr);
+  launch_rms_norm<bfloat16, 1, HEAD_NUM, WINDOW_SIZE, HEAD_DIM>(               \
+      input_ptr, weight_ptr, eps, output_ptr, token_offset, rotary_emd,        \
+      cos_ptr, sin_ptr);
 
 #define DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, WINDOW_SIZE)                \
   switch (head_num) {                                                          \
-    case 1:                                                                    \
-      WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, 1);                \
-      break;                                                                   \
-    case 2:                                                                    \
-      WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, 2);                \
-      break;                                                                   \
-    case 4:                                                                    \
-      WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, 4);                \
-      break;                                                                   \
-    case 8:                                                                    \
-      WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, 8);                \
-      break;                                                                   \
-    default:                                                                   \
-      printf("Unsupported head num in test: %zu\n", head_num);                 \
-      break;                                                                   \
+  case 1:                                                                      \
+    WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, 1);                  \
+    break;                                                                     \
+  case 2:                                                                      \
+    WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, 2);                  \
+    break;                                                                     \
+  case 4:                                                                      \
+    WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, 4);                  \
+    break;                                                                     \
+  case 8:                                                                      \
+    WINDOW_RMSNORM_LINEAR_LAUNCHER(HEAD_DIM, WINDOW_SIZE, 8);                  \
+    break;                                                                     \
+  default:                                                                     \
+    printf("Unsupported head num in test: %zu\n", head_num);                   \
+    break;                                                                     \
   }
 
 #define DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(HEAD_DIM)                   \
   switch (window_size) {                                                       \
-    case 1:                                                                    \
-      DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, 1);                           \
-      break;                                                                   \
-    case 2:                                                                    \
-      DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, 2);                           \
-      break;                                                                   \
-    case 3:                                                                    \
-      DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, 3);                           \
-      break;                                                                   \
-    case 4:                                                                    \
-      DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, 4);                           \
-      break;                                                                   \
-    default:                                                                   \
-      printf("Unsupported window size in test: %zu\n", window_size);           \
-      break;                                                                   \
+  case 1:                                                                      \
+    DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, 1);                             \
+    break;                                                                     \
+  case 2:                                                                      \
+    DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, 2);                             \
+    break;                                                                     \
+  case 3:                                                                      \
+    DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, 3);                             \
+    break;                                                                     \
+  case 4:                                                                      \
+    DISPATCH_WINDOW_RMSNORM_HEAD_NUM(HEAD_DIM, 4);                             \
+    break;                                                                     \
+  default:                                                                     \
+    printf("Unsupported window size in test: %zu\n", window_size);             \
+    break;                                                                     \
   }
 
 #define DISPATCH_WINDOW_RMSNORM_LINEAR_HEAD_DIM()                              \
   switch (head_dim) {                                                          \
-    case 32:                                                                   \
-      DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(32);                          \
-      break;                                                                   \
-    case 64:                                                                   \
-      DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(64);                          \
-      break;                                                                   \
-    case 128:                                                                  \
-      DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(128);                         \
-      break;                                                                   \
-    case 256:                                                                  \
-      DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(256);                         \
-      break;                                                                   \
-    case 1600:                                                                 \
-      DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(1600);                        \
-      break;                                                                   \
-    default:                                                                   \
-      printf("Unsupported head dim in test: %zu\n", head_dim);                 \
-      break;                                                                   \
+  case 32:                                                                     \
+    DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(32);                            \
+    break;                                                                     \
+  case 64:                                                                     \
+    DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(64);                            \
+    break;                                                                     \
+  case 128:                                                                    \
+    DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(128);                           \
+    break;                                                                     \
+  case 256:                                                                    \
+    DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(256);                           \
+    break;                                                                     \
+  case 1600:                                                                   \
+    DISPATCH_WINDOW_RMSNORM_LINEAR_WINDOW_SIZE(1600);                          \
+    break;                                                                     \
+  default:                                                                     \
+    printf("Unsupported head dim in test: %zu\n", head_dim);                   \
+    break;                                                                     \
   }
 
 #define WINDOW_RMSNORM_LINEAR() DISPATCH_WINDOW_RMSNORM_LINEAR_HEAD_DIM()
 
-template <typename T,
-          int BATCH_SIZE,
-          int HEAD_NUM,
-          int WINDOW_SIZE,
+template <typename T, int BATCH_SIZE, int HEAD_NUM, int WINDOW_SIZE,
           int HEAD_DIM>
-void launch_rms_norm(void const *input_ptr,
-                     void const *weight_ptr,
-                     float eps,
-                     void *output_ptr,
-                     int token_offset = 0,
-                     bool rotary_emd = false,
-                     void const *cos_ptr = nullptr,
+void launch_rms_norm(void const *input_ptr, void const *weight_ptr, float eps,
+                     void *output_ptr, int token_offset = 0,
+                     bool rotary_emd = false, void const *cos_ptr = nullptr,
                      void const *sin_ptr = nullptr) {
   dim3 grid_dim(1, 1, 1);
   dim3 block_dim(128, 1, 1);
@@ -1096,26 +720,17 @@ void launch_rms_norm(void const *input_ptr,
 
   cudaFuncSetAttribute(
       rms_norm_kernel_wrapper<T, BATCH_SIZE, HEAD_NUM, WINDOW_SIZE, HEAD_DIM>,
-      cudaFuncAttributeMaxDynamicSharedMemorySize,
-      smem_size);
+      cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
   rms_norm_kernel_wrapper<T, BATCH_SIZE, HEAD_NUM, WINDOW_SIZE, HEAD_DIM>
-      <<<grid_dim, block_dim, smem_size>>>(input_ptr,
-                                           weight_ptr,
-                                           eps,
-                                           output_ptr,
-                                           token_offset,
-                                           rotary_emd,
-                                           cos_ptr,
-                                           sin_ptr);
+      <<<grid_dim, block_dim, smem_size>>>(input_ptr, weight_ptr, eps,
+                                           output_ptr, token_offset, rotary_emd,
+                                           cos_ptr, sin_ptr);
 }
 
 void rms_norm(torch::Tensor input, // shape [batch, window_size, head_dim]
-              torch::Tensor weight,
-              float eps,
-              torch::Tensor output,
-              int token_offset = 0,
-              bool rotary_emd = false,
+              torch::Tensor weight, float eps, torch::Tensor output,
+              int token_offset = 0, bool rotary_emd = false,
               torch::optional<torch::Tensor> cos = torch::nullopt,
               torch::optional<torch::Tensor> sin = torch::nullopt) {
   void const *input_ptr = input.data_ptr();
@@ -1141,33 +756,28 @@ void rms_norm(torch::Tensor input, // shape [batch, window_size, head_dim]
 // SiLU MUL Linear
 #ifdef DEPRECATED_TESTS
 template <typename T, int BATCH_SIZE, int OUTPUT_SIZE, int REDUCTION_SIZE>
-__global__ void silu_mul_linear_kernel_wrapper(void const *input_ptr,
-                                               void const *weight_ptr,
-                                               void const *bias_ptr,
-                                               void *output_ptr) {
+__global__ void
+silu_mul_linear_kernel_wrapper(void const *input_ptr, void const *weight_ptr,
+                               void const *bias_ptr, void *output_ptr) {
   silu_mul_linear_task_impl<T, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE>(
       input_ptr, weight_ptr, bias_ptr, output_ptr);
 }
 
 template <typename T, int BATCH_SIZE, int OUTPUT_SIZE, int REDUCTION_SIZE>
-void launch_silu_mul_linear(void const *input_ptr,
-                            void const *weight_ptr,
-                            void const *bias_ptr,
-                            void *output_ptr) {
+void launch_silu_mul_linear(void const *input_ptr, void const *weight_ptr,
+                            void const *bias_ptr, void *output_ptr) {
   dim3 grid_dim(1, 1, 1);
   dim3 block_dim(128, 1, 1);
   size_t smem_size = 112640;
 
-  cudaFuncSetAttribute(silu_mul_linear_kernel_wrapper<T,
-                                                      BATCH_SIZE,
-                                                      OUTPUT_SIZE,
-                                                      REDUCTION_SIZE>,
-                       cudaFuncAttributeMaxDynamicSharedMemorySize,
-                       smem_size);
+  cudaFuncSetAttribute(
+      silu_mul_linear_kernel_wrapper<T, BATCH_SIZE, OUTPUT_SIZE,
+                                     REDUCTION_SIZE>,
+      cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
   silu_mul_linear_kernel_wrapper<T, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE>
-      <<<grid_dim, block_dim, smem_size>>>(
-          input_ptr, weight_ptr, bias_ptr, output_ptr);
+      <<<grid_dim, block_dim, smem_size>>>(input_ptr, weight_ptr, bias_ptr,
+                                           output_ptr);
 }
 
 #define SILU_MUL_LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, OUTPUT_SIZE)          \
@@ -1182,16 +792,14 @@ void launch_silu_mul_linear(void const *input_ptr,
       SILU_MUL_LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 16)                     \
       SILU_MUL_LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 32)                     \
       SILU_MUL_LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 64)                     \
-      default:                                                                 \
-        printf("Unsupported output size in test: %zu\n", output.size(1));      \
-        break;                                                                 \
+    default:                                                                   \
+      printf("Unsupported output size in test: %zu\n", output.size(1));        \
+      break;                                                                   \
     }                                                                          \
     break;
 
-void silu_mul_linear(torch::Tensor input,
-                     torch::Tensor weight,
-                     torch::Tensor bias,
-                     torch::Tensor output) {
+void silu_mul_linear(torch::Tensor input, torch::Tensor weight,
+                     torch::Tensor bias, torch::Tensor output) {
 
   void const *input_ptr = input.data_ptr();
   void const *weight_ptr = weight.data_ptr();
@@ -1207,9 +815,9 @@ void silu_mul_linear(torch::Tensor input,
     SILU_MUL_LINEAR_DISPATCH_BATCH_SIZE(6)
     SILU_MUL_LINEAR_DISPATCH_BATCH_SIZE(7)
     SILU_MUL_LINEAR_DISPATCH_BATCH_SIZE(8)
-    default:
-      printf("Unsupported output size in test: %zu\n", output.size(1));
-      break;
+  default:
+    printf("Unsupported output size in test: %zu\n", output.size(1));
+    break;
   }
 
   cudaError_t err = cudaDeviceSynchronize();
@@ -1222,36 +830,28 @@ void silu_mul_linear(torch::Tensor input,
 // Linear
 #ifdef DEPRECATED_TESTS
 template <typename T, int BATCH_SIZE, int OUTPUT_SIZE, int REDUCTION_SIZE>
-__global__ void linear_kernel_wrapper(void const *input_ptr,
-                                      void const *weight_ptr,
-                                      void const *residual_ptr,
-                                      void *output_ptr) {
+__global__ void
+linear_kernel_wrapper(void const *input_ptr, void const *weight_ptr,
+                      void const *residual_ptr, void *output_ptr) {
   linear_kernel<T, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE>(
-      input_ptr,
-      weight_ptr,
-      residual_ptr,
-      output_ptr,
-      BATCH_SIZE /*num_active_tokens*/,
-      true);
+      input_ptr, weight_ptr, residual_ptr, output_ptr,
+      BATCH_SIZE /*num_active_tokens*/, true);
 }
 
 template <typename T, int BATCH_SIZE, int OUTPUT_SIZE, int REDUCTION_SIZE>
-void launch_linear(void const *input_ptr,
-                   void const *weight_ptr,
-                   void const *residual_ptr,
-                   void *output_ptr) {
+void launch_linear(void const *input_ptr, void const *weight_ptr,
+                   void const *residual_ptr, void *output_ptr) {
   dim3 grid_dim(1, 1, 1);
   dim3 block_dim(128, 1, 1);
   size_t smem_size = 112640;
 
   cudaFuncSetAttribute(
       linear_kernel_wrapper<T, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE>,
-      cudaFuncAttributeMaxDynamicSharedMemorySize,
-      smem_size);
+      cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
   linear_kernel_wrapper<T, BATCH_SIZE, OUTPUT_SIZE, REDUCTION_SIZE>
-      <<<grid_dim, block_dim, smem_size>>>(
-          input_ptr, weight_ptr, residual_ptr, output_ptr);
+      <<<grid_dim, block_dim, smem_size>>>(input_ptr, weight_ptr, residual_ptr,
+                                           output_ptr);
 }
 
 #define LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, OUTPUT_SIZE)                   \
@@ -1266,15 +866,13 @@ void launch_linear(void const *input_ptr,
       LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 16)                              \
       LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 32)                              \
       LINEAR_DISPATCH_OUTPUT_SIZE(BATCH_SIZE, 64)                              \
-      default:                                                                 \
-        printf("Unsupported output size in test: %zu\n", output.size(1));      \
-        break;                                                                 \
+    default:                                                                   \
+      printf("Unsupported output size in test: %zu\n", output.size(1));        \
+      break;                                                                   \
     }                                                                          \
     break;
 
-void linear(torch::Tensor input,
-            torch::Tensor weight,
-            torch::Tensor residual,
+void linear(torch::Tensor input, torch::Tensor weight, torch::Tensor residual,
             torch::Tensor output) {
 
   void const *input_ptr = input.data_ptr();
@@ -1289,9 +887,9 @@ void linear(torch::Tensor input,
     LINEAR_DISPATCH_BATCH_SIZE(4)
     LINEAR_DISPATCH_BATCH_SIZE(5)
     LINEAR_DISPATCH_BATCH_SIZE(6)
-    default:
-      printf("Unsupported output size in test: %zu\n", output.size(1));
-      break;
+  default:
+    printf("Unsupported output size in test: %zu\n", output.size(1));
+    break;
   }
 
   cudaError_t err = cudaDeviceSynchronize();
@@ -1317,9 +915,7 @@ __global__ void embedding_kernel_wrapper(void const *input_ptr,
 
   if (blockIdx.x == 1 && blockIdx.y == 1 && threadIdx.x == 0) {
     printf("input_offset: %d, embedding_offset: %d, output_offset: %d\n",
-           input_offset,
-           embedding_offset,
-           output_offset);
+           input_offset, embedding_offset, output_offset);
   }
   embedding_kernel<T, 1, CHUNK_SIZE, OUTPUT_DIM_SIZE>(input, embedding, output);
   // if (blockIdx.x == 1 && blockIdx.y == 1) {
@@ -1328,8 +924,7 @@ __global__ void embedding_kernel_wrapper(void const *input_ptr,
   // }
 }
 
-void embedding(torch::Tensor input,
-               torch::Tensor weight,
+void embedding(torch::Tensor input, torch::Tensor weight,
                torch::Tensor output) {
 
   dim3 grid_dim(input.size(1), output.size(1) / 128, 1);
@@ -1350,9 +945,9 @@ void embedding(torch::Tensor input,
 // Prompt Lookup Kernel
 template <int NGRAM_SIZE, int NUM_WORKERS>
 __global__ void
-    find_ngram_partial_kernel_wrapper(long long const *__restrict__ input_ptr,
-                                      long long *__restrict__ output_id_ptr,
-                                      int input_token_num) {
+find_ngram_partial_kernel_wrapper(long long const *__restrict__ input_ptr,
+                                  long long *__restrict__ output_id_ptr,
+                                  int input_token_num) {
   // Each block gets a pointer to its unique output slot.
   long long *block_output_ptr = output_id_ptr + blockIdx.x;
   find_ngram_partial_kernel<NGRAM_SIZE, NUM_WORKERS>(
@@ -1361,19 +956,16 @@ __global__ void
 
 template <int NGRAM_SIZE, int SPEC_LENGTH, int NUM_PARTIAL_TASKS>
 __global__ void
-    find_ngram_global_kernel_wrapper(long long const *__restrict__ input_array,
-                                     long long const *__restrict__ tokens_ptr,
-                                     long long *__restrict__ output_result,
-                                     int step) {
+find_ngram_global_kernel_wrapper(long long const *__restrict__ input_array,
+                                 long long const *__restrict__ tokens_ptr,
+                                 long long *__restrict__ output_result,
+                                 int step) {
   find_ngram_global_kernel<NGRAM_SIZE, SPEC_LENGTH, NUM_PARTIAL_TASKS>(
       input_array, tokens_ptr, output_result, step);
 }
 
-void prompt_lookup(torch::Tensor all_tokens,
-                   int prompt_len,
-                   int ngram_size,
-                   int spec_length,
-                   torch::Tensor final_output) {
+void prompt_lookup(torch::Tensor all_tokens, int prompt_len, int ngram_size,
+                   int spec_length, torch::Tensor final_output) {
 
   constexpr int NUM_WORKERS = 96; // Corresponds to grid size
   dim3 partial_grid_dim(NUM_WORKERS, 1, 1);
@@ -1388,8 +980,7 @@ void prompt_lookup(torch::Tensor all_tokens,
     find_ngram_partial_kernel_wrapper<3, NUM_WORKERS>
         <<<partial_grid_dim, partial_block_dim>>>(
             static_cast<long long const *>(all_tokens.data_ptr()),
-            static_cast<long long *>(partial_output.data_ptr()),
-            prompt_len);
+            static_cast<long long *>(partial_output.data_ptr()), prompt_len);
   } else {
     throw std::runtime_error("Unsupported ngram_size for prompt_lookup test");
   }
@@ -1402,8 +993,7 @@ void prompt_lookup(torch::Tensor all_tokens,
         <<<global_grid_dim, global_block_dim>>>(
             static_cast<long long const *>(partial_output.data_ptr()),
             static_cast<long long const *>(all_tokens.data_ptr()),
-            static_cast<long long *>(final_output.data_ptr()),
-            prompt_len);
+            static_cast<long long *>(final_output.data_ptr()), prompt_len);
   } else {
     throw std::runtime_error(
         "Unsupported ngram_size/spec_length for prompt_lookup test");
@@ -1421,16 +1011,13 @@ template <int NUM_SPEC_TOKENS>
 __global__ void target_verify_greedy_kernel_wrapper(
     void const *__restrict__ spec_token_id_ptr,
     void const *__restrict__ target_token_id_ptr,
-    void *__restrict__ final_output_ptr,
-    void *__restrict__ tokens_ptr) {
+    void *__restrict__ final_output_ptr, void *__restrict__ tokens_ptr) {
   target_verify_greedy_kernel<NUM_SPEC_TOKENS>(
       spec_token_id_ptr, target_token_id_ptr, final_output_ptr, tokens_ptr);
 }
 
-void verify(torch::Tensor spec_tokens,
-            torch::Tensor target_tokens,
-            torch::Tensor accepted_len,
-            torch::Tensor new_tokens) {
+void verify(torch::Tensor spec_tokens, torch::Tensor target_tokens,
+            torch::Tensor accepted_len, torch::Tensor new_tokens) {
 
   constexpr int NUM_SPEC_TOKENS = 5; // Must match python test
   if (spec_tokens.size(0) != NUM_SPEC_TOKENS + 1 ||
@@ -1442,11 +1029,9 @@ void verify(torch::Tensor spec_tokens,
   dim3 grid_dim(1, 1, 1);
   dim3 block_dim(128, 1, 1);
 
-  target_verify_greedy_kernel_wrapper<NUM_SPEC_TOKENS>
-      <<<grid_dim, block_dim>>>(spec_tokens.data_ptr(),
-                                target_tokens.data_ptr(),
-                                accepted_len.data_ptr(),
-                                new_tokens.data_ptr());
+  target_verify_greedy_kernel_wrapper<NUM_SPEC_TOKENS><<<grid_dim, block_dim>>>(
+      spec_tokens.data_ptr(), target_tokens.data_ptr(), accepted_len.data_ptr(),
+      new_tokens.data_ptr());
 
   cudaError_t err = cudaDeviceSynchronize();
   if (err != cudaSuccess) {
@@ -1458,11 +1043,9 @@ void verify(torch::Tensor spec_tokens,
 #ifdef DEPRECATED_TESTS
 // Argmax Kernel
 template <typename T, int BATCH_SIZE, int CHUNK_SIZE, int NUM_PARTIAL_TASKS>
-__global__ void
-    argmax_partial_kernel_wrapper(void const *__restrict__ input_ptr,
-                                  void *__restrict__ output_val_ptr,
-                                  void *__restrict__ output_idx_ptr,
-                                  int vocab_size) {
+__global__ void argmax_partial_kernel_wrapper(
+    void const *__restrict__ input_ptr, void *__restrict__ output_val_ptr,
+    void *__restrict__ output_idx_ptr, int vocab_size) {
   int batch_idx = blockIdx.y;
   int chunk_idx = blockIdx.x;
 
@@ -1477,19 +1060,16 @@ __global__ void
                                   chunk_idx;
 
   argmax_partial_kernel<T, BATCH_SIZE, CHUNK_SIZE, NUM_PARTIAL_TASKS>(
-      row_input_ptr,
-      row_output_val_ptr,
-      row_output_idx_ptr,
+      row_input_ptr, row_output_val_ptr, row_output_idx_ptr,
       BATCH_SIZE /*num_active_tokens*/);
 }
 
 template <typename T, int BATCH_SIZE, int CHUNK_SIZE, int NUM_PARTIAL_TASKS>
 __global__ void
-    argmax_reduce_kernel_wrapper(void const *__restrict__ input_val_ptr,
-                                 void const *__restrict__ input_idx_ptr,
-                                 void *__restrict__ final_output_ptr,
-                                 int step,
-                                 long long *tokens) {
+argmax_reduce_kernel_wrapper(void const *__restrict__ input_val_ptr,
+                             void const *__restrict__ input_idx_ptr,
+                             void *__restrict__ final_output_ptr, int step,
+                             long long *tokens) {
   int row_idx = blockIdx.y;
   T const *row_input_val_ptr =
       static_cast<T const *>(input_val_ptr) + row_idx * NUM_PARTIAL_TASKS;
@@ -1500,16 +1080,12 @@ __global__ void
       static_cast<long long *>(final_output_ptr) + row_idx;
 
   argmax_reduce_kernel<T, BATCH_SIZE, CHUNK_SIZE, NUM_PARTIAL_TASKS>(
-      row_input_val_ptr,
-      row_input_idx_ptr,
-      row_output_ptr,
+      row_input_val_ptr, row_input_idx_ptr, row_output_ptr,
       BATCH_SIZE /*num_active_tokens*/);
 }
 
-void argmax(torch::Tensor input,
-            torch::Tensor final_output,
-            torch::Tensor partial_idx,
-            torch::Tensor partial_val) {
+void argmax(torch::Tensor input, torch::Tensor final_output,
+            torch::Tensor partial_idx, torch::Tensor partial_val) {
   // long long n_row = input.size(0);
   // long long vocab_size = input.size(1);
   constexpr long long n_row = 6;
@@ -1543,24 +1119,19 @@ void argmax(torch::Tensor input,
   dim3 block_dim(128, 1, 1);
   if (BATCH_SIZE == 2) {
 
-    argmax_partial_kernel_wrapper<bfloat16,
-                                  BATCH_SIZE,
-                                  CHUNK_SIZE,
+    argmax_partial_kernel_wrapper<bfloat16, BATCH_SIZE, CHUNK_SIZE,
                                   TASK_PER_BATCH>
         <<<partial_grid_dim, block_dim>>>(input.data_ptr(),
                                           partial_val.data_ptr(),
-                                          partial_idx.data_ptr(),
-                                          vocab_size);
+                                          partial_idx.data_ptr(), vocab_size);
   }
 
   // Launch reduce kernel
   dim3 reduce_grid_dim(1, n_row, 1);
   argmax_reduce_kernel_wrapper<bfloat16, BATCH_SIZE, CHUNK_SIZE, TASK_PER_BATCH>
       <<<reduce_grid_dim, block_dim>>>(
-          partial_val.data_ptr(),
-          partial_idx.data_ptr(),
-          final_output.data_ptr(),
-          0,
+          partial_val.data_ptr(), partial_idx.data_ptr(),
+          final_output.data_ptr(), 0,
           static_cast<long long *>(tokens.data_ptr()));
 
   cudaError_t err = cudaDeviceSynchronize();
@@ -1570,14 +1141,10 @@ void argmax(torch::Tensor input,
 }
 
 // RoPE Kernel
-template <typename T,
-          int BATCH_SIZE,
-          int NUM_HEAD,
-          int WINDOW_SIZE,
+template <typename T, int BATCH_SIZE, int NUM_HEAD, int WINDOW_SIZE,
           int HEAD_DIM>
 __global__ void rotary_kernel_wrapper(void const *input_ptr,
-                                      void const *cos_ptr,
-                                      void const *sin_ptr,
+                                      void const *cos_ptr, void const *sin_ptr,
                                       void *output_ptr) {
   constexpr size_t qk_num = BATCH_SIZE * NUM_HEAD * WINDOW_SIZE;
   constexpr size_t qk_max_num = BATCH_SIZE * NUM_HEAD * 64;
@@ -1608,8 +1175,7 @@ __global__ void rotary_kernel_wrapper(void const *input_ptr,
   __syncthreads();
 
   kernel::rotary_embedding<bfloat16, Smem, NUM_HEAD, WINDOW_SIZE, HEAD_DIM>(
-      smem_input,
-      static_cast<T const *>(cos_ptr),
+      smem_input, static_cast<T const *>(cos_ptr),
       static_cast<T const *>(sin_ptr),
       /*token_offset=*/0);
 
@@ -1625,9 +1191,7 @@ __global__ void rotary_kernel_wrapper(void const *input_ptr,
   }
 }
 
-void rope(torch::Tensor input,
-          torch::Tensor cos,
-          torch::Tensor sin,
+void rope(torch::Tensor input, torch::Tensor cos, torch::Tensor sin,
           torch::Tensor output) {
   constexpr int BATCH_SIZE = 1;
   constexpr int NUM_HEAD = 2;
@@ -1639,8 +1203,8 @@ void rope(torch::Tensor input,
   size_t smem_sz = WINDOW_SIZE * NUM_HEAD * HEAD_DIM * sizeof(bfloat16);
 
   rotary_kernel_wrapper<bfloat16, BATCH_SIZE, NUM_HEAD, WINDOW_SIZE, HEAD_DIM>
-      <<<grid, block, smem_sz>>>(
-          input.data_ptr(), cos.data_ptr(), sin.data_ptr(), output.data_ptr());
+      <<<grid, block, smem_sz>>>(input.data_ptr(), cos.data_ptr(),
+                                 sin.data_ptr(), output.data_ptr());
 
   cudaError_t err = cudaDeviceSynchronize();
   if (err != cudaSuccess) {
@@ -1693,8 +1257,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   //       py::arg("q_norm_debug") = py::none(),
   //       py::arg("k_norm_debug") = py::none());
   // m.def("paged_attention", &paged_attention, "Paged Attention");
-  m.def("multitoken_paged_attention",
-        &multitoken_paged_attention,
+  m.def("multitoken_paged_attention", &multitoken_paged_attention,
         "Multitoken Paged Attention");
   // m.def("rms_norm", &rms_norm, "Window RMSNorm");
   // m.def("rope", &rope, "RoPE kernel");

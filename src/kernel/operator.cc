@@ -24,24 +24,20 @@ namespace kernel {
 KNOperator::KNOperator(Graph *_graph, yirage::type::KNOperatorType _type)
     : kgraph(_graph), op_type(_type) {}
 
-KNOperator::KNOperator(Graph *_graph,
-                       yirage::type::KNOperatorType _type,
+KNOperator::KNOperator(Graph *_graph, yirage::type::KNOperatorType _type,
                        DTensor const &A)
     : kgraph(_graph), op_type(_type) {
   input_tensors.push_back(A);
 }
 
-KNOperator::KNOperator(Graph *_graph,
-                       yirage::type::KNOperatorType _type,
-                       DTensor const &A,
-                       DTensor const &B)
+KNOperator::KNOperator(Graph *_graph, yirage::type::KNOperatorType _type,
+                       DTensor const &A, DTensor const &B)
     : kgraph(_graph), op_type(_type) {
   input_tensors.push_back(A);
   input_tensors.push_back(B);
 }
 
-KNOperator::KNOperator(Graph *_graph,
-                       yirage::type::KNOperatorType _type,
+KNOperator::KNOperator(Graph *_graph, yirage::type::KNOperatorType _type,
                        std::vector<DTensor> const &inputs)
     : kgraph(_graph), op_type(_type) {
   for (auto const &i : inputs) {

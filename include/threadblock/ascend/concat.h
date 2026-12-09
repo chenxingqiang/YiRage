@@ -40,13 +40,9 @@ using namespace yirage::utils;
 class TBConcatFingerprinter {
 public:
   ASCEND_AICORE
-  TBConcatFingerprinter(FPType *input_ptr,
-                        FPType *output_ptr,
-                        int input_smem_offset,
-                        int output_smem_offset,
-                        int num_elements,
-                        int thread_id,
-                        int num_threads) {
+  TBConcatFingerprinter(FPType *input_ptr, FPType *output_ptr,
+                        int input_smem_offset, int output_smem_offset,
+                        int num_elements, int thread_id, int num_threads) {
     // Simple copy for concat operation
     for (int i = thread_id; i < num_elements; i += num_threads) {
       output_ptr[output_smem_offset + i] = input_ptr[input_smem_offset + i];
@@ -58,4 +54,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_ASCEND
-

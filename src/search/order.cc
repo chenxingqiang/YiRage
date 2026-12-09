@@ -23,9 +23,7 @@ bool Order::operator<(Order const &other) const {
   return type < other.type;
 }
 
-bool Order::operator<=(Order const &other) const {
-  return !(other < *this);
-}
+bool Order::operator<=(Order const &other) const { return !(other < *this); }
 
 Order::Order(std::vector<int> const &v, int type) : v(v), type(type) {}
 

@@ -33,13 +33,9 @@
 namespace yirage {
 namespace kernel {
 
-std::string dtensor_name(int i) {
-  return "dtensor" + std::to_string(i);
-}
+std::string dtensor_name(int i) { return "dtensor" + std::to_string(i); }
 
-std::string stensor_name(int i) {
-  return "stensor" + std::to_string(i);
-}
+std::string stensor_name(int i) { return "stensor" + std::to_string(i); }
 
 std::string stensor_ptr_name(int i) {
   return "stensor" + std::to_string(i) + "_ptr";
@@ -82,12 +78,9 @@ std::string block_offset_calculation(int off_x, int off_y, int off_z) {
 }
 
 std::string generate_kernel_code(
-    yirage::threadblock::NewKernelParams params,
-    int forloop_range,
-    int reduction_dimx,
-    std::string func_name,
-    std::vector<std::string> input_names,
-    std::vector<std::string> output_names,
+    yirage::threadblock::NewKernelParams params, int forloop_range,
+    int reduction_dimx, std::string func_name,
+    std::vector<std::string> input_names, std::vector<std::string> output_names,
     std::map<int, yirage::threadblock::STensor> offset_to_stensor) {
   using namespace yirage::threadblock;
   using namespace std;
@@ -130,18 +123,12 @@ std::string generate_kernel_code(
       yirage::layout::DmemLayout dtensor_layout;
       yirage::layout::SmemLayout stensor_layout;
       yirage::threadblock::deserialize_input_loader_parameters(
-          params.parameters,
-          param_idx,
-          input_matrix_row_offset_block_stride,
+          params.parameters, param_idx, input_matrix_row_offset_block_stride,
           input_matrix_column_offset_block_stride,
           input_matrix_row_offset_forloop_stride,
-          input_matrix_column_offset_forloop_stride,
-          global_offset_block_stride,
-          global_offset_forloop_stride,
-          dtensor_matrix_shape,
-          stensor_matrix_shape,
-          dtensor_layout,
-          stensor_layout,
+          input_matrix_column_offset_forloop_stride, global_offset_block_stride,
+          global_offset_forloop_stride, dtensor_matrix_shape,
+          stensor_matrix_shape, dtensor_layout, stensor_layout,
           input_smem_offset);
       header << "\t" << stensor_ptr_name(input_smem_offset)
              << " = tl.make_block_ptr(\n"
@@ -193,20 +180,13 @@ std::string generate_kernel_code(
       yirage::layout::SmemLayout stensor_layout;
       yirage::type::TBEpilogueType epilogue;
       yirage::threadblock::deserialize_output_saver_parameters(
-          params.parameters,
-          param_idx,
-          output_matrix_row_offset_block_stride,
+          params.parameters, param_idx, output_matrix_row_offset_block_stride,
           output_matrix_column_offset_block_stride,
           output_matrix_row_offset_forloop_stride,
           output_matrix_column_offset_forloop_stride,
-          global_offset_block_stride,
-          global_offset_forloop_stride,
-          dtensor_matrix_shape,
-          stensor_matrix_shape,
-          dtensor_layout,
-          stensor_layout,
-          input_smem_offset,
-          epilogue);
+          global_offset_block_stride, global_offset_forloop_stride,
+          dtensor_matrix_shape, stensor_matrix_shape, dtensor_layout,
+          stensor_layout, input_smem_offset, epilogue);
       header << "\t" << stensor_ptr_name(input_smem_offset)
              << " = tl.make_block_ptr(\n"
              << "\t\tbase = " << output_names[output_idx] << " + "
@@ -243,14 +223,9 @@ std::string generate_kernel_code(
     } else if (op_type == yirage::type::TB_MATMUL_OP) {
       int m, n, k;
       int A_smem_offset, B_smem_offset, C_smem_offset;
-      yirage::threadblock::deserialize_matmul_op_parameters(params.parameters,
-                                                            param_idx,
-                                                            m,
-                                                            n,
-                                                            k,
-                                                            A_smem_offset,
-                                                            B_smem_offset,
-                                                            C_smem_offset);
+      yirage::threadblock::deserialize_matmul_op_parameters(
+          params.parameters, param_idx, m, n, k, A_smem_offset, B_smem_offset,
+          C_smem_offset);
       main << "\t\t" << stensor_name(C_smem_offset) << " = tl.dot("
            << stensor_name(A_smem_offset) << ", " << stensor_name(B_smem_offset)
            << ", out_dtype=tl.float16)\n";
@@ -277,13 +252,8 @@ std::string generate_kernel_code(
       int3 input1_shape, input2_shape;
       int input1_smem_offset, input2_smem_offset, output_smem_offset;
       yirage::threadblock::deserialize_elementbinary_op_parameters(
-          params.parameters,
-          param_idx,
-          input1_shape,
-          input2_shape,
-          input1_smem_offset,
-          input2_smem_offset,
-          output_smem_offset);
+          params.parameters, param_idx, input1_shape, input2_shape,
+          input1_smem_offset, input2_smem_offset, output_smem_offset);
       main << "\t\t" << stensor_name(output_smem_offset) << " = tl.fdiv("
            << stensor_name(input1_smem_offset) << ".to(tl.float32)"
            << ", " << stensor_name(input2_smem_offset)
@@ -292,13 +262,8 @@ std::string generate_kernel_code(
       int3 input1_shape, input2_shape;
       int input1_smem_offset, input2_smem_offset, output_smem_offset;
       yirage::threadblock::deserialize_elementbinary_op_parameters(
-          params.parameters,
-          param_idx,
-          input1_shape,
-          input2_shape,
-          input1_smem_offset,
-          input2_smem_offset,
-          output_smem_offset);
+          params.parameters, param_idx, input1_shape, input2_shape,
+          input1_smem_offset, input2_smem_offset, output_smem_offset);
       main << "\t\t" << stensor_name(output_smem_offset) << " = tl.power("
            << stensor_name(input1_smem_offset) << ".to(tl.float32)"
            << ", " << stensor_name(input2_smem_offset)
@@ -308,13 +273,8 @@ std::string generate_kernel_code(
       int output_num_elements, reduction_degree, inner_range;
       int input_smem_offset, output_smem_offset;
       yirage::threadblock::deserialize_reduction_op_parameters(
-          params.parameters,
-          param_idx,
-          output_num_elements,
-          reduction_degree,
-          inner_range,
-          input_smem_offset,
-          output_smem_offset);
+          params.parameters, param_idx, output_num_elements, reduction_degree,
+          inner_range, input_smem_offset, output_smem_offset);
       int reduction_dim = -1;
       if (op_type >= yirage::type::TB_REDUCTION_0_TO_DIMX_OP &&
           op_type <= yirage::type::TB_REDUCTION_2_TO_DIMX_OP) {
@@ -387,15 +347,10 @@ std::string generate_kernel_code(
                (op_type <= yirage::type::TB_CONCAT_LAST_OP_ID)) {
       int output_num_elements, A_concat_dim_size, B_concat_dim_size, inner_size;
       int A_smem_offset, B_smem_offset, output_smem_offset;
-      yirage::threadblock::deserialize_concat_op_parameters(params.parameters,
-                                                            param_idx,
-                                                            output_num_elements,
-                                                            A_concat_dim_size,
-                                                            B_concat_dim_size,
-                                                            inner_size,
-                                                            A_smem_offset,
-                                                            B_smem_offset,
-                                                            output_smem_offset);
+      yirage::threadblock::deserialize_concat_op_parameters(
+          params.parameters, param_idx, output_num_elements, A_concat_dim_size,
+          B_concat_dim_size, inner_size, A_smem_offset, B_smem_offset,
+          output_smem_offset);
       main << "\t\t" << stensor_name(output_smem_offset) << " = tl.cat("
            << stensor_name(A_smem_offset) << ", " << stensor_name(B_smem_offset)
            << ")\n";
@@ -431,58 +386,55 @@ void Graph::generate_triton_program(char const *file_path) {
           << ", dtype=torch.float16, device=\"cuda\", requires_grad=False)\n";
     }
     switch (op->op_type) {
-      case type::KNOperatorType::KN_INPUT_OP: {
-        assert(op->output_tensors.size() == 1);
-        break;
+    case type::KNOperatorType::KN_INPUT_OP: {
+      assert(op->output_tensors.size() == 1);
+      break;
+    }
+    case type::KNOperatorType::KN_CUSTOMIZED_OP: {
+      KNCustomizedOp const *customized =
+          static_cast<KNCustomizedOp const *>(op);
+      vector<string> input_names;
+      vector<string> output_names;
+      for (auto const &t : op->input_tensors) {
+        input_names.push_back(dtensor_name(t.guid));
       }
-      case type::KNOperatorType::KN_CUSTOMIZED_OP: {
-        KNCustomizedOp const *customized =
-            static_cast<KNCustomizedOp const *>(op);
-        vector<string> input_names;
-        vector<string> output_names;
-        for (auto const &t : op->input_tensors) {
-          input_names.push_back(dtensor_name(t.guid));
+      for (auto const &t : op->output_tensors) {
+        output_names.push_back(dtensor_name(t.guid));
+      }
+      std::map<int, yirage::threadblock::STensor> offset_to_stensor;
+      for (auto const &tbo : customized->bgraph.operators) {
+        for (auto const &t : tbo->output_tensors) {
+          offset_to_stensor[t.smem_offset] = t;
         }
-        for (auto const &t : op->output_tensors) {
-          output_names.push_back(dtensor_name(t.guid));
-        }
-        std::map<int, yirage::threadblock::STensor> offset_to_stensor;
-        for (auto const &tbo : customized->bgraph.operators) {
-          for (auto const &t : tbo->output_tensors) {
-            offset_to_stensor[t.smem_offset] = t;
-          }
-        }
-        yirage::threadblock::NewKernelParams params =
-            customized->bgraph.get_new_kernel_params(false /*fingerprint*/);
-        string kernel_code =
-            generate_kernel_code(params,
-                                 customized->bgraph.forloop_range,
-                                 customized->bgraph.reduction_dimx,
-                                 "graphdef_kernel_" + to_string(kernels.size()),
-                                 input_names,
-                                 output_names,
-                                 offset_to_stensor);
-        launcher << "\tgrid = (" << customized->bgraph.grid_dim.x << ", "
-                 << customized->bgraph.grid_dim.y << ", "
-                 << customized->bgraph.grid_dim.z << ")\n";
-        launcher << "\tgraphdef_kernel_" << kernels.size() << "[grid](\n\t\t";
-        for (size_t i = 0; i < input_names.size(); i++) {
-          if (i > 0) {
-            launcher << ", \n\t\t";
-          }
-          launcher << input_names[i];
-        }
-        for (size_t i = 0; i < output_names.size(); i++) {
+      }
+      yirage::threadblock::NewKernelParams params =
+          customized->bgraph.get_new_kernel_params(false /*fingerprint*/);
+      string kernel_code =
+          generate_kernel_code(params, customized->bgraph.forloop_range,
+                               customized->bgraph.reduction_dimx,
+                               "graphdef_kernel_" + to_string(kernels.size()),
+                               input_names, output_names, offset_to_stensor);
+      launcher << "\tgrid = (" << customized->bgraph.grid_dim.x << ", "
+               << customized->bgraph.grid_dim.y << ", "
+               << customized->bgraph.grid_dim.z << ")\n";
+      launcher << "\tgraphdef_kernel_" << kernels.size() << "[grid](\n\t\t";
+      for (size_t i = 0; i < input_names.size(); i++) {
+        if (i > 0) {
           launcher << ", \n\t\t";
-          launcher << output_names[i];
         }
-        launcher << ")\n";
-        kernels.push_back(kernel_code);
-        break;
+        launcher << input_names[i];
       }
-      default: {
-        // assert(false && "Cannot tritonize this operator");
+      for (size_t i = 0; i < output_names.size(); i++) {
+        launcher << ", \n\t\t";
+        launcher << output_names[i];
       }
+      launcher << ")\n";
+      kernels.push_back(kernel_code);
+      break;
+    }
+    default: {
+      // assert(false && "Cannot tritonize this operator");
+    }
     }
   }
   // Write profiling code for main_program

@@ -17,10 +17,10 @@
 
 #include "persistent_kernel/backends/nki_pk_backend.h"
 
-#include <iostream>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iostream>
 
 // Neuron Runtime headers would be included here
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
@@ -38,9 +38,7 @@ NKIPKBackend::NKIPKBackend()
     : is_initialized_(false), device_id_(0), neuron_core_count_(0),
       chip_type_(UNKNOWN_CHIP), nrt_model_(nullptr) {}
 
-NKIPKBackend::~NKIPKBackend() {
-    shutdown();
-}
+NKIPKBackend::~NKIPKBackend() { shutdown(); }
 
 // =============================================================================
 // Initialization
@@ -48,105 +46,103 @@ NKIPKBackend::~NKIPKBackend() {
 
 bool NKIPKBackend::initialize(int device_id) {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    if (is_initialized_) {
-        return true;
-    }
-    
-    device_id_ = device_id;
-    
-    // Initialize Neuron Runtime
-    // nrt_status_t status = nrt_init();
-    // if (status != NRT_SUCCESS) return false;
-    
-    // Detect chip type and core count
-    const char* instance_type = getenv("AWS_NEURON_INSTANCE_TYPE");
-    if (instance_type) {
-        if (strstr(instance_type, "trn1")) {
-            chip_type_ = TRAINIUM_V1;
-            neuron_core_count_ = 32;  // trn1.32xlarge
-        } else if (strstr(instance_type, "trn2")) {
-            chip_type_ = TRAINIUM_V2;
-            neuron_core_count_ = 32;
-        } else if (strstr(instance_type, "inf2")) {
-            chip_type_ = INFERENTIA_V2;
-            neuron_core_count_ = 12;
-        } else if (strstr(instance_type, "inf1")) {
-            chip_type_ = INFERENTIA_V1;
-            neuron_core_count_ = 16;
-        }
-    }
-    
-    is_initialized_ = true;
+  if (is_initialized_) {
     return true;
+  }
+
+  device_id_ = device_id;
+
+  // Initialize Neuron Runtime
+  // nrt_status_t status = nrt_init();
+  // if (status != NRT_SUCCESS) return false;
+
+  // Detect chip type and core count
+  const char *instance_type = getenv("AWS_NEURON_INSTANCE_TYPE");
+  if (instance_type) {
+    if (strstr(instance_type, "trn1")) {
+      chip_type_ = TRAINIUM_V1;
+      neuron_core_count_ = 32; // trn1.32xlarge
+    } else if (strstr(instance_type, "trn2")) {
+      chip_type_ = TRAINIUM_V2;
+      neuron_core_count_ = 32;
+    } else if (strstr(instance_type, "inf2")) {
+      chip_type_ = INFERENTIA_V2;
+      neuron_core_count_ = 12;
+    } else if (strstr(instance_type, "inf1")) {
+      chip_type_ = INFERENTIA_V1;
+      neuron_core_count_ = 16;
+    }
+  }
+
+  is_initialized_ = true;
+  return true;
 #else
-    return false;
+  return false;
 #endif
 }
 
 void NKIPKBackend::shutdown() {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    if (nrt_model_) {
-        // nrt_unload(nrt_model_);
-        nrt_model_ = nullptr;
-    }
-    // nrt_close();
-    is_initialized_ = false;
+  if (nrt_model_) {
+    // nrt_unload(nrt_model_);
+    nrt_model_ = nullptr;
+  }
+  // nrt_close();
+  is_initialized_ = false;
 #endif
 }
 
-bool NKIPKBackend::is_initialized() const {
-    return is_initialized_;
-}
+bool NKIPKBackend::is_initialized() const { return is_initialized_; }
 
 // =============================================================================
 // Memory Management
 // =============================================================================
 
-void* NKIPKBackend::allocate_hbm(size_t size) {
+void *NKIPKBackend::allocate_hbm(size_t size) {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    // Allocate in HBM via Neuron Runtime
-    // void* ptr = nullptr;
-    // nrt_tensor_allocate(&ptr, size, NRT_MEMORY_HBM);
-    // return ptr;
-    return nullptr;
+  // Allocate in HBM via Neuron Runtime
+  // void* ptr = nullptr;
+  // nrt_tensor_allocate(&ptr, size, NRT_MEMORY_HBM);
+  // return ptr;
+  return nullptr;
 #else
-    return nullptr;
+  return nullptr;
 #endif
 }
 
-void* NKIPKBackend::allocate_sbuf(size_t size) {
+void *NKIPKBackend::allocate_sbuf(size_t size) {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    // SBUF is managed by the compiler, not directly allocatable
-    // This is for reference
-    return nullptr;
+  // SBUF is managed by the compiler, not directly allocatable
+  // This is for reference
+  return nullptr;
 #else
-    return nullptr;
+  return nullptr;
 #endif
 }
 
-void NKIPKBackend::free_memory(void* ptr) {
+void NKIPKBackend::free_memory(void *ptr) {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    if (ptr) {
-        // nrt_tensor_free(ptr);
-    }
+  if (ptr) {
+    // nrt_tensor_free(ptr);
+  }
 #endif
 }
 
-bool NKIPKBackend::copy_to_device(void* dst, const void* src, size_t size) {
+bool NKIPKBackend::copy_to_device(void *dst, const void *src, size_t size) {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    // nrt_memcpy(dst, src, size, NRT_MEMCPY_HOST_TO_DEVICE);
-    return true;
+  // nrt_memcpy(dst, src, size, NRT_MEMCPY_HOST_TO_DEVICE);
+  return true;
 #else
-    return false;
+  return false;
 #endif
 }
 
-bool NKIPKBackend::copy_to_host(void* dst, const void* src, size_t size) {
+bool NKIPKBackend::copy_to_host(void *dst, const void *src, size_t size) {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    // nrt_memcpy(dst, src, size, NRT_MEMCPY_DEVICE_TO_HOST);
-    return true;
+  // nrt_memcpy(dst, src, size, NRT_MEMCPY_DEVICE_TO_HOST);
+  return true;
 #else
-    return false;
+  return false;
 #endif
 }
 
@@ -154,19 +150,19 @@ bool NKIPKBackend::copy_to_host(void* dst, const void* src, size_t size) {
 // Kernel Execution
 // =============================================================================
 
-bool NKIPKBackend::launch_kernel(const PKKernelConfig& config) {
+bool NKIPKBackend::launch_kernel(const PKKernelConfig &config) {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    // Launch compiled NKI kernel
-    // nrt_execute(nrt_model_, inputs, outputs);
-    return true;
+  // Launch compiled NKI kernel
+  // nrt_execute(nrt_model_, inputs, outputs);
+  return true;
 #else
-    return false;
+  return false;
 #endif
 }
 
 void NKIPKBackend::synchronize() {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    // nrt_wait();
+  // nrt_wait();
 #endif
 }
 
@@ -174,59 +170,56 @@ void NKIPKBackend::synchronize() {
 // NKI-specific
 // =============================================================================
 
-bool NKIPKBackend::compile_nki_kernel(const std::string& kernel_code,
-                                      const std::string& kernel_name) {
+bool NKIPKBackend::compile_nki_kernel(const std::string &kernel_code,
+                                      const std::string &kernel_name) {
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    // Write kernel to file
-    std::string filename = "/tmp/" + kernel_name + ".py";
-    std::ofstream file(filename);
-    file << kernel_code;
-    file.close();
-    
-    // Compile with neuronx-cc
-    std::string cmd = "neuronx-cc compile --target=trn1 " + 
-                     filename + " -o /tmp/" + kernel_name + ".neff";
-    int result = system(cmd.c_str());
-    
-    if (result == 0) {
-        // Load compiled model
-        // nrt_load(&nrt_model_, ("/tmp/" + kernel_name + ".neff").c_str());
-        
-        threadblock::nki::NKIKernelRegistry::instance()
-            .register_kernel(kernel_name, kernel_code);
-        return true;
-    }
-    
-    return false;
-#else
-    return false;
-#endif
-}
+  // Write kernel to file
+  std::string filename = "/tmp/" + kernel_name + ".py";
+  std::ofstream file(filename);
+  file << kernel_code;
+  file.close();
 
-bool NKIPKBackend::launch_nki_kernel(const std::string& kernel_name,
-                                     void** args,
-                                     int num_args,
-                                     const threadblock::nki::NKITileConfig& config) {
-#ifdef YIRAGE_BACKEND_NKI_ENABLED
-    if (!nrt_model_) {
-        return false;
-    }
-    
-    // Set kernel arguments and launch
-    // nrt_execute(nrt_model_, args, ...);
-    
+  // Compile with neuronx-cc
+  std::string cmd = "neuronx-cc compile --target=trn1 " + filename +
+                    " -o /tmp/" + kernel_name + ".neff";
+  int result = system(cmd.c_str());
+
+  if (result == 0) {
+    // Load compiled model
+    // nrt_load(&nrt_model_, ("/tmp/" + kernel_name + ".neff").c_str());
+
+    threadblock::nki::NKIKernelRegistry::instance().register_kernel(
+        kernel_name, kernel_code);
     return true;
+  }
+
+  return false;
 #else
-    return false;
+  return false;
 #endif
 }
 
-int NKIPKBackend::get_neuron_core_count() const {
-    return neuron_core_count_;
+bool NKIPKBackend::launch_nki_kernel(
+    const std::string &kernel_name, void **args, int num_args,
+    const threadblock::nki::NKITileConfig &config) {
+#ifdef YIRAGE_BACKEND_NKI_ENABLED
+  if (!nrt_model_) {
+    return false;
+  }
+
+  // Set kernel arguments and launch
+  // nrt_execute(nrt_model_, args, ...);
+
+  return true;
+#else
+  return false;
+#endif
 }
+
+int NKIPKBackend::get_neuron_core_count() const { return neuron_core_count_; }
 
 NKIPKBackend::NeuronChipType NKIPKBackend::get_chip_type() const {
-    return chip_type_;
+  return chip_type_;
 }
 
 // =============================================================================
@@ -235,14 +228,14 @@ NKIPKBackend::NeuronChipType NKIPKBackend::get_chip_type() const {
 
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
 namespace {
-    struct NKIPKBackendRegistrar {
-        NKIPKBackendRegistrar() {
-            // PKBackendFactory::register_backend(PKBackendType::NKI, ...);
-        }
-    };
-    static NKIPKBackendRegistrar nki_pk_registrar;
-}
+struct NKIPKBackendRegistrar {
+  NKIPKBackendRegistrar() {
+    // PKBackendFactory::register_backend(PKBackendType::NKI, ...);
+  }
+};
+static NKIPKBackendRegistrar nki_pk_registrar;
+} // namespace
 #endif
 
-}  // namespace pk
-}  // namespace yirage
+} // namespace pk
+} // namespace yirage

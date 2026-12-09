@@ -12,8 +12,8 @@ namespace threadblock {
 // TPU fingerprinting via XLA-compatible reference implementation
 class TBMatmulFingerprinter {
 public:
-  void compute(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr,
-               int a_m_size, int c_n_size, int a_k_size) {
+  void compute(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr, int a_m_size,
+               int c_n_size, int a_k_size) {
     // MXU 128x128 tile-based computation reference
     for (int m = 0; m < a_m_size; m++) {
       for (int n = 0; n < c_n_size; n++) {
@@ -21,7 +21,8 @@ public:
         for (int k = 0; k < a_k_size; k++) {
           FPType a = A_ptr[m * a_k_size + k];
           FPType b = B_ptr[k * c_n_size + n];
-          result = compute_add_fingerprint(result, compute_mul_fingerprint(a, b));
+          result =
+              compute_add_fingerprint(result, compute_mul_fingerprint(a, b));
         }
         C_ptr[m * c_n_size + n] = result;
       }
@@ -29,7 +30,7 @@ public:
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
 #endif

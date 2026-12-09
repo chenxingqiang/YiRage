@@ -5,15 +5,15 @@
 
 namespace tb {
 
-template <int _Stage,
-          class ClusterShape_MNK_,
+template <int _Stage, class ClusterShape_MNK_,
           class AtomThrShape_MNK_ = Shape<_2, _1, _1>>
 struct BlackwellAsyncPipeline {
   static constexpr int Stage = _Stage;
   using ClusterShape = ClusterShape_MNK_;
   using AtomThrShape_MNK = AtomThrShape_MNK_;
-  using MainloopPipeline = typename cutlass::
-      PipelineTmaUmmaAsync<Stage, ClusterShape, AtomThrShape_MNK>;
+  using MainloopPipeline =
+      typename cutlass::PipelineTmaUmmaAsync<Stage, ClusterShape,
+                                             AtomThrShape_MNK>;
   using PipelineState = typename cutlass::PipelineState<Stage>;
   // using SharedStorage = tb::SharedStorage<MainloopPipeline, Stage>;
   using PipelineParams = typename MainloopPipeline::Params;
@@ -26,13 +26,9 @@ public:
   MainloopPipeline pipeline;
   PipelineState smem_pipe_write;
 
-  __device__ __forceinline__
-      BlackwellAsyncPipeline(void *__restrict__ shared_memory_offset,
-                             bool producer,
-                             bool consumer,
-                             uint32_t transactionBytes,
-                             uint32_t num_consumer_wgs,
-                             bool is_leader_cta)
+  __device__ __forceinline__ BlackwellAsyncPipeline(
+      void *__restrict__ shared_memory_offset, bool producer, bool consumer,
+      uint32_t transactionBytes, uint32_t num_consumer_wgs, bool is_leader_cta)
       : smem_pipe_read(),
         smem_pipe_write(cutlass::make_producer_start_state<MainloopPipeline>()),
         pipeline_params{
@@ -45,11 +41,9 @@ public:
                 is_leader_cta,
             cutlass::NumThreadsPerWarpGroup * num_consumer_wgs},
         pipeline_storage(shared_memory_offset),
-        pipeline(*(pipeline_storage.mainloop),
-                 pipeline_params,
-                 ClusterShape_MNK_{},
-                 cute::true_type{}, // InitBarriers
-                 cute::true_type{}) // InitMasks
+        pipeline(*(pipeline_storage.mainloop), pipeline_params,
+                 ClusterShape_MNK_{}, cute::true_type{}, // InitBarriers
+                 cute::true_type{})                      // InitMasks
   {
     cutlass::pipeline_init_arrive_relaxed(size(ClusterShape{}));
     cutlass::pipeline_init_wait(size(ClusterShape{}));
@@ -71,9 +65,7 @@ public:
     return {tma_barrier, write_stage};
   }
 
-  __device__ __forceinline__ void producer_advance() {
-    ++smem_pipe_write;
-  }
+  __device__ __forceinline__ void producer_advance() { ++smem_pipe_write; }
 
   __device__ __forceinline__ int consumer_wait() {
     auto barrier_token = pipeline.consumer_try_wait(smem_pipe_read);

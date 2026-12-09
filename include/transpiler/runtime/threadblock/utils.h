@@ -9,9 +9,7 @@ static __device__ __forceinline__ bool block0() {
   return (blockIdx.x == 0 && blockIdx.y == 0 && blockIdx.z == 0);
 }
 
-static __device__ __forceinline__ int lane_id() {
-  return threadIdx.x & 0x1f;
-}
+static __device__ __forceinline__ int lane_id() { return threadIdx.x & 0x1f; }
 
 static __device__ __forceinline__ int warp_id_in_wg() {
   return __shfl_sync(0xffffffff,
@@ -21,13 +19,13 @@ static __device__ __forceinline__ int warp_id_in_wg() {
 }
 
 static __device__ __forceinline__ int warp_id() {
-  return __shfl_sync(
-      0xffffffff, threadIdx.x / yirage::config::NUM_THREADS_PER_WARP, 0);
+  return __shfl_sync(0xffffffff,
+                     threadIdx.x / yirage::config::NUM_THREADS_PER_WARP, 0);
 }
 
 static __device__ __forceinline__ int warpgroup_id() {
-  return __shfl_sync(
-      0xffffffff, threadIdx.x / yirage::config::NUM_THREADS_PER_GROUP, 0);
+  return __shfl_sync(0xffffffff,
+                     threadIdx.x / yirage::config::NUM_THREADS_PER_GROUP, 0);
 }
 
 // decrease register files in a wg
@@ -73,8 +71,8 @@ static __device__ __forceinline__ void wg_arrive(uint32_t barrier_id) {
 
 // Barrier wait
 static __device__ __forceinline__ void
-    wait_barrier(uint64_t &smem_barrier, // 64 bits user-manged barrier in smem
-                 int phase_bit) // Current phase bit the barrier waiting to flip
+wait_barrier(uint64_t &smem_barrier, // 64 bits user-manged barrier in smem
+             int phase_bit) // Current phase bit the barrier waiting to flip
 {
 #if defined(YIRAGE_GRACE_HOPPER) || defined(YIRAGE_BLACKWELL)
   uint32_t smem_int_ptr = cast_smem_ptr_to_uint(&smem_barrier);
@@ -102,9 +100,7 @@ static __device__ __forceinline__ auto get_mma_coord_vmnk(int blockIdx_x,
                                                           int blockIdx_y) {
   auto cluster_layout = get_cluster_layout<TiledMMA, ClusterShape_MNK>();
   return make_coord(blockIdx_x % size<0>(cluster_layout),
-                    blockIdx_x / size<0>(cluster_layout),
-                    blockIdx_y,
-                    _);
+                    blockIdx_x / size<0>(cluster_layout), blockIdx_y, _);
 }
 
 template <typename TiledMMA, typename ClusterShape_MNK>

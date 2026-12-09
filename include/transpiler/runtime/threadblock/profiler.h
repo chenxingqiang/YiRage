@@ -101,8 +101,8 @@ struct ProfilerEntry {
 
 // #define PROFILER_PARAMS_DECL uint64_t *profiler_buffer;
 
-#define PROFILER_INIT(                                                         \
-    profiler_buffer, group_idx, num_groups, write_thread_predicate)            \
+#define PROFILER_INIT(profiler_buffer, group_idx, num_groups,                  \
+                      write_thread_predicate)                                  \
   volatile tb::ProfilerEntry entry;                                            \
   if (tb::get_block_idx() == 0 && tb::get_thread_idx() == 0) {                 \
     entry.nblocks = tb::get_num_blocks();                                      \
@@ -150,8 +150,8 @@ struct ProfilerEntry {
 
 #define PROFILER_CLOSURE_PARAMS_DECL
 #define PROFILER_PARAMS_DECL
-#define PROFILER_INIT(                                                         \
-    profiler_buffer, group_idx, num_groups, write_thread_predicate)
+#define PROFILER_INIT(profiler_buffer, group_idx, num_groups,                  \
+                      write_thread_predicate)
 #define PROFILER_EVENT_START(event, event_no)
 #define PROFILER_EVENT_END(event, event_no)
 #define PROFILER_EVENT_INSTANT(event, event_no)

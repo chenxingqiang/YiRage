@@ -38,21 +38,21 @@ namespace nki {
 // - SBUF (State Buffer) for on-chip memory
 
 namespace constants {
-    constexpr int TENSOR_ENGINE_SIZE = 128;      // 128x128 systolic array
-    constexpr int VECTOR_ENGINE_WIDTH = 128;     // 128 elements per cycle
-    constexpr size_t SBUF_SIZE = 24 * 1024 * 1024;  // 24MB SBUF per core
-    constexpr int PSUM_BUFFER_SIZE = 32;         // Partial sum buffers
-}
+constexpr int TENSOR_ENGINE_SIZE = 128;        // 128x128 systolic array
+constexpr int VECTOR_ENGINE_WIDTH = 128;       // 128 elements per cycle
+constexpr size_t SBUF_SIZE = 24 * 1024 * 1024; // 24MB SBUF per core
+constexpr int PSUM_BUFFER_SIZE = 32;           // Partial sum buffers
+} // namespace constants
 
 // =============================================================================
 // NKI Tile Configuration
 // =============================================================================
 
 struct NKITileConfig {
-    int partition_dim = 128;    // Partition dimension (power of 2, max 128)
-    int free_dim = 512;         // Free dimension
-    int num_partitions = 1;     // Number of partitions to use
-    bool use_psum = true;       // Use partial sum accumulation
+  int partition_dim = 128; // Partition dimension (power of 2, max 128)
+  int free_dim = 512;      // Free dimension
+  int num_partitions = 1;  // Number of partitions to use
+  bool use_psum = true;    // Use partial sum accumulation
 };
 
 // =============================================================================
@@ -61,40 +61,29 @@ struct NKITileConfig {
 
 class NKICodeGenerator {
 public:
-    /**
-     * @brief Generate NKI kernel for MatMul
-     */
-    static std::string generate_matmul(
-        int M, int N, int K,
-        type::DataType dtype,
-        const NKITileConfig& config
-    );
-    
-    /**
-     * @brief Generate NKI kernel for Attention
-     */
-    static std::string generate_attention(
-        int batch, int heads, int seq_len, int head_dim,
-        bool causal,
-        const NKITileConfig& config
-    );
-    
-    /**
-     * @brief Generate NKI kernel for RMS Norm
-     */
-    static std::string generate_rms_norm(
-        int hidden_dim,
-        float epsilon
-    );
-    
-    /**
-     * @brief Generate NKI kernel for element-wise operations
-     */
-    static std::string generate_elementwise(
-        const std::string& op_name,
-        int size,
-        type::DataType dtype
-    );
+  /**
+   * @brief Generate NKI kernel for MatMul
+   */
+  static std::string generate_matmul(int M, int N, int K, type::DataType dtype,
+                                     const NKITileConfig &config);
+
+  /**
+   * @brief Generate NKI kernel for Attention
+   */
+  static std::string generate_attention(int batch, int heads, int seq_len,
+                                        int head_dim, bool causal,
+                                        const NKITileConfig &config);
+
+  /**
+   * @brief Generate NKI kernel for RMS Norm
+   */
+  static std::string generate_rms_norm(int hidden_dim, float epsilon);
+
+  /**
+   * @brief Generate NKI kernel for element-wise operations
+   */
+  static std::string generate_elementwise(const std::string &op_name, int size,
+                                          type::DataType dtype);
 };
 
 // =============================================================================
@@ -103,16 +92,16 @@ public:
 
 class NKIKernelRegistry {
 public:
-    static NKIKernelRegistry& instance();
-    
-    void register_kernel(const std::string& name, const std::string& code);
-    std::string get_kernel(const std::string& name) const;
-    bool has_kernel(const std::string& name) const;
-    bool compile_kernel(const std::string& name);
+  static NKIKernelRegistry &instance();
+
+  void register_kernel(const std::string &name, const std::string &code);
+  std::string get_kernel(const std::string &name) const;
+  bool has_kernel(const std::string &name) const;
+  bool compile_kernel(const std::string &name);
 
 private:
-    NKIKernelRegistry() = default;
-    std::map<std::string, std::string> kernels_;
+  NKIKernelRegistry() = default;
+  std::map<std::string, std::string> kernels_;
 };
 
 // =============================================================================
@@ -120,18 +109,16 @@ private:
 // =============================================================================
 
 struct NKIPerformanceEstimate {
-    double estimated_tflops;
-    double sbuf_utilization;
-    double tensor_engine_utilization;
-    int estimated_latency_us;
+  double estimated_tflops;
+  double sbuf_utilization;
+  double tensor_engine_utilization;
+  int estimated_latency_us;
 };
 
-NKIPerformanceEstimate estimate_nki_performance(
-    const std::string& op_type,
-    int M, int N, int K,
-    type::DataType dtype
-);
+NKIPerformanceEstimate estimate_nki_performance(const std::string &op_type,
+                                                int M, int N, int K,
+                                                type::DataType dtype);
 
-}  // namespace nki
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace nki
+} // namespace threadblock
+} // namespace yirage

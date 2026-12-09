@@ -27,16 +27,15 @@ namespace triton {
 // Triton Code Generator
 // =============================================================================
 
-std::string TritonCodeGenerator::generate_matmul(
-    int M, int N, int K,
-    type::DataType dtype,
-    const TritonTileConfig& config
-) {
-    std::stringstream ss;
-    
-    std::string dtype_str = (dtype == type::DT_FLOAT16) ? "tl.float16" : "tl.float32";
-    
-    ss << R"(
+std::string
+TritonCodeGenerator::generate_matmul(int M, int N, int K, type::DataType dtype,
+                                     const TritonTileConfig &config) {
+  std::stringstream ss;
+
+  std::string dtype_str =
+      (dtype == type::DT_FLOAT16) ? "tl.float16" : "tl.float32";
+
+  ss << R"(
 import triton
 import triton.language as tl
 
@@ -59,7 +58,8 @@ def matmul_kernel(
     a_ptrs = a_ptr + offs_m[:, None] * stride_am + offs_k[None, :] * stride_ak
     b_ptrs = b_ptr + offs_k[:, None] * stride_bk + offs_n[None, :] * stride_bn
     
-    acc = tl.zeros((BLOCK_M, BLOCK_N), dtype=)" << dtype_str << R"()
+    acc = tl.zeros((BLOCK_M, BLOCK_N), dtype=)"
+     << dtype_str << R"()
     
     for k in range(0, K, BLOCK_K):
         a = tl.load(a_ptrs, mask=offs_k[None, :] < K - k)
@@ -72,18 +72,17 @@ def matmul_kernel(
     mask = (offs_m[:, None] < M) & (offs_n[None, :] < N)
     tl.store(c_ptrs, acc, mask=mask)
 )";
-    
-    return ss.str();
+
+  return ss.str();
 }
 
-std::string TritonCodeGenerator::generate_flash_attention(
-    int batch, int heads, int seq_len, int head_dim,
-    bool causal,
-    const TritonTileConfig& config
-) {
-    std::stringstream ss;
-    
-    ss << R"(
+std::string
+TritonCodeGenerator::generate_flash_attention(int batch, int heads, int seq_len,
+                                              int head_dim, bool causal,
+                                              const TritonTileConfig &config) {
+  std::stringstream ss;
+
+  ss << R"(
 import triton
 import triton.language as tl
 
@@ -153,18 +152,16 @@ def flash_attention_kernel(
     out_ptrs = Out + pid_z * stride_oz + pid_h * stride_oh + offs_m[:, None] * stride_om + offs_k[None, :] * stride_ok
     tl.store(out_ptrs, acc, mask=offs_m[:, None] < M)
 )";
-    
-    return ss.str();
+
+  return ss.str();
 }
 
-std::string TritonCodeGenerator::generate_rms_norm(
-    int hidden_dim,
-    float epsilon,
-    type::DataType dtype
-) {
-    std::stringstream ss;
-    
-    ss << R"(
+std::string TritonCodeGenerator::generate_rms_norm(int hidden_dim,
+                                                   float epsilon,
+                                                   type::DataType dtype) {
+  std::stringstream ss;
+
+  ss << R"(
 import triton
 import triton.language as tl
 
@@ -201,17 +198,15 @@ def rms_norm_kernel(
         y = x * rstd * w
         tl.store(y_ptr + offs, y, mask=mask)
 )";
-    
-    return ss.str();
+
+  return ss.str();
 }
 
-std::string TritonCodeGenerator::generate_swiglu(
-    int hidden_dim,
-    type::DataType dtype
-) {
-    std::stringstream ss;
-    
-    ss << R"(
+std::string TritonCodeGenerator::generate_swiglu(int hidden_dim,
+                                                 type::DataType dtype) {
+  std::stringstream ss;
+
+  ss << R"(
 import triton
 import triton.language as tl
 
@@ -236,18 +231,15 @@ def swiglu_kernel(
     
     tl.store(Out + offs, out, mask=mask)
 )";
-    
-    return ss.str();
+
+  return ss.str();
 }
 
-std::string TritonCodeGenerator::generate_elementwise(
-    TritonOpType op,
-    int size,
-    type::DataType dtype
-) {
-    std::stringstream ss;
-    
-    ss << R"(
+std::string TritonCodeGenerator::generate_elementwise(TritonOpType op, int size,
+                                                      type::DataType dtype) {
+  std::stringstream ss;
+
+  ss << R"(
 import triton
 import triton.language as tl
 
@@ -263,113 +255,111 @@ def elementwise_kernel(
     
     x = tl.load(X + offs, mask=mask)
 )";
-    
-    switch (op) {
-        case TRITON_ELEMENTWISE:
-            ss << "    y = tl.exp(x)\n";
-            break;
-        case TRITON_SOFTMAX:
-            ss << "    y = tl.softmax(x, axis=0)\n";
-            break;
-        default:
-            ss << "    y = x\n";
-    }
-    
-    ss << "    tl.store(Y + offs, y, mask=mask)\n";
-    
-    return ss.str();
+
+  switch (op) {
+  case TRITON_ELEMENTWISE:
+    ss << "    y = tl.exp(x)\n";
+    break;
+  case TRITON_SOFTMAX:
+    ss << "    y = tl.softmax(x, axis=0)\n";
+    break;
+  default:
+    ss << "    y = x\n";
+  }
+
+  ss << "    tl.store(Y + offs, y, mask=mask)\n";
+
+  return ss.str();
 }
 
 // =============================================================================
 // Triton Kernel Registry
 // =============================================================================
 
-TritonKernelRegistry& TritonKernelRegistry::instance() {
-    static TritonKernelRegistry instance;
-    return instance;
+TritonKernelRegistry &TritonKernelRegistry::instance() {
+  static TritonKernelRegistry instance;
+  return instance;
 }
 
-void TritonKernelRegistry::register_kernel(const std::string& name, 
-                                           const std::string& code) {
-    kernels_[name] = code;
+void TritonKernelRegistry::register_kernel(const std::string &name,
+                                           const std::string &code) {
+  kernels_[name] = code;
 }
 
-std::string TritonKernelRegistry::get_kernel(const std::string& name) const {
-    auto it = kernels_.find(name);
-    return (it != kernels_.end()) ? it->second : "";
+std::string TritonKernelRegistry::get_kernel(const std::string &name) const {
+  auto it = kernels_.find(name);
+  return (it != kernels_.end()) ? it->second : "";
 }
 
-bool TritonKernelRegistry::has_kernel(const std::string& name) const {
-    return kernels_.find(name) != kernels_.end();
+bool TritonKernelRegistry::has_kernel(const std::string &name) const {
+  return kernels_.find(name) != kernels_.end();
 }
 
-bool TritonKernelRegistry::compile_kernel(const std::string& name,
-                                          const std::string& target_arch) {
-    // This would invoke Triton compiler via Python or C++ bindings
-    // triton.compile(kernel, target_arch)
-    return true;
+bool TritonKernelRegistry::compile_kernel(const std::string &name,
+                                          const std::string &target_arch) {
+  // This would invoke Triton compiler via Python or C++ bindings
+  // triton.compile(kernel, target_arch)
+  return true;
 }
 
 // =============================================================================
 // Triton Autotuner
 // =============================================================================
 
-TritonTileConfig TritonAutotuner::autotune_matmul(
-    int M, int N, int K,
-    type::DataType dtype,
-    const std::string& target_arch,
-    const TritonAutotuneConfig& search_space
-) {
-    TritonTileConfig best_config;
-    
-    // Simple heuristic-based configuration selection
-    // In practice, this would benchmark different configs
-    
-    if (M >= 4096 && N >= 4096) {
-        best_config.block_m = 128;
-        best_config.block_n = 128;
-        best_config.block_k = 32;
-        best_config.num_warps = 8;
-        best_config.num_stages = 3;
-    } else if (M >= 1024 && N >= 1024) {
-        best_config.block_m = 64;
-        best_config.block_n = 64;
-        best_config.block_k = 32;
-        best_config.num_warps = 4;
-        best_config.num_stages = 2;
-    } else {
-        best_config.block_m = 32;
-        best_config.block_n = 32;
-        best_config.block_k = 32;
-        best_config.num_warps = 2;
-        best_config.num_stages = 2;
-    }
-    
-    return best_config;
+TritonTileConfig
+TritonAutotuner::autotune_matmul(int M, int N, int K, type::DataType dtype,
+                                 const std::string &target_arch,
+                                 const TritonAutotuneConfig &search_space) {
+  TritonTileConfig best_config;
+
+  // Simple heuristic-based configuration selection
+  // In practice, this would benchmark different configs
+
+  if (M >= 4096 && N >= 4096) {
+    best_config.block_m = 128;
+    best_config.block_n = 128;
+    best_config.block_k = 32;
+    best_config.num_warps = 8;
+    best_config.num_stages = 3;
+  } else if (M >= 1024 && N >= 1024) {
+    best_config.block_m = 64;
+    best_config.block_n = 64;
+    best_config.block_k = 32;
+    best_config.num_warps = 4;
+    best_config.num_stages = 2;
+  } else {
+    best_config.block_m = 32;
+    best_config.block_n = 32;
+    best_config.block_k = 32;
+    best_config.num_warps = 2;
+    best_config.num_stages = 2;
+  }
+
+  return best_config;
 }
 
-TritonTileConfig TritonAutotuner::autotune_attention(
-    int batch, int heads, int seq_len, int head_dim,
-    const std::string& target_arch
-) {
-    TritonTileConfig config;
-    
-    // Flash Attention configuration
-    if (seq_len >= 2048) {
-        config.block_m = 128;
-        config.block_n = 64;
-        config.block_k = head_dim;  // Full head dim
-        config.num_warps = 8;
-    } else {
-        config.block_m = 64;
-        config.block_n = 64;
-        config.block_k = head_dim;
-        config.num_warps = 4;
-    }
-    
-    return config;
+TritonTileConfig
+TritonAutotuner::autotune_attention(int batch, int heads, int seq_len,
+                                    int head_dim,
+                                    const std::string &target_arch) {
+  TritonTileConfig config;
+
+  // Flash Attention configuration
+  if (seq_len >= 2048) {
+    config.block_m = 128;
+    config.block_n = 64;
+    config.block_k = head_dim; // Full head dim
+    config.num_warps = 8;
+  } else {
+    config.block_m = 64;
+    config.block_n = 64;
+    config.block_k = head_dim;
+    config.num_warps = 4;
+  }
+
+  return config;
 }
 
-}  // namespace triton
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace triton
+} // namespace threadblock
+} // namespace yirage

@@ -30,12 +30,10 @@ using namespace yirage::config;
 using namespace yirage::utils;
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
-__global__ void compute_reduction_fingerprint(FPType *input_ptr,
-                                              FPType *output_ptr,
-                                              int num_elements,
-                                              int reduction_factor,
-                                              int input_stride,
-                                              int output_stride) {
+__global__ void
+compute_reduction_fingerprint(FPType *input_ptr, FPType *output_ptr,
+                              int num_elements, int reduction_factor,
+                              int input_stride, int output_stride) {
   int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_elements) {
     FPType result = 0;
@@ -80,12 +78,8 @@ bool KNReductionOp::fingerprint(void) {
         reinterpret_cast<yirage::type::FPType *>(dmm->fp_base_ptr[gpu_id] +
                                                  output_tensors[0].fp_offset);
     compute_reduction_fingerprint<<<num_blocks, num_threads_per_blk>>>(
-        input_fp_ptr,
-        output_fp_ptr,
-        num_elements,
-        reduction_factor,
-        input_stride,
-        output_stride);
+        input_fp_ptr, output_fp_ptr, num_elements, reduction_factor,
+        input_stride, output_stride);
     checkCUDA(cudaDeviceSynchronize());
   }
   return true;

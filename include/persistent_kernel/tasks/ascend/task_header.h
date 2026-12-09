@@ -60,29 +60,29 @@ namespace ascend {
  * @param model Ascend NPU model
  * @return Pointer to kernel source string
  */
-inline const char* get_optimized_kernel_source(AscendModel model) {
-    switch (model) {
-        case AscendModel::ASCEND_910C:
-            return ascend910c::ASCEND910C_KERNEL_SOURCE;
-        case AscendModel::ASCEND_910B:
-            return ascend910b::ASCEND910B_KERNEL_SOURCE;
-        case AscendModel::ASCEND_910:
-        case AscendModel::ASCEND_910A:
-            return ascend910::ASCEND910_KERNEL_SOURCE;
-        case AscendModel::ASCEND_310P:
-            return ascend310p::ASCEND310P_KERNEL_SOURCE;
-        case AscendModel::ASCEND_310:
-        default:
-            return ascend310::ASCEND310_KERNEL_SOURCE;
-    }
+inline const char *get_optimized_kernel_source(AscendModel model) {
+  switch (model) {
+  case AscendModel::ASCEND_910C:
+    return ascend910c::ASCEND910C_KERNEL_SOURCE;
+  case AscendModel::ASCEND_910B:
+    return ascend910b::ASCEND910B_KERNEL_SOURCE;
+  case AscendModel::ASCEND_910:
+  case AscendModel::ASCEND_910A:
+    return ascend910::ASCEND910_KERNEL_SOURCE;
+  case AscendModel::ASCEND_310P:
+    return ascend310p::ASCEND310P_KERNEL_SOURCE;
+  case AscendModel::ASCEND_310:
+  default:
+    return ascend310::ASCEND310_KERNEL_SOURCE;
+  }
 }
 
 /**
  * @brief Get optimized kernel source for current device
  * @return Pointer to kernel source string
  */
-inline const char* get_optimized_kernel_source() {
-    return get_optimized_kernel_source(detect_ascend_model());
+inline const char *get_optimized_kernel_source() {
+  return get_optimized_kernel_source(detect_ascend_model());
 }
 
 // =============================================================================
@@ -95,20 +95,20 @@ inline const char* get_optimized_kernel_source() {
  * @return Kernel configuration
  */
 inline AscendKernelConfig get_kernel_config_for_model(AscendModel model) {
-    switch (model) {
-        case AscendModel::ASCEND_910C:
-            return ASCEND_910C_KERNEL_CONFIG;
-        case AscendModel::ASCEND_910B:
-            return ASCEND_910B_KERNEL_CONFIG;
-        case AscendModel::ASCEND_910:
-        case AscendModel::ASCEND_910A:
-            return ASCEND_910_KERNEL_CONFIG;
-        case AscendModel::ASCEND_310P:
-            return ASCEND_310P_KERNEL_CONFIG;
-        case AscendModel::ASCEND_310:
-        default:
-            return ASCEND_310_KERNEL_CONFIG;
-    }
+  switch (model) {
+  case AscendModel::ASCEND_910C:
+    return ASCEND_910C_KERNEL_CONFIG;
+  case AscendModel::ASCEND_910B:
+    return ASCEND_910B_KERNEL_CONFIG;
+  case AscendModel::ASCEND_910:
+  case AscendModel::ASCEND_910A:
+    return ASCEND_910_KERNEL_CONFIG;
+  case AscendModel::ASCEND_310P:
+    return ASCEND_310P_KERNEL_CONFIG;
+  case AscendModel::ASCEND_310:
+  default:
+    return ASCEND_310_KERNEL_CONFIG;
+  }
 }
 
 /**
@@ -116,7 +116,7 @@ inline AscendKernelConfig get_kernel_config_for_model(AscendModel model) {
  * @return Kernel configuration
  */
 inline AscendKernelConfig get_kernel_config() {
-    return get_kernel_config_for_model(detect_ascend_model());
+  return get_kernel_config_for_model(detect_ascend_model());
 }
 
 // =============================================================================
@@ -129,20 +129,20 @@ inline AscendKernelConfig get_kernel_config() {
  * @return Hardware specifications
  */
 inline AscendSpecs get_specs_for_model(AscendModel model) {
-    switch (model) {
-        case AscendModel::ASCEND_910C:
-            return ASCEND_910C_SPECS;
-        case AscendModel::ASCEND_910B:
-            return ASCEND_910B_SPECS;
-        case AscendModel::ASCEND_910:
-        case AscendModel::ASCEND_910A:
-            return ASCEND_910_SPECS;
-        case AscendModel::ASCEND_310P:
-            return ASCEND_310P_SPECS;
-        case AscendModel::ASCEND_310:
-        default:
-            return ASCEND_310_SPECS;
-    }
+  switch (model) {
+  case AscendModel::ASCEND_910C:
+    return ASCEND_910C_SPECS;
+  case AscendModel::ASCEND_910B:
+    return ASCEND_910B_SPECS;
+  case AscendModel::ASCEND_910:
+  case AscendModel::ASCEND_910A:
+    return ASCEND_910_SPECS;
+  case AscendModel::ASCEND_310P:
+    return ASCEND_310P_SPECS;
+  case AscendModel::ASCEND_310:
+  default:
+    return ASCEND_310_SPECS;
+  }
 }
 
 /**
@@ -150,7 +150,7 @@ inline AscendSpecs get_specs_for_model(AscendModel model) {
  * @return Hardware specifications
  */
 inline AscendSpecs get_device_specs() {
-    return get_specs_for_model(detect_ascend_model());
+  return get_specs_for_model(detect_ascend_model());
 }
 
 // =============================================================================
@@ -163,17 +163,15 @@ inline AscendSpecs get_device_specs() {
  * @return true if BF16 is supported
  */
 inline bool has_bf16(AscendModel model) {
-    return (model == AscendModel::ASCEND_310P ||
-            model == AscendModel::ASCEND_910B ||
-            model == AscendModel::ASCEND_910C);
+  return (model == AscendModel::ASCEND_310P ||
+          model == AscendModel::ASCEND_910B ||
+          model == AscendModel::ASCEND_910C);
 }
 
 /**
  * @brief Check BF16 support for current device
  */
-inline bool has_bf16() {
-    return has_bf16(detect_ascend_model());
-}
+inline bool has_bf16() { return has_bf16(detect_ascend_model()); }
 
 /**
  * @brief Check if INT4 quantization is supported
@@ -181,16 +179,14 @@ inline bool has_bf16() {
  * @return true if INT4 is supported
  */
 inline bool has_int4(AscendModel model) {
-    return (model == AscendModel::ASCEND_910B ||
-            model == AscendModel::ASCEND_910C);
+  return (model == AscendModel::ASCEND_910B ||
+          model == AscendModel::ASCEND_910C);
 }
 
 /**
  * @brief Check INT4 support for current device
  */
-inline bool has_int4() {
-    return has_int4(detect_ascend_model());
-}
+inline bool has_int4() { return has_int4(detect_ascend_model()); }
 
 /**
  * @brief Check if 32x32 Cube is available
@@ -198,15 +194,13 @@ inline bool has_int4() {
  * @return true if 32x32 Cube is supported
  */
 inline bool has_large_cube(AscendModel model) {
-    return (model == AscendModel::ASCEND_910C);
+  return (model == AscendModel::ASCEND_910C);
 }
 
 /**
  * @brief Check 32x32 Cube for current device
  */
-inline bool has_large_cube() {
-    return has_large_cube(detect_ascend_model());
-}
+inline bool has_large_cube() { return has_large_cube(detect_ascend_model()); }
 
 /**
  * @brief Get L1 buffer size in KB
@@ -214,26 +208,26 @@ inline bool has_large_cube() {
  * @return L1 buffer size in KB
  */
 inline int get_l1_buffer_kb(AscendModel model) {
-    switch (model) {
-        case AscendModel::ASCEND_910C:
-            return 1024;
-        case AscendModel::ASCEND_910B:
-            return 512;
-        case AscendModel::ASCEND_910:
-        case AscendModel::ASCEND_910A:
-        case AscendModel::ASCEND_310P:
-            return 256;
-        case AscendModel::ASCEND_310:
-        default:
-            return 128;
-    }
+  switch (model) {
+  case AscendModel::ASCEND_910C:
+    return 1024;
+  case AscendModel::ASCEND_910B:
+    return 512;
+  case AscendModel::ASCEND_910:
+  case AscendModel::ASCEND_910A:
+  case AscendModel::ASCEND_310P:
+    return 256;
+  case AscendModel::ASCEND_310:
+  default:
+    return 128;
+  }
 }
 
 /**
  * @brief Get L1 buffer for current device
  */
 inline int get_l1_buffer_kb() {
-    return get_l1_buffer_kb(detect_ascend_model());
+  return get_l1_buffer_kb(detect_ascend_model());
 }
 
 /**
@@ -242,27 +236,25 @@ inline int get_l1_buffer_kb() {
  * @return Number of AI Cores
  */
 inline int get_ai_cores(AscendModel model) {
-    switch (model) {
-        case AscendModel::ASCEND_910C:
-            return 48;
-        case AscendModel::ASCEND_910:
-        case AscendModel::ASCEND_910A:
-        case AscendModel::ASCEND_910B:
-            return 32;
-        case AscendModel::ASCEND_310P:
-            return 8;
-        case AscendModel::ASCEND_310:
-        default:
-            return 2;
-    }
+  switch (model) {
+  case AscendModel::ASCEND_910C:
+    return 48;
+  case AscendModel::ASCEND_910:
+  case AscendModel::ASCEND_910A:
+  case AscendModel::ASCEND_910B:
+    return 32;
+  case AscendModel::ASCEND_310P:
+    return 8;
+  case AscendModel::ASCEND_310:
+  default:
+    return 2;
+  }
 }
 
 /**
  * @brief Get AI Core count for current device
  */
-inline int get_ai_cores() {
-    return get_ai_cores(detect_ascend_model());
-}
+inline int get_ai_cores() { return get_ai_cores(detect_ascend_model()); }
 
 /**
  * @brief Get Cube unit size (16 or 32)
@@ -270,18 +262,16 @@ inline int get_ai_cores() {
  * @return Cube unit dimension
  */
 inline int get_cube_size(AscendModel model) {
-    if (model == AscendModel::ASCEND_910C) {
-        return 32;
-    }
-    return 16;
+  if (model == AscendModel::ASCEND_910C) {
+    return 32;
+  }
+  return 16;
 }
 
 /**
  * @brief Get Cube size for current device
  */
-inline int get_cube_size() {
-    return get_cube_size(detect_ascend_model());
-}
+inline int get_cube_size() { return get_cube_size(detect_ascend_model()); }
 
 // =============================================================================
 // Kernel Selection Based on Model
@@ -292,21 +282,21 @@ inline int get_cube_size() {
  * @param model Ascend NPU model
  * @return Kernel function name
  */
-inline const char* select_matmul_kernel(AscendModel model) {
-    switch (model) {
-        case AscendModel::ASCEND_910C:
-            return "matmul_910c";
-        case AscendModel::ASCEND_910B:
-            return "matmul_910b";
-        case AscendModel::ASCEND_910:
-        case AscendModel::ASCEND_910A:
-            return "matmul_910";
-        case AscendModel::ASCEND_310P:
-            return "matmul_310p";
-        case AscendModel::ASCEND_310:
-        default:
-            return "matmul_310";
-    }
+inline const char *select_matmul_kernel(AscendModel model) {
+  switch (model) {
+  case AscendModel::ASCEND_910C:
+    return "matmul_910c";
+  case AscendModel::ASCEND_910B:
+    return "matmul_910b";
+  case AscendModel::ASCEND_910:
+  case AscendModel::ASCEND_910A:
+    return "matmul_910";
+  case AscendModel::ASCEND_310P:
+    return "matmul_310p";
+  case AscendModel::ASCEND_310:
+  default:
+    return "matmul_310";
+  }
 }
 
 /**
@@ -314,21 +304,21 @@ inline const char* select_matmul_kernel(AscendModel model) {
  * @param model Ascend NPU model
  * @return Kernel function name
  */
-inline const char* select_rmsnorm_kernel(AscendModel model) {
-    switch (model) {
-        case AscendModel::ASCEND_910C:
-            return "rms_norm_910c";
-        case AscendModel::ASCEND_910B:
-            return "rms_norm_910b";
-        case AscendModel::ASCEND_910:
-        case AscendModel::ASCEND_910A:
-            return "rms_norm_910";
-        case AscendModel::ASCEND_310P:
-            return "rms_norm_310p";
-        case AscendModel::ASCEND_310:
-        default:
-            return "rms_norm_310";
-    }
+inline const char *select_rmsnorm_kernel(AscendModel model) {
+  switch (model) {
+  case AscendModel::ASCEND_910C:
+    return "rms_norm_910c";
+  case AscendModel::ASCEND_910B:
+    return "rms_norm_910b";
+  case AscendModel::ASCEND_910:
+  case AscendModel::ASCEND_910A:
+    return "rms_norm_910";
+  case AscendModel::ASCEND_310P:
+    return "rms_norm_310p";
+  case AscendModel::ASCEND_310:
+  default:
+    return "rms_norm_310";
+  }
 }
 
 /**
@@ -336,17 +326,17 @@ inline const char* select_rmsnorm_kernel(AscendModel model) {
  * @param model Ascend NPU model
  * @return Kernel function name or nullptr if not supported
  */
-inline const char* select_flash_attention_kernel(AscendModel model) {
-    switch (model) {
-        case AscendModel::ASCEND_910C:
-            return "flash_attn_910c";
-        case AscendModel::ASCEND_910B:
-            return "flash_attn_910b";
-        case AscendModel::ASCEND_310P:
-            return "flash_attn_310p";
-        default:
-            return nullptr;  // Not supported on 310/910
-    }
+inline const char *select_flash_attention_kernel(AscendModel model) {
+  switch (model) {
+  case AscendModel::ASCEND_910C:
+    return "flash_attn_910c";
+  case AscendModel::ASCEND_910B:
+    return "flash_attn_910b";
+  case AscendModel::ASCEND_310P:
+    return "flash_attn_310p";
+  default:
+    return nullptr; // Not supported on 310/910
+  }
 }
 
 /**
@@ -354,11 +344,11 @@ inline const char* select_flash_attention_kernel(AscendModel model) {
  * @param model Ascend NPU model
  * @return Kernel function name or nullptr if not supported
  */
-inline const char* select_fused_mlp_kernel(AscendModel model) {
-    if (model == AscendModel::ASCEND_910C) {
-        return "fused_mlp_910c";
-    }
-    return nullptr;  // Only supported on 910C
+inline const char *select_fused_mlp_kernel(AscendModel model) {
+  if (model == AscendModel::ASCEND_910C) {
+    return "fused_mlp_910c";
+  }
+  return nullptr; // Only supported on 910C
 }
 
 /**
@@ -367,10 +357,9 @@ inline const char* select_fused_mlp_kernel(AscendModel model) {
  * @return true if training-focused
  */
 inline bool is_training_model(AscendModel model) {
-    return (model == AscendModel::ASCEND_910 ||
-            model == AscendModel::ASCEND_910A ||
-            model == AscendModel::ASCEND_910B ||
-            model == AscendModel::ASCEND_910C);
+  return (
+      model == AscendModel::ASCEND_910 || model == AscendModel::ASCEND_910A ||
+      model == AscendModel::ASCEND_910B || model == AscendModel::ASCEND_910C);
 }
 
 /**
@@ -379,10 +368,10 @@ inline bool is_training_model(AscendModel model) {
  * @return true if inference-focused
  */
 inline bool is_inference_model(AscendModel model) {
-    return (model == AscendModel::ASCEND_310 ||
-            model == AscendModel::ASCEND_310P);
+  return (model == AscendModel::ASCEND_310 ||
+          model == AscendModel::ASCEND_310P);
 }
 
-}  // namespace ascend
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace ascend
+} // namespace persistent_kernel
+} // namespace yirage

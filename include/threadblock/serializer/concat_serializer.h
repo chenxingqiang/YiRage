@@ -15,20 +15,19 @@
 
 #pragma once
 
-#if defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_BACKEND_USE_CUDA) ||                                        \
+    defined(YIRAGE_FINGERPRINT_USE_MACA) ||                                    \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 
 namespace yirage {
 namespace threadblock {
 
 CUTLASS_HOST_DEVICE
-void deserialize_concat_op_parameters(int const *params,
-                                      int &param_idx,
+void deserialize_concat_op_parameters(int const *params, int &param_idx,
                                       int &output_num_elements,
                                       int &A_concat_dim_size,
-                                      int &B_concat_dim_size,
-                                      int &inner_size,
-                                      int &A_smem_offset,
-                                      int &B_smem_offset,
+                                      int &B_concat_dim_size, int &inner_size,
+                                      int &A_smem_offset, int &B_smem_offset,
                                       int &output_smem_offset) {
   output_num_elements = params[param_idx++];
   A_concat_dim_size = params[param_idx++];
@@ -39,15 +38,10 @@ void deserialize_concat_op_parameters(int const *params,
   output_smem_offset = params[param_idx++];
 }
 
-inline void serialize_concat_op_parameters(int *params,
-                                           int &param_idx,
-                                           int output_num_elements,
-                                           int A_concat_dim_size,
-                                           int B_concat_dim_size,
-                                           int inner_size,
-                                           int A_smem_offset,
-                                           int B_smem_offset,
-                                           int output_smem_offset) {
+inline void serialize_concat_op_parameters(
+    int *params, int &param_idx, int output_num_elements, int A_concat_dim_size,
+    int B_concat_dim_size, int inner_size, int A_smem_offset, int B_smem_offset,
+    int output_smem_offset) {
   params[param_idx++] = output_num_elements;
   params[param_idx++] = A_concat_dim_size;
   params[param_idx++] = B_concat_dim_size;

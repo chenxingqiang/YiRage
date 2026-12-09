@@ -44,12 +44,8 @@ public:
   using Result = decltype(coalesce(Result_{}));
 };
 
-template <typename T,
-          ElementBinaryOpType OP,
-          typename DstLayout,
-          typename Src0Layout,
-          typename Src1Layout,
-          int NUM_THREADS,
+template <typename T, ElementBinaryOpType OP, typename DstLayout,
+          typename Src0Layout, typename Src1Layout, int NUM_THREADS,
           typename Epilogue>
 class ElementBinaryKernel {
 public:

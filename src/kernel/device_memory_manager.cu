@@ -30,8 +30,7 @@ DeviceMemoryManager::DeviceMemoryManager(int _num_gpus, int _gpu_id)
     : num_gpus(_num_gpus), gpu_id(_gpu_id) {
   // fingerprint related fields
   checkCUDA(cudaSetDevice(gpu_id));
-  printf("YiRage::DeviceMemoryManager: gpu_id(%d) num_gpus(%d)",
-         gpu_id,
+  printf("YiRage::DeviceMemoryManager: gpu_id(%d) num_gpus(%d)", gpu_id,
          num_gpus);
   // Part 1: exponential lookup table
   // make future tensors 16 bytes aligned
@@ -46,9 +45,7 @@ DeviceMemoryManager::DeviceMemoryManager(int _num_gpus, int _gpu_id)
     exp_table[i] = (exp_table[i - 1] * FP_EXP_BASE) % FP_P;
   }
   assert((exp_table[FP_Q - 1] * FP_EXP_BASE) % FP_P == 1);
-  checkCUDA(cudaMemcpy(exp_lookup_table,
-                       exp_table,
-                       sizeof(FPType) * FP_Q,
+  checkCUDA(cudaMemcpy(exp_lookup_table, exp_table, sizeof(FPType) * FP_Q,
                        cudaMemcpyHostToDevice));
   // Part 2: division p lookup table
   // make future tensors 16 bytes aligned
@@ -66,9 +63,7 @@ DeviceMemoryManager::DeviceMemoryManager(int _num_gpus, int _gpu_id)
       assert(div_p_table[i] != 1);
     }
   }
-  checkCUDA(cudaMemcpy(div_p_lookup_table,
-                       div_p_table,
-                       sizeof(FPType) * FP_P,
+  checkCUDA(cudaMemcpy(div_p_lookup_table, div_p_table, sizeof(FPType) * FP_P,
                        cudaMemcpyHostToDevice));
   // Part 3: division q lookup table
   // make future tensors 16 bytes aligned
@@ -86,9 +81,7 @@ DeviceMemoryManager::DeviceMemoryManager(int _num_gpus, int _gpu_id)
       assert(div_q_table[i] != 1);
     }
   }
-  checkCUDA(cudaMemcpy(div_q_lookup_table,
-                       div_q_table,
-                       sizeof(FPType) * FP_Q,
+  checkCUDA(cudaMemcpy(div_q_lookup_table, div_q_table, sizeof(FPType) * FP_Q,
                        cudaMemcpyHostToDevice));
   // Part 4: sqrt p lookup table
   // make future tensors 16 bytes aligned
@@ -105,9 +98,7 @@ DeviceMemoryManager::DeviceMemoryManager(int _num_gpus, int _gpu_id)
     }
     // assert((sqrt_p_table[i] * sqrt_p_table[i]) % FP_P == i);
   }
-  checkCUDA(cudaMemcpy(sqrt_p_lookup_table,
-                       sqrt_p_table,
-                       sizeof(FPType) * FP_P,
+  checkCUDA(cudaMemcpy(sqrt_p_lookup_table, sqrt_p_table, sizeof(FPType) * FP_P,
                        cudaMemcpyHostToDevice));
   // Part 5: sqrt q lookup table
   // make future tensors 16 bytes aligned
@@ -122,9 +113,7 @@ DeviceMemoryManager::DeviceMemoryManager(int _num_gpus, int _gpu_id)
     }
     // assert((sqrt_q_table[i] * sqrt_q_table[i]) % FP_Q == i);
   }
-  checkCUDA(cudaMemcpy(sqrt_q_lookup_table,
-                       sqrt_q_table,
-                       sizeof(FPType) * FP_Q,
+  checkCUDA(cudaMemcpy(sqrt_q_lookup_table, sqrt_q_table, sizeof(FPType) * FP_Q,
                        cudaMemcpyHostToDevice));
   // data and fingerprints
   for (int i = 0; i < num_gpus; i++) {

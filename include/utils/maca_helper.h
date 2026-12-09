@@ -13,9 +13,9 @@
  * limitations under the License.
  *
  * This file is part of YiRage (Yi Revolutionary AGile Engine)
- * 
+ *
  * MACA Helper Functions
- * 
+ *
  * Helper macros and functions for MetaX MACA backend.
  * Similar to cuda_helper.h but adapted for MACA's mc* API.
  */
@@ -24,12 +24,12 @@
 
 #ifdef YIRAGE_BACKEND_MACA_ENABLED
 
-#include <mcr/mc_runtime.h>
-#include <mcr/mc_common.h>
-#include <cstdio>
-#include <cstdlib>
 #include "config.h"
 #include "type.h"
+#include <cstdio>
+#include <cstdlib>
+#include <mcr/mc_common.h>
+#include <mcr/mc_runtime.h>
 
 namespace yirage {
 namespace utils {
@@ -43,15 +43,15 @@ struct FpPointerList {
 
 /**
  * @brief Check MACA API call result and exit on error
- * 
+ *
  * Similar to checkCUDA() but for MACA's mc* API
  */
 #define checkMACA(expr)                                                        \
   do {                                                                         \
     mcError_t err = (expr);                                                    \
     if (err != mcSuccess) {                                                    \
-      fprintf(stderr, "MACA Error: %s at %s:%d\n",                             \
-              mcGetErrorString(err), __FILE__, __LINE__);                      \
+      fprintf(stderr, "MACA Error: %s at %s:%d\n", mcGetErrorString(err),      \
+              __FILE__, __LINE__);                                             \
       exit(EXIT_FAILURE);                                                      \
     }                                                                          \
   } while (0)
@@ -63,8 +63,8 @@ struct FpPointerList {
   do {                                                                         \
     mcError_t err = (expr);                                                    \
     if (err != mcSuccess) {                                                    \
-      fprintf(stderr, "MACA Error [%s]: %s at %s:%d\n",                        \
-              (msg), mcGetErrorString(err), __FILE__, __LINE__);               \
+      fprintf(stderr, "MACA Error [%s]: %s at %s:%d\n", (msg),                 \
+              mcGetErrorString(err), __FILE__, __LINE__);                      \
       exit(EXIT_FAILURE);                                                      \
     }                                                                          \
   } while (0)
@@ -76,8 +76,8 @@ struct FpPointerList {
   do {                                                                         \
     mcError_t err = mcGetLastError();                                          \
     if (err != mcSuccess) {                                                    \
-      fprintf(stderr, "MACA Last Error: %s at %s:%d\n",                        \
-              mcGetErrorString(err), __FILE__, __LINE__);                      \
+      fprintf(stderr, "MACA Last Error: %s at %s:%d\n", mcGetErrorString(err), \
+              __FILE__, __LINE__);                                             \
       exit(EXIT_FAILURE);                                                      \
     }                                                                          \
   } while (0)
@@ -120,13 +120,12 @@ __device__ __forceinline__ int maca_warp_id() {
 
 /**
  * @brief Warp-level reduce sum for 64-thread warps
- * 
+ *
  * Performs butterfly reduction across all 64 threads.
  * Uses 6 iterations (log2(64) = 6) instead of 5 for NVIDIA.
  */
-template <typename T>
-__device__ __forceinline__ T maca_warp_reduce_sum(T val) {
-  #pragma unroll
+template <typename T> __device__ __forceinline__ T maca_warp_reduce_sum(T val) {
+#pragma unroll
   for (int offset = MACA_WARP_SIZE / 2; offset > 0; offset /= 2) {
     val += __shfl_xor_sync(MACA_FULL_WARP_MASK, val, offset);
   }
@@ -136,9 +135,8 @@ __device__ __forceinline__ T maca_warp_reduce_sum(T val) {
 /**
  * @brief Warp-level reduce max for 64-thread warps
  */
-template <typename T>
-__device__ __forceinline__ T maca_warp_reduce_max(T val) {
-  #pragma unroll
+template <typename T> __device__ __forceinline__ T maca_warp_reduce_max(T val) {
+#pragma unroll
   for (int offset = MACA_WARP_SIZE / 2; offset > 0; offset /= 2) {
     T other = __shfl_xor_sync(MACA_FULL_WARP_MASK, val, offset);
     val = (val > other) ? val : other;
@@ -150,34 +148,34 @@ __device__ __forceinline__ T maca_warp_reduce_max(T val) {
  * @brief Block-level reduce sum using 64-thread warps
  */
 template <int BLOCK_SIZE, typename T>
-__device__ __forceinline__ T maca_block_reduce_sum(T val, T* shared_mem) {
-  static_assert(BLOCK_SIZE % MACA_WARP_SIZE == 0, 
+__device__ __forceinline__ T maca_block_reduce_sum(T val, T *shared_mem) {
+  static_assert(BLOCK_SIZE % MACA_WARP_SIZE == 0,
                 "Block size must be multiple of MACA_WARP_SIZE (64)");
-  
+
   constexpr int NUM_WARPS = BLOCK_SIZE / MACA_WARP_SIZE;
-  
+
   int warp = maca_warp_id();
   int lane = maca_lane_id();
-  
+
   // First reduce within each warp
   val = maca_warp_reduce_sum(val);
-  
+
   // Write warp results to shared memory
   if (lane == 0) {
     shared_mem[warp] = val;
   }
   __syncthreads();
-  
+
   // Final reduction in first warp
   if (warp == 0) {
     val = (lane < NUM_WARPS) ? shared_mem[lane] : T(0);
-    
-    #pragma unroll
+
+#pragma unroll
     for (int offset = NUM_WARPS / 2; offset > 0; offset /= 2) {
       val += __shfl_xor_sync(MACA_FULL_WARP_MASK, val, offset);
     }
   }
-  
+
   return val;
 }
 
@@ -193,4 +191,3 @@ __device__ __forceinline__ T maca_warp_broadcast(T val, int src_lane = 0) {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MACA_ENABLED
-

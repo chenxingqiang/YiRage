@@ -20,10 +20,8 @@ namespace yirage {
 namespace search {
 
 KernelGraphGenerator::KernelGraphGenerator(
-    kernel::Graph const &computation_graph,
-    GeneratorConfig const &config,
-    char const *checkpoint_filename,
-    bool verbose)
+    kernel::Graph const &computation_graph, GeneratorConfig const &config,
+    char const *checkpoint_filename, bool verbose)
     : config(config), dim_strategy(DimStrategy(config)),
       checkpoint_filename(checkpoint_filename), verbose(verbose),
       num_total_random_tests(0), num_valid_kernel_graphs(0),
@@ -33,8 +31,7 @@ KernelGraphGenerator::KernelGraphGenerator(
   unsigned int max_num_threads = std::thread::hardware_concurrency();
   if (config.search_thread > max_num_threads) {
     printf("Config number of threads (%d) too high, setting num_thread to %d",
-           config.search_thread,
-           max_num_threads);
+           config.search_thread, max_num_threads);
     num_thread = max_num_threads;
   } else {
     num_thread = config.search_thread;
@@ -45,7 +42,7 @@ KernelGraphGenerator::KernelGraphGenerator(
 
 template <typename GraphType>
 std::vector<typename GraphType::TensorType>
-    get_all_tensors(GraphType const &g) {
+get_all_tensors(GraphType const &g) {
   std::vector<typename GraphType::TensorType> tensors;
   for (auto const &op : g.operators) {
     for (auto const &tensor : op->output_tensors) {
@@ -57,7 +54,7 @@ std::vector<typename GraphType::TensorType>
 
 template <typename GraphType>
 std::vector<typename GraphType::TensorType>
-    get_tensors_from_idx(GraphType const &g, std::vector<int> idx) {
+get_tensors_from_idx(GraphType const &g, std::vector<int> idx) {
   std::vector<typename GraphType::TensorType> tensors,
       all_tensors = get_all_tensors(g);
   for (auto i : idx) {
@@ -66,8 +63,7 @@ std::vector<typename GraphType::TensorType>
   return tensors;
 }
 
-template <typename GraphType>
-Order get_max_op_order(GraphType const &g) {
+template <typename GraphType> Order get_max_op_order(GraphType const &g) {
   std::vector<typename GraphType::TensorType> all_tensors = get_all_tensors(g);
   std::unordered_map<int, int> guid2index;
   for (size_t i = 0; i < all_tensors.size(); ++i) {
@@ -82,8 +78,7 @@ Order get_max_op_order(GraphType const &g) {
 }
 
 template <typename GraphType, typename OpType>
-bool check_order(std::vector<int> input_idx,
-                 OpType op_type,
+bool check_order(std::vector<int> input_idx, OpType op_type,
                  GraphType const &g) {
   Order order(input_idx, static_cast<int>(op_type));
   if (order <= get_max_op_order(g)) {
@@ -92,14 +87,12 @@ bool check_order(std::vector<int> input_idx,
   return true;
 }
 
-template <>
-Order get_max_op_order(SymbolicKNGraph const &g) {
+template <> Order get_max_op_order(SymbolicKNGraph const &g) {
   return Order(g.input_indices.back(),
                static_cast<int>(g.operators.back().op_type));
 }
 
-template <>
-Order get_max_op_order(SymbolicTBGraph const &g) {
+template <> Order get_max_op_order(SymbolicTBGraph const &g) {
   return Order(g.input_indices.back(),
                static_cast<int>(g.operators.back().op_type));
 }
@@ -117,7 +110,7 @@ std::vector<DTensor> get_input_tensors(threadblock::Graph const &g) {
 
 template <typename GraphType>
 std::vector<typename GraphType::TensorType>
-    get_output_tensors(GraphType const &g) {
+get_output_tensors(GraphType const &g) {
   std::vector<typename GraphType::TensorType> output_tensors;
   for (auto const &op : g.operators) {
     for (auto const &tensor : op->output_tensors) {
@@ -130,10 +123,8 @@ std::vector<typename GraphType::TensorType>
 }
 
 void KernelGraphGenerator::generate_next_operator(
-    SearchContext &c,
-    std::function<bool(SearchContext const &)> const &verify,
-    std::vector<SerializedSearchContext> &verified_graphs,
-    size_t search_depth,
+    SearchContext &c, std::function<bool(SearchContext const &)> const &verify,
+    std::vector<SerializedSearchContext> &verified_graphs, size_t search_depth,
     bool is_a_new_thread_start) {
   ++num_total_states;
   if (num_total_states % 100 == 1) {
@@ -143,9 +134,7 @@ void KernelGraphGenerator::generate_next_operator(
 #ifdef YIRAGE_ENABLE_PARALLEL_SEARCH
 #pragma omp critical
 #endif
-    {
-      verified_graphs.push_back(SerializedSearchContext(c));
-    }
+    { verified_graphs.push_back(SerializedSearchContext(c)); }
     return;
   }
 
@@ -156,8 +145,8 @@ void KernelGraphGenerator::generate_next_operator(
 #pragma omp task
 #endif
     {
-      generate_next_operator(
-          c_copied, verify, verified_graphs, search_depth, true);
+      generate_next_operator(c_copied, verify, verified_graphs, search_depth,
+                             true);
     }
     return;
   }
@@ -209,8 +198,8 @@ void KernelGraphGenerator::generate_next_operator(
           KNOperator *new_op = create_op(*c.kn_graph, op_type, input_tensors);
           if (new_op) {
             c.kn_graph->operators.push_back(new_op);
-            generate_next_operator(
-                c, verify, verified_graphs, search_depth + 1);
+            generate_next_operator(c, verify, verified_graphs,
+                                   search_depth + 1);
           }
           while (c.kn_graph->operators.back() != old_last_op) {
             delete c.kn_graph->operators.back();
@@ -239,37 +228,26 @@ void KernelGraphGenerator::generate_next_operator(
                    dim_strategy.get_input_map_cand(input_tensors, grid_dim)) {
                 for (std::vector<int> const &forloop_dim :
                      dim_strategy.get_forloop_dim_cand(input_tensors)) {
-                  for (int forloop_range :
-                       dim_strategy.get_forloop_range_cand(input_tensors,
-                                                           input_map,
-                                                           grid_dim,
-                                                           block_dim,
-                                                           forloop_dim)) {
+                  for (int forloop_range : dim_strategy.get_forloop_range_cand(
+                           input_tensors, input_map, grid_dim, block_dim,
+                           forloop_dim)) {
                     if (verbose) {
-                      TBGraphConfig cfg{grid_dim,
-                                        block_dim,
-                                        input_map,
-                                        forloop_dim,
-                                        forloop_range};
+                      TBGraphConfig cfg{grid_dim, block_dim, input_map,
+                                        forloop_dim, forloop_range};
                       if (!contains(displayed_tbgraph_configs, cfg)) {
                         cfg.show();
                         displayed_tbgraph_configs.insert(cfg);
                       }
                     }
                     c.tb_graph = std::make_shared<threadblock::Graph>(
-                        grid_dim,
-                        block_dim,
-                        forloop_range,
+                        grid_dim, block_dim, forloop_range,
                         config.reduction_dimx);
                     bool input_created = true;
                     for (size_t i = 0; i < input_tensors.size(); ++i) {
                       DTensor dtensor = input_tensors[i];
-                      TBOperator *input_op =
-                          c.tb_graph->create_input_op(dtensor,
-                                                      input_map[i],
-                                                      forloop_dim[i],
-                                                      layout::SmemRowMajor,
-                                                      false /*store_in_dmem*/);
+                      TBOperator *input_op = c.tb_graph->create_input_op(
+                          dtensor, input_map[i], forloop_dim[i],
+                          layout::SmemRowMajor, false /*store_in_dmem*/);
                       if (input_op == nullptr) {
                         input_created = false;
                         break;
@@ -278,8 +256,8 @@ void KernelGraphGenerator::generate_next_operator(
                     }
                     if (input_created) {
                       c.level = SearchLevel::LV_THREADBLOCK;
-                      generate_next_operator(
-                          c, verify, verified_graphs, search_depth + 1);
+                      generate_next_operator(c, verify, verified_graphs,
+                                             search_depth + 1);
                       c.level = SearchLevel::LV_KERNEL;
                     }
                     c.tb_graph = nullptr;
@@ -321,11 +299,9 @@ void KernelGraphGenerator::generate_next_operator(
       for (STensor const &stensor : output_tensors) {
         assert(stensor.after_accum);
         assert(contains_key(algebraic_expr, stensor.guid));
-        TBOperator *new_op =
-            c.tb_graph->create_output_op(stensor,
-                                         output_map,
-                                         -1 /*forloop_dim*/,
-                                         yirage::type::TB_EPILOGUE_NONE);
+        TBOperator *new_op = c.tb_graph->create_output_op(
+            stensor, output_map, -1 /*forloop_dim*/,
+            yirage::type::TB_EPILOGUE_NONE);
         if (!new_op) {
           return false;
         }
@@ -350,8 +326,8 @@ void KernelGraphGenerator::generate_next_operator(
           std::shared_ptr<threadblock::Graph> tb_graph = c.tb_graph;
           c.tb_graph = nullptr;
           if (check_range(init_ranges, target_ranges, *c.kn_graph)) {
-            generate_next_operator(
-                c, verify, verified_graphs, search_depth + 1);
+            generate_next_operator(c, verify, verified_graphs,
+                                   search_depth + 1);
           }
           c.tb_graph = tb_graph;
           c.level = SearchLevel::LV_THREADBLOCK;
@@ -430,7 +406,7 @@ void KernelGraphGenerator::generate_kernel_graphs() {
         printf("\n");
         printf("[Search] Serving seed verify finished. Time elapsed: %fsec\n",
                std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                              start_time)
+                                             start_time)
                    .count());
         printf("[Search] Total states explored: %d\n", num_total_states.load());
         printf("[Search] Random tests performed: %d\n",
@@ -507,8 +483,8 @@ void KernelGraphGenerator::generate_kernel_graphs_symbolic() {
     kn_graph->add_input(dim, strides);
   }
 
-  generate_next_symbolic_operator(
-      kn_graph, nullptr, {}, SearchLevel::LV_KERNEL, 0);
+  generate_next_symbolic_operator(kn_graph, nullptr, {}, SearchLevel::LV_KERNEL,
+                                  0);
   std::cerr << num_symbolic_graphs << std::endl;
   printf("[Search] Symbolic search finished. Time elapsed: %fsec\n",
          std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -521,8 +497,7 @@ void KernelGraphGenerator::preprocess(kernel::Graph const &computation_graph) {
     if (op->op_type == type::KNOperatorType::KN_INPUT_OP) {
       computation_graph_input_attrs.push_back(
           {to_vector(op->output_tensors[0].num_dims, op->output_tensors[0].dim),
-           op->output_tensors[0].data_type,
-           op->output_tensors[0].layout,
+           op->output_tensors[0].data_type, op->output_tensors[0].layout,
            static_cast<kernel::KNInputOp *>(op)->input_strides});
     }
   }
@@ -640,17 +615,14 @@ double KernelGraphGenerator::get_elapsed_time_in_sec() const {
 void KernelGraphGenerator::show_statistics() const {
   printf(
       "[Search] States: %d, Random tests: %d, Valid mugraphs: %d, Time: %lf\r",
-      num_total_states.load(),
-      num_total_random_tests.load(),
-      num_valid_kernel_graphs.load(),
-      get_elapsed_time_in_sec());
+      num_total_states.load(), num_total_random_tests.load(),
+      num_valid_kernel_graphs.load(), get_elapsed_time_in_sec());
 }
 
 void KernelGraphGenerator::generate_next_symbolic_operator(
     std::shared_ptr<SymbolicKNGraph> kn_graph,
     std::shared_ptr<SymbolicTBGraph> tb_graph,
-    std::vector<int> input_dtensor_indices_for_tb_graph,
-    SearchLevel level,
+    std::vector<int> input_dtensor_indices_for_tb_graph, SearchLevel level,
     int search_depth) {
 
   if (0 < search_depth && search_depth <= multithread_threshold_depth) {
@@ -663,10 +635,8 @@ void KernelGraphGenerator::generate_next_symbolic_operator(
 #ifdef YIRAGE_ENABLE_PARALLEL_SEARCH
 #pragma omp task
 #endif
-    generate_next_symbolic_operator(kn_graph_copy,
-                                    tb_graph_copy,
-                                    input_dtensor_indices_for_tb_graph,
-                                    level,
+    generate_next_symbolic_operator(kn_graph_copy, tb_graph_copy,
+                                    input_dtensor_indices_for_tb_graph, level,
                                     -search_depth);
     return;
   }
@@ -728,11 +698,9 @@ void KernelGraphGenerator::generate_next_symbolic_operator(
           // Now we pass all the checks, create the operator
           if (kn_graph->add_operator(op_type, input_idx)) {
             // Recursively generate the next operator
-            generate_next_symbolic_operator(kn_graph,
-                                            tb_graph,
+            generate_next_symbolic_operator(kn_graph, tb_graph,
                                             input_dtensor_indices_for_tb_graph,
-                                            level,
-                                            search_depth + 1);
+                                            level, search_depth + 1);
             // Revert the changes
             kn_graph->remove_last_operator();
           }
@@ -773,11 +741,9 @@ void KernelGraphGenerator::generate_next_symbolic_operator(
 
           if (input_created) {
             // Recursively generate the next operator
-            generate_next_symbolic_operator(kn_graph,
-                                            new_tb_graph,
-                                            input_tensor_idx,
-                                            SearchLevel::LV_THREADBLOCK,
-                                            search_depth + 1);
+            generate_next_symbolic_operator(
+                kn_graph, new_tb_graph, input_tensor_idx,
+                SearchLevel::LV_THREADBLOCK, search_depth + 1);
           }
         }
       }
@@ -814,9 +780,7 @@ void KernelGraphGenerator::generate_next_symbolic_operator(
       // Add output operators
       for (int output_index : output_tensor_indices) {
         if (!tb_graph->add_output(
-                output_index,
-                output_map,
-                -1,
+                output_index, output_map, -1,
                 yirage::type::TBEpilogueType::TB_EPILOGUE_NONE)) {
           return false;
         }
@@ -890,11 +854,9 @@ void KernelGraphGenerator::generate_next_symbolic_operator(
         // Now we pass all the checks, create the operator
         if (tb_graph->add_operator(op_type, input_idx)) {
           // Recursively generate the next operator
-          generate_next_symbolic_operator(kn_graph,
-                                          tb_graph,
+          generate_next_symbolic_operator(kn_graph, tb_graph,
                                           input_dtensor_indices_for_tb_graph,
-                                          level,
-                                          search_depth + 1);
+                                          level, search_depth + 1);
           // Revert the changes
           tb_graph->remove_last_operator();
         }
@@ -913,12 +875,13 @@ bool KernelGraphGenerator::instantiate_symbolic_graph(
   // Grid dimension and forloop range candidates for search space exploration
   // These values are tuned for common GPU architectures (sm70-sm90)
   // Custom values can be set via config.grid_dim_candidates/frange_candidates
-  std::vector<int> grid_dim_cands = config.grid_dim_candidates.empty() 
-      ? std::vector<int>{1, 4, 8, 16, 32, 64, 128} 
-      : config.grid_dim_candidates;
+  std::vector<int> grid_dim_cands =
+      config.grid_dim_candidates.empty()
+          ? std::vector<int>{1, 4, 8, 16, 32, 64, 128}
+          : config.grid_dim_candidates;
   std::vector<int> frange_cands = config.frange_candidates.empty()
-      ? std::vector<int>{1, 2, 4, 8, 16, 32, 64}
-      : config.frange_candidates;
+                                      ? std::vector<int>{1, 2, 4, 8, 16, 32, 64}
+                                      : config.frange_candidates;
 
   auto get_var_index = [](SymbolicTensorDim const &dim) {
     assert(dim.dim_expr->is_var());
@@ -976,7 +939,8 @@ bool KernelGraphGenerator::instantiate_symbolic_graph(
       }
     }
     // Plain KN graphs (e.g. serving down matmul seed) have no customized ops;
-    // still instantiate once with empty assignments so verify() can accept them.
+    // still instantiate once with empty assignments so verify() can accept
+    // them.
     if (assignment_sets.empty()) {
       return std::vector<DimVarAssignments>{DimVarAssignments{}};
     }
@@ -993,7 +957,7 @@ bool KernelGraphGenerator::instantiate_symbolic_graph(
         at_least_one_valid = true;
         this->generated_graphs.push_back(json(*instantiated_graph));
       }
-      delete instantiated_graph;  // Fix memory leak
+      delete instantiated_graph; // Fix memory leak
     }
   }
 

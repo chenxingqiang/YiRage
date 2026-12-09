@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "kernel/common/kernel_interface.h"
@@ -30,41 +29,37 @@ namespace nki {
 
 /**
  * @brief NKI (Neuron Kernel Interface) specific configuration
- * 
+ *
  * For AWS Inferentia and Trainium chips
  */
 struct NKIKernelConfig : public KernelConfig {
   // NeuronCore configuration
   int num_neuron_cores = 1;
-  
+
   // Tile configuration for NeuronCore
   int tile_m = 128;
   int tile_n = 128;
   int tile_k = 512;
-  
+
   // SBUF (State Buffer) size - Neuron's on-chip memory
   size_t sbuf_size = 24 * 1024 * 1024; // 24 MB
-  
+
   // PSUM (Partial Sum) buffer size
   size_t psum_size = 2 * 1024 * 1024; // 2 MB
-  
+
   // DMA configuration
   int num_dma_channels = 4;
   bool use_double_buffering = true;
-  
+
   // Collective communication
   bool use_collective_comm = false;
   int num_devices = 1;
-  
+
   // Data type
   bool use_bf16 = true; // Neuron optimized for BF16
-  
+
   // Instruction scheduling
-  enum class ScheduleStrategy {
-    SEQUENTIAL,
-    PIPELINED,
-    ASYNC_DMA
-  };
+  enum class ScheduleStrategy { SEQUENTIAL, PIPELINED, ASYNC_DMA };
   ScheduleStrategy schedule_strategy = ScheduleStrategy::PIPELINED;
 
   NKIKernelConfig() { backend_type = type::BT_NKI; }
@@ -100,8 +95,8 @@ public:
    * @param k K dimension
    * @return Optimal schedule strategy
    */
-  static NKIKernelConfig::ScheduleStrategy 
-  select_schedule_strategy(int m, int k);
+  static NKIKernelConfig::ScheduleStrategy select_schedule_strategy(int m,
+                                                                    int k);
 
   /**
    * @brief Optimize for Neuron architecture
@@ -110,8 +105,7 @@ public:
    * @param k K dimension
    * @param config Configuration to optimize
    */
-  static void optimize_for_neuron(int m, int n, int k,
-                                 NKIKernelConfig &config);
+  static void optimize_for_neuron(int m, int n, int k, NKIKernelConfig &config);
 };
 
 } // namespace nki
@@ -119,8 +113,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_NKI_ENABLED
-
-
-
-
-

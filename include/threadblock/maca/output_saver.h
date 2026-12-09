@@ -20,10 +20,10 @@
 
 #ifdef YIRAGE_FINGERPRINT_USE_MACA
 
-#include "utils/maca_helper.h"
-#include "type.h"
 #include "layout.h"
 #include "threadblock/maca/input_loader.h" // For MatrixCoord
+#include "type.h"
+#include "utils/maca_helper.h"
 
 #ifndef MACA_DEVICE
 #define MACA_DEVICE __device__
@@ -43,10 +43,8 @@ public:
                              int2 stensor_matrix_shape,
                              yirage::layout::DmemLayout dtensor_layout,
                              yirage::layout::SmemLayout stensor_layout,
-                             int thread_id,
-                             int num_threads,
-                             MatrixCoord matrix_offset,
-                             int global_offset) {
+                             int thread_id, int num_threads,
+                             MatrixCoord matrix_offset, int global_offset) {
     yirage::type::FPType *smem_ptr = stensor_ptr;
     yirage::type::FPType *dmem_ptr = dtensor_ptr + global_offset;
     int num_elements = stensor_matrix_shape.x * stensor_matrix_shape.y;
@@ -66,4 +64,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_MACA
-

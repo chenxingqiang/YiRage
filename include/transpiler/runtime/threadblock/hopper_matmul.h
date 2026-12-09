@@ -25,9 +25,7 @@ using namespace cute;
 
 namespace tb {
 
-template <typename T,
-          bool IS_LDMATRIX_AVAIL,
-          bool IS_STMATRIX_AVAIL,
+template <typename T, bool IS_LDMATRIX_AVAIL, bool IS_STMATRIX_AVAIL,
           class SmemLayoutA_, // [K, M]
           class SmemLayoutB_, // [N, K]
           class SmemLayoutC_, // [N, M]
@@ -36,11 +34,8 @@ template <typename T,
                                      // instructions (like stmatrix) to store
                                      // data, it does not use the standard
                                      // "epilogue" semantic
-          bool IS_STORE_ACCUM,
-          bool IS_COORPERATIVE,
-          bool IS_PIPELINE_A,
-          bool IS_PIPELINE_B,
-          int PIPELINE_STAGES>
+          bool IS_STORE_ACCUM, bool IS_COORPERATIVE, bool IS_PIPELINE_A,
+          bool IS_PIPELINE_B, int PIPELINE_STAGES>
 class Hopper_Matmul {
 public:
   CUTE_STATIC_ASSERT_V(rank(SmemLayoutA_{}) == _2{});
@@ -60,15 +55,11 @@ public:
   static constexpr GMMA::Major GmmaMajorB = GMMA::Major::MN;
   using TileALayout =
       decltype(cutlass::gemm::collective::detail::ss_smem_selector<
-               GmmaMajorA,
-               T,
-               decltype(get<0>(SmemLayoutA{})),
+               GmmaMajorA, T, decltype(get<0>(SmemLayoutA{})),
                decltype(get<1>(SmemLayoutA{}))>());
   using TileBLayout =
       decltype(cutlass::gemm::collective::detail::ss_smem_selector<
-               GmmaMajorB,
-               T,
-               decltype(get<0>(SmemLayoutB{})),
+               GmmaMajorB, T, decltype(get<0>(SmemLayoutB{})),
                decltype(get<1>(SmemLayoutB{}))>());
   // Shape checking
   // Expect A have a shape of [M, K], B have a shape of [N, K], and
@@ -87,19 +78,17 @@ public:
   //       SM90_64x32x16_F16F16F16_SS<GMMA::Major::K, GMMA::Major::MN>{}));
 
   // TODO xinhaoc case that not fit the selector
-  using AtomLayoutMNK = cute::conditional_t<IS_COORPERATIVE,
-                                            Layout<Shape<_2, _1, _1>>,
-                                            Layout<Shape<_1, _1, _1>>>;
+  using AtomLayoutMNK =
+      cute::conditional_t<IS_COORPERATIVE, Layout<Shape<_2, _1, _1>>,
+                          Layout<Shape<_1, _1, _1>>>;
 
   using TiledMMA = decltype(cute::make_tiled_mma(
       cute::GMMA::ss_op_selector<
-          T,
-          T,
+          T, T,
           std::conditional_t<std::is_same_v<T, cutlass::half_t>, T, float>,
-          decltype(make_shape(
-              cute::Int<(M::value < 64 ? 64 : M::value)>{}, N{}, K{})),
-          GmmaMajorA,
-          GmmaMajorB>(),
+          decltype(make_shape(cute::Int<(M::value < 64 ? 64 : M::value)>{}, N{},
+                              K{})),
+          GmmaMajorA, GmmaMajorB>(),
       AtomLayoutMNK{}));
 
   static constexpr int TILED_MMA_NUM_THREADS = thr_size(TiledMMA{});
@@ -129,8 +118,9 @@ public:
   }
 
   template <class AccumRegFrag>
-  static __device__ __forceinline__ void write_back_mma_rC(
-      T *__restrict__ c_ptr, AccumRegFrag const &mma_rC, int thread_idx) {
+  static __device__ __forceinline__ void
+  write_back_mma_rC(T *__restrict__ c_ptr, AccumRegFrag const &mma_rC,
+                    int thread_idx) {
     if (thread_idx >= TILED_MMA_NUM_THREADS) {
       return;
     }
@@ -142,24 +132,19 @@ public:
         r2s_tiled_copy_C_thr.retile_S(mma_rC);            // (R2S, R2S_M, R2S_N)
     Tensor r2s_sC = r2s_tiled_copy_C_thr.partition_D(sC); // (R2S, R2S_M, R2S_N)
 
-    r2s_copy_with_oob_protection<T,
-                                 M,
-                                 N,
-                                 NUM_EXPS_BEFORE_STORE,
-                                 IS_STORE_ACCUM>(
-        r2s_tiled_copy_C, r2s_rC, r2s_sC, thread_idx);
+    r2s_copy_with_oob_protection<T, M, N, NUM_EXPS_BEFORE_STORE,
+                                 IS_STORE_ACCUM>(r2s_tiled_copy_C, r2s_rC,
+                                                 r2s_sC, thread_idx);
   }
 
   template <typename MMARc>
   static __device__ __forceinline__ void
-      run(MMARc &mma_rC,
-          T *__restrict__ a_ptr, // Do not define a_ptr and b_ptr as const here,
-                                 // since we may pad remaining part on the
-                                 // k-axis with 0
-          T *__restrict__ b_ptr,
-          char const *__restrict__ smem_allzero_ptr,
-          int thread_idx,
-          int read_stage) {
+  run(MMARc &mma_rC,
+      T *__restrict__ a_ptr, // Do not define a_ptr and b_ptr as const here,
+                             // since we may pad remaining part on the
+                             // k-axis with 0
+      T *__restrict__ b_ptr, char const *__restrict__ smem_allzero_ptr,
+      int thread_idx, int read_stage) {
     // cutlass::arch::warpgroup_reg_alloc<192>();
     TiledMMA tiled_mma;
     auto sA_l = tile_to_shape(TileALayout{},
@@ -187,10 +172,8 @@ public:
 
     warpgroup_fence_operand(mma_rC);
     cute::warpgroup_arrive();
-    gemm(tiled_mma,
-         tCrA(_, _, _, IS_PIPELINE_A ? read_stage : 0),
-         tCrB(_, _, _, IS_PIPELINE_B ? read_stage : 0),
-         mma_rC);
+    gemm(tiled_mma, tCrA(_, _, _, IS_PIPELINE_A ? read_stage : 0),
+         tCrB(_, _, _, IS_PIPELINE_B ? read_stage : 0), mma_rC);
     cute::warpgroup_commit_batch();
     cute::warpgroup_wait<0>();
     warpgroup_fence_operand(mma_rC);
@@ -199,13 +182,12 @@ public:
   // no pipe version
   template <typename MMARc>
   static __device__ __forceinline__ void
-      run(MMARc &mma_rC,
-          T *__restrict__ a_ptr, // Do not define a_ptr and b_ptr as const here,
-                                 // since we may pad remaining part on the
-                                 // k-axis with 0
-          T *__restrict__ b_ptr,
-          char const *__restrict__ smem_allzero_ptr,
-          int thread_idx) {
+  run(MMARc &mma_rC,
+      T *__restrict__ a_ptr, // Do not define a_ptr and b_ptr as const here,
+                             // since we may pad remaining part on the
+                             // k-axis with 0
+      T *__restrict__ b_ptr, char const *__restrict__ smem_allzero_ptr,
+      int thread_idx) {
 
     TiledMMA tiled_mma;
 

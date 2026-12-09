@@ -22,9 +22,7 @@ namespace kernel {
 
 class KNElementBinaryOp : public yirage::kernel::KNOperator {
 public:
-  KNElementBinaryOp(Graph *_graph,
-                    DTensor const &input1,
-                    DTensor const &input2,
+  KNElementBinaryOp(Graph *_graph, DTensor const &input1, DTensor const &input2,
                     yirage::type::KNOperatorType type);
   ~KNElementBinaryOp();
   bool fingerprint(void) override;

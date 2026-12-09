@@ -2,8 +2,8 @@
 #include "kernel/chunk.h"
 #include "kernel/rms_norm.h"
 #include "kernel/split.h"
-#include "threadblock/split.h"
 #include "threadblock/chunk.h"
+#include "threadblock/split.h"
 #include "utils/containers.h"
 
 #include <iostream>
@@ -38,17 +38,11 @@ bool IKNRange::is_subrange(Range const &range) const {
   return true;
 }
 
-void IKNRange::simplify() {
-  range_set.simplify();
-}
+void IKNRange::simplify() { range_set.simplify(); }
 
-bool IKNRange::is_empty() const {
-  return range_set.is_empty();
-}
+bool IKNRange::is_empty() const { return range_set.is_empty(); }
 
-bool IKNRange::is_valid() const {
-  return range_set.is_valid();
-}
+bool IKNRange::is_valid() const { return range_set.is_valid(); }
 
 IKNRange IKNRange::point_range(std::vector<int> const &point) {
   std::vector<KNRange> ranges{KNRange::point_range(point)};
@@ -59,13 +53,11 @@ IKNRange IKNRange::point_range(std::vector<int> const &point) {
 TBRange propagate_from_dtensor_to_stensor(KNRange const &range,
                                           kernel::DTensor const &dtensor,
                                           threadblock::STensor const &stensor,
-                                          dim3 grid_dim,
-                                          int3 dim_map,
-                                          int forloop_dim,
-                                          int forloop_range) {
+                                          dim3 grid_dim, int3 dim_map,
+                                          int forloop_dim, int forloop_range) {
   if (!range.is_valid()) {
-    return TBRange(
-        Range::invalid_range(), Range::invalid_range(), Range::invalid_range());
+    return TBRange(Range::invalid_range(), Range::invalid_range(),
+                   Range::invalid_range());
   }
   if (range.is_empty()) {
     return TBRange();
@@ -146,37 +138,29 @@ TBRange propagate_from_dtensor_to_stensor(KNRange const &range,
     }
   }
 
-  return TBRange(
-      Range(lower, upper), Range(blower, bupper), Range({flower}, {fupper}));
+  return TBRange(Range(lower, upper), Range(blower, bupper),
+                 Range({flower}, {fupper}));
 }
 ITBRange propagate_from_dtensor_to_stensor(IKNRange const &range,
                                            kernel::DTensor const &dtensor,
                                            threadblock::STensor const &stensor,
-                                           dim3 grid_dim,
-                                           int3 dim_map,
-                                           int forloop_dim,
-                                           int forloop_range) {
-  return ITBRange(RangeSet(
-      vector_map(range.range_set.ranges,
-                 [&](KNRange const &r) {
-                   return propagate_from_dtensor_to_stensor(r,
-                                                            dtensor,
-                                                            stensor,
-                                                            grid_dim,
-                                                            dim_map,
-                                                            forloop_dim,
-                                                            forloop_range);
-                 }),
-      range.range_set.paths));
+                                           dim3 grid_dim, int3 dim_map,
+                                           int forloop_dim, int forloop_range) {
+  return ITBRange(
+      RangeSet(vector_map(range.range_set.ranges,
+                          [&](KNRange const &r) {
+                            return propagate_from_dtensor_to_stensor(
+                                r, dtensor, stensor, grid_dim, dim_map,
+                                forloop_dim, forloop_range);
+                          }),
+               range.range_set.paths));
 }
 
 KNRange propagate_from_stensor_to_dtensor(TBRange const &range,
                                           kernel::DTensor const &dtensor,
                                           threadblock::STensor const &stensor,
-                                          dim3 grid_dim,
-                                          int3 dim_map,
-                                          int forloop_dim,
-                                          int forloop_range) {
+                                          dim3 grid_dim, int3 dim_map,
+                                          int forloop_dim, int forloop_range) {
   if (!range.is_valid()) {
     return KNRange::invalid_range();
   }
@@ -274,130 +258,123 @@ KNRange propagate_from_stensor_to_dtensor(TBRange const &range,
 IKNRange propagate_from_stensor_to_dtensor(ITBRange const &range,
                                            kernel::DTensor const &dtensor,
                                            threadblock::STensor const &stensor,
-                                           dim3 grid_dim,
-                                           int3 dim_map,
-                                           int forloop_dim,
-                                           int forloop_range) {
-  return IKNRange(RangeSet(
-      vector_map(range.range_set.ranges,
-                 [&](TBRange const &r) {
-                   return propagate_from_stensor_to_dtensor(r,
-                                                            dtensor,
-                                                            stensor,
-                                                            grid_dim,
-                                                            dim_map,
-                                                            forloop_dim,
-                                                            forloop_range);
-                 }),
-      range.range_set.paths));
+                                           dim3 grid_dim, int3 dim_map,
+                                           int forloop_dim, int forloop_range) {
+  return IKNRange(
+      RangeSet(vector_map(range.range_set.ranges,
+                          [&](TBRange const &r) {
+                            return propagate_from_stensor_to_dtensor(
+                                r, dtensor, stensor, grid_dim, dim_map,
+                                forloop_dim, forloop_range);
+                          }),
+               range.range_set.paths));
 }
 
-IKNRange forward_propagate(IKNRange const &range,
-                           kernel::KNOperator const &op,
+IKNRange forward_propagate(IKNRange const &range, kernel::KNOperator const &op,
                            size_t opd_idx) {
   IKNRange ret;
   switch (op.op_type) {
-    case type::KNOperatorType::KN_EXP_OP:
-    case type::KNOperatorType::KN_SQUARE_OP:
-    case type::KNOperatorType::KN_SQRT_OP:
-    case type::KNOperatorType::KN_SILU_OP:
-    case type::KNOperatorType::KN_GELU_OP:
-    case type::KNOperatorType::KN_RELU_OP:
-    case type::KNOperatorType::KN_SIGMOID_OP:
-    case type::KNOperatorType::KN_LOG_OP:
-    case type::KNOperatorType::KN_CLAMP_OP:
-    case type::KNOperatorType::KN_MUL_SCALAR_OP: {
-      ret = EXP_AS_IDENTITY ? range : IKNRange();
-      break;
-    }
-    case type::KNOperatorType::KN_ADD_OP:
-    case type::KNOperatorType::KN_SUB_OP:
-    case type::KNOperatorType::KN_MUL_OP: {
+  case type::KNOperatorType::KN_EXP_OP:
+  case type::KNOperatorType::KN_SQUARE_OP:
+  case type::KNOperatorType::KN_SQRT_OP:
+  case type::KNOperatorType::KN_SILU_OP:
+  case type::KNOperatorType::KN_GELU_OP:
+  case type::KNOperatorType::KN_RELU_OP:
+  case type::KNOperatorType::KN_SIGMOID_OP:
+  case type::KNOperatorType::KN_LOG_OP:
+  case type::KNOperatorType::KN_CLAMP_OP:
+  case type::KNOperatorType::KN_MUL_SCALAR_OP: {
+    ret = EXP_AS_IDENTITY ? range : IKNRange();
+    break;
+  }
+  case type::KNOperatorType::KN_ADD_OP:
+  case type::KNOperatorType::KN_SUB_OP:
+  case type::KNOperatorType::KN_MUL_OP: {
+    ret = range;
+    break;
+  }
+  case type::KNOperatorType::KN_DIV_OP:
+  case type::KNOperatorType::KN_POW_OP: {
+    if (opd_idx == 0) {
       ret = range;
-      break;
+    } else {
+      assert(opd_idx == 1);
+      ret =
+          IKNRange(range.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
+                       .truncate(op.output_tensors[0]));
     }
-    case type::KNOperatorType::KN_DIV_OP:
-    case type::KNOperatorType::KN_POW_OP: {
-      if (opd_idx == 0) {
-        ret = range;
-      } else {
-        assert(opd_idx == 1);
-        ret = IKNRange(
-            range.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
-                .truncate(op.output_tensors[0]));
-      }
-      break;
+    break;
+  }
+  case type::KNOperatorType::KN_ALLREDUCE_OP:
+    assert(false && "TBD");
+  case type::KNOperatorType::KN_MATMUL_OP: {
+    int dim_to_extend = opd_idx == 0 ? op.output_tensors[0].num_dims - 1
+                                     : op.output_tensors[0].num_dims - 2;
+    ret = IKNRange(range.range_set.extend_dim(dim_to_extend)
+                       .truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::KNOperatorType::KN_REDUCTION_0_OP:
+  case type::KNOperatorType::KN_REDUCTION_1_OP:
+  case type::KNOperatorType::KN_REDUCTION_2_OP: {
+    int dim = op.op_type - type::KNOperatorType::KN_REDUCTION_0_OP;
+    ret = IKNRange(
+        range.range_set.extend_dim(dim).truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::KNOperatorType::KN_RMS_NORM_OP: {
+    int num_norm_dims = 0, s = 1;
+    ret = range;
+    while (s < static_cast<kernel::KNRMSNormOp const &>(op).normalized_size) {
+      num_norm_dims++;
+      s *= op.output_tensors[0]
+               .dim[op.output_tensors[0].num_dims - num_norm_dims];
+      ret = IKNRange(ret.range_set.extend_dim(op.output_tensors[0].num_dims -
+                                              num_norm_dims));
     }
-    case type::KNOperatorType::KN_ALLREDUCE_OP:
-      assert(false && "TBD");
-    case type::KNOperatorType::KN_MATMUL_OP: {
-      int dim_to_extend = opd_idx == 0 ? op.output_tensors[0].num_dims - 1
-                                       : op.output_tensors[0].num_dims - 2;
-      ret = IKNRange(range.range_set.extend_dim(dim_to_extend)
-                         .truncate(op.output_tensors[0]));
-      break;
-    }
-    case type::KNOperatorType::KN_REDUCTION_0_OP:
-    case type::KNOperatorType::KN_REDUCTION_1_OP:
-    case type::KNOperatorType::KN_REDUCTION_2_OP: {
-      int dim = op.op_type - type::KNOperatorType::KN_REDUCTION_0_OP;
+    ret = IKNRange(ret.range_set.truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::KNOperatorType::KN_CONCAT_0_OP:
+  case type::KNOperatorType::KN_CONCAT_1_OP:
+  case type::KNOperatorType::KN_CONCAT_2_OP: {
+    if (opd_idx == 0) {
+      ret = range;
+    } else {
+      int dim = op.op_type - type::KNOperatorType::KN_CONCAT_0_OP;
+      std::vector<int> offset(op.output_tensors[0].num_dims, 0);
+      offset[dim] = op.input_tensors[0].dim[dim];
       ret = IKNRange(
-          range.range_set.extend_dim(dim).truncate(op.output_tensors[0]));
-      break;
+          range.range_set.offset(offset).truncate(op.output_tensors[0]));
     }
-    case type::KNOperatorType::KN_RMS_NORM_OP: {
-      int num_norm_dims = 0, s = 1;
-      ret = range;
-      while (s < static_cast<kernel::KNRMSNormOp const &>(op).normalized_size) {
-        num_norm_dims++;
-        s *= op.output_tensors[0]
-                 .dim[op.output_tensors[0].num_dims - num_norm_dims];
-        ret = IKNRange(ret.range_set.extend_dim(op.output_tensors[0].num_dims -
-                                                num_norm_dims));
-      }
-      ret = IKNRange(ret.range_set.truncate(op.output_tensors[0]));
-      break;
-    }
-    case type::KNOperatorType::KN_CONCAT_0_OP:
-    case type::KNOperatorType::KN_CONCAT_1_OP:
-    case type::KNOperatorType::KN_CONCAT_2_OP: {
-      if (opd_idx == 0) {
-        ret = range;
-      } else {
-        int dim = op.op_type - type::KNOperatorType::KN_CONCAT_0_OP;
-        std::vector<int> offset(op.output_tensors[0].num_dims, 0);
-        offset[dim] = op.input_tensors[0].dim[dim];
-        ret = IKNRange(
-            range.range_set.offset(offset).truncate(op.output_tensors[0]));
-      }
-      break;
-    }
-    case type::KNOperatorType::KN_SPLIT_0_OP:
-    case type::KNOperatorType::KN_SPLIT_1_OP:
-    case type::KNOperatorType::KN_SPLIT_2_OP: {
-      assert(opd_idx == 0);
-      ret = range;
-      break;
-    }
-    case type::KNOperatorType::KN_CHUNK_0_OP:
-    case type::KNOperatorType::KN_CHUNK_1_OP:
-    case type::KNOperatorType::KN_CHUNK_2_OP: {
-      assert(opd_idx == 0);
-      ret = range;
-      break;
-    }
-    case type::KNOperatorType::KN_TRANSPOSE_01_OP: {
-      assert(opd_idx == 0);
-      ret = IKNRange(
-          range.range_set.transpose(0, 1).truncate(op.output_tensors[0]));
-      break;
-    }
-    case type::KNOperatorType::KN_CONV2D_OP: {
-      ret = IKNRange(range.range_set.truncate(op.output_tensors[0]));
-      break;
-    }
-    default:
-      assert(false && "Invalid operator type");
+    break;
+  }
+  case type::KNOperatorType::KN_SPLIT_0_OP:
+  case type::KNOperatorType::KN_SPLIT_1_OP:
+  case type::KNOperatorType::KN_SPLIT_2_OP: {
+    assert(opd_idx == 0);
+    ret = range;
+    break;
+  }
+  case type::KNOperatorType::KN_CHUNK_0_OP:
+  case type::KNOperatorType::KN_CHUNK_1_OP:
+  case type::KNOperatorType::KN_CHUNK_2_OP: {
+    assert(opd_idx == 0);
+    ret = range;
+    break;
+  }
+  case type::KNOperatorType::KN_TRANSPOSE_01_OP: {
+    assert(opd_idx == 0);
+    ret = IKNRange(
+        range.range_set.transpose(0, 1).truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::KNOperatorType::KN_CONV2D_OP: {
+    ret = IKNRange(range.range_set.truncate(op.output_tensors[0]));
+    break;
+  }
+  default:
+    assert(false && "Invalid operator type");
   }
   if (ret.range_set.extend_path(op.output_tensors[0].guid)) {
     return ret;
@@ -407,103 +384,102 @@ IKNRange forward_propagate(IKNRange const &range,
 }
 
 IKNRange backward_propagate(IKNRange const &knrange,
-                            kernel::KNOperator const &op,
-                            size_t opd_idx) {
+                            kernel::KNOperator const &op, size_t opd_idx) {
   IKNRange ret;
   switch (op.op_type) {
-    case type::KNOperatorType::KN_EXP_OP:
-    case type::KNOperatorType::KN_SQUARE_OP:
-    case type::KNOperatorType::KN_SQRT_OP:
-    case type::KNOperatorType::KN_SILU_OP:
-    case type::KNOperatorType::KN_GELU_OP:
-    case type::KNOperatorType::KN_RELU_OP:
-    case type::KNOperatorType::KN_SIGMOID_OP:
-    case type::KNOperatorType::KN_LOG_OP:
-    case type::KNOperatorType::KN_CLAMP_OP:
-    case type::KNOperatorType::KN_MUL_SCALAR_OP: {
-      ret = EXP_AS_IDENTITY ? knrange : IKNRange();
-      break;
+  case type::KNOperatorType::KN_EXP_OP:
+  case type::KNOperatorType::KN_SQUARE_OP:
+  case type::KNOperatorType::KN_SQRT_OP:
+  case type::KNOperatorType::KN_SILU_OP:
+  case type::KNOperatorType::KN_GELU_OP:
+  case type::KNOperatorType::KN_RELU_OP:
+  case type::KNOperatorType::KN_SIGMOID_OP:
+  case type::KNOperatorType::KN_LOG_OP:
+  case type::KNOperatorType::KN_CLAMP_OP:
+  case type::KNOperatorType::KN_MUL_SCALAR_OP: {
+    ret = EXP_AS_IDENTITY ? knrange : IKNRange();
+    break;
+  }
+  case type::KNOperatorType::KN_ADD_OP:
+  case type::KNOperatorType::KN_SUB_OP:
+  case type::KNOperatorType::KN_MUL_OP: {
+    ret = knrange;
+    break;
+  }
+  case type::KNOperatorType::KN_ALLREDUCE_OP:
+    assert(false && "TBD");
+  case type::KNOperatorType::KN_DIV_OP:
+  case type::KNOperatorType::KN_POW_OP: {
+    ret = IKNRange(
+        knrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
+            .truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  case type::KNOperatorType::KN_MATMUL_OP: {
+    int dim_to_extend = opd_idx == 0 ? op.input_tensors[0].num_dims - 1
+                                     : op.input_tensors[1].num_dims - 2;
+    ret = IKNRange(knrange.range_set.extend_dim(dim_to_extend)
+                       .truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  case type::KNOperatorType::KN_REDUCTION_0_OP:
+  case type::KNOperatorType::KN_REDUCTION_1_OP:
+  case type::KNOperatorType::KN_REDUCTION_2_OP: {
+    int dim = op.op_type - type::KNOperatorType::KN_REDUCTION_0_OP;
+    ret = IKNRange(
+        knrange.range_set.extend_dim(dim).truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  case type::KNOperatorType::KN_RMS_NORM_OP: {
+    int num_norm_dims = 0, s = 1;
+    ret = knrange;
+    while (s < static_cast<kernel::KNRMSNormOp const &>(op).normalized_size) {
+      num_norm_dims++;
+      s *= op.output_tensors[0]
+               .dim[op.output_tensors[0].num_dims - num_norm_dims];
+      ret = IKNRange(ret.range_set.extend_dim(op.output_tensors[0].num_dims -
+                                              num_norm_dims));
     }
-    case type::KNOperatorType::KN_ADD_OP:
-    case type::KNOperatorType::KN_SUB_OP:
-    case type::KNOperatorType::KN_MUL_OP: {
+    ret = IKNRange(ret.range_set.truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::KNOperatorType::KN_CONCAT_0_OP:
+  case type::KNOperatorType::KN_CONCAT_1_OP:
+  case type::KNOperatorType::KN_CONCAT_2_OP: {
+    if (opd_idx == 0) {
       ret = knrange;
-      break;
-    }
-    case type::KNOperatorType::KN_ALLREDUCE_OP:
-      assert(false && "TBD");
-    case type::KNOperatorType::KN_DIV_OP:
-    case type::KNOperatorType::KN_POW_OP: {
+    } else {
+      int dim = op.op_type - type::KNOperatorType::KN_CONCAT_0_OP;
+      std::vector<int> offset(op.input_tensors[0].num_dims, 0);
+      offset[dim] = -op.input_tensors[0].dim[dim];
       ret = IKNRange(
-          knrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
-              .truncate(op.input_tensors[opd_idx]));
-      break;
+          knrange.range_set.offset(offset).truncate(op.input_tensors[opd_idx]));
     }
-    case type::KNOperatorType::KN_MATMUL_OP: {
-      int dim_to_extend = opd_idx == 0 ? op.input_tensors[0].num_dims - 1
-                                       : op.input_tensors[1].num_dims - 2;
-      ret = IKNRange(knrange.range_set.extend_dim(dim_to_extend)
-                         .truncate(op.input_tensors[opd_idx]));
-      break;
-    }
-    case type::KNOperatorType::KN_REDUCTION_0_OP:
-    case type::KNOperatorType::KN_REDUCTION_1_OP:
-    case type::KNOperatorType::KN_REDUCTION_2_OP: {
-      int dim = op.op_type - type::KNOperatorType::KN_REDUCTION_0_OP;
-      ret = IKNRange(knrange.range_set.extend_dim(dim).truncate(
-          op.input_tensors[opd_idx]));
-      break;
-    }
-    case type::KNOperatorType::KN_RMS_NORM_OP: {
-      int num_norm_dims = 0, s = 1;
-      ret = knrange;
-      while (s < static_cast<kernel::KNRMSNormOp const &>(op).normalized_size) {
-        num_norm_dims++;
-        s *= op.output_tensors[0]
-                 .dim[op.output_tensors[0].num_dims - num_norm_dims];
-        ret = IKNRange(ret.range_set.extend_dim(op.output_tensors[0].num_dims -
-                                                num_norm_dims));
-      }
-      ret = IKNRange(ret.range_set.truncate(op.output_tensors[0]));
-      break;
-    }
-    case type::KNOperatorType::KN_CONCAT_0_OP:
-    case type::KNOperatorType::KN_CONCAT_1_OP:
-    case type::KNOperatorType::KN_CONCAT_2_OP: {
-      if (opd_idx == 0) {
-        ret = knrange;
-      } else {
-        int dim = op.op_type - type::KNOperatorType::KN_CONCAT_0_OP;
-        std::vector<int> offset(op.input_tensors[0].num_dims, 0);
-        offset[dim] = -op.input_tensors[0].dim[dim];
-        ret = IKNRange(knrange.range_set.offset(offset).truncate(
-            op.input_tensors[opd_idx]));
-      }
-      break;
-    }
-    case type::KNOperatorType::KN_SPLIT_0_OP:
-    case type::KNOperatorType::KN_SPLIT_1_OP:
-    case type::KNOperatorType::KN_SPLIT_2_OP:
-    case type::KNOperatorType::KN_CHUNK_0_OP:
-    case type::KNOperatorType::KN_CHUNK_1_OP:
-    case type::KNOperatorType::KN_CHUNK_2_OP: {
-      assert(opd_idx == 0);
-      ret = knrange;
-      break;
-    }
-    case type::KNOperatorType::KN_TRANSPOSE_01_OP: {
-      assert(opd_idx == 0);
-      ret = IKNRange(
-          knrange.range_set.transpose(0, 1).truncate(op.input_tensors[0]));
-      break;
-    }
-    case type::KNOperatorType::KN_CONV2D_OP: {
-      ret = IKNRange(knrange.range_set.truncate(op.input_tensors[opd_idx]));
-      break;
-    }
+    break;
+  }
+  case type::KNOperatorType::KN_SPLIT_0_OP:
+  case type::KNOperatorType::KN_SPLIT_1_OP:
+  case type::KNOperatorType::KN_SPLIT_2_OP:
+  case type::KNOperatorType::KN_CHUNK_0_OP:
+  case type::KNOperatorType::KN_CHUNK_1_OP:
+  case type::KNOperatorType::KN_CHUNK_2_OP: {
+    assert(opd_idx == 0);
+    ret = knrange;
+    break;
+  }
+  case type::KNOperatorType::KN_TRANSPOSE_01_OP: {
+    assert(opd_idx == 0);
+    ret = IKNRange(
+        knrange.range_set.transpose(0, 1).truncate(op.input_tensors[0]));
+    break;
+  }
+  case type::KNOperatorType::KN_CONV2D_OP: {
+    ret = IKNRange(knrange.range_set.truncate(op.input_tensors[opd_idx]));
+    break;
+  }
 
-    default:
-      assert(false && "Invalid operator type");
+  default:
+    assert(false && "Invalid operator type");
   }
   if (ret.range_set.extend_path(op.input_tensors[opd_idx].guid)) {
     return ret;
@@ -523,8 +499,8 @@ static bool is_kn_chunk_op(type::KNOperatorType op_type) {
 }
 
 static std::vector<IKNRange>
-    forward_propagate_kn_slices(IKNRange const &input_range,
-                                kernel::KNOperator const &op) {
+forward_propagate_kn_slices(IKNRange const &input_range,
+                            kernel::KNOperator const &op) {
   std::vector<IKNRange> output_ranges;
   int dim = 0;
   int slice_offset = 0;
@@ -532,30 +508,30 @@ static std::vector<IKNRange>
     kernel::KNSplitOp const &split_op =
         static_cast<kernel::KNSplitOp const &>(op);
     dim = op.op_type - type::KNOperatorType::KN_SPLIT_0_OP;
-    IKNRange first_range(
-        input_range.range_set.truncate(op.output_tensors[0]));
+    IKNRange first_range(input_range.range_set.truncate(op.output_tensors[0]));
     output_ranges.push_back(first_range);
     std::vector<int> offset(op.output_tensors[0].num_dims, 0);
     offset[dim] = split_op.split_size;
-    output_ranges.push_back(IKNRange(input_range.range_set.offset(offset)
-                                         .truncate(op.output_tensors[1])));
+    output_ranges.push_back(IKNRange(
+        input_range.range_set.offset(offset).truncate(op.output_tensors[1])));
     return output_ranges;
   }
-  kernel::KNChunkOp const &chunk_op = static_cast<kernel::KNChunkOp const &>(op);
+  kernel::KNChunkOp const &chunk_op =
+      static_cast<kernel::KNChunkOp const &>(op);
   dim = op.op_type - type::KNOperatorType::KN_CHUNK_0_OP;
-  slice_offset =
-      op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
+  slice_offset = op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
   for (size_t i = 0; i < op.output_tensors.size(); ++i) {
     std::vector<int> offset(op.output_tensors[i].num_dims, 0);
     offset[dim] = static_cast<int>(i) * slice_offset;
-    output_ranges.push_back(IKNRange(input_range.range_set.offset(offset)
-                                       .truncate(op.output_tensors[i])));
+    output_ranges.push_back(IKNRange(
+        input_range.range_set.offset(offset).truncate(op.output_tensors[i])));
   }
   return output_ranges;
 }
 
-static IKNRange backward_propagate_kn_slices(
-    std::vector<IKNRange> const &output_ranges, kernel::KNOperator const &op) {
+static IKNRange
+backward_propagate_kn_slices(std::vector<IKNRange> const &output_ranges,
+                             kernel::KNOperator const &op) {
   IKNRange combined = output_ranges[0];
   int dim = 0;
   int slice_offset = 0;
@@ -565,50 +541,51 @@ static IKNRange backward_propagate_kn_slices(
     dim = op.op_type - type::KNOperatorType::KN_SPLIT_0_OP;
     std::vector<int> offset(op.input_tensors[0].num_dims, 0);
     offset[dim] = -split_op.split_size;
-    combined.combine(IKNRange(output_ranges[1].range_set.offset(offset).truncate(
-        op.input_tensors[0])));
+    combined.combine(
+        IKNRange(output_ranges[1].range_set.offset(offset).truncate(
+            op.input_tensors[0])));
     return combined;
   }
-  kernel::KNChunkOp const &chunk_op = static_cast<kernel::KNChunkOp const &>(op);
+  kernel::KNChunkOp const &chunk_op =
+      static_cast<kernel::KNChunkOp const &>(op);
   dim = op.op_type - type::KNOperatorType::KN_CHUNK_0_OP;
-  slice_offset =
-      op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
+  slice_offset = op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
   for (size_t i = 1; i < output_ranges.size(); ++i) {
     std::vector<int> offset(op.input_tensors[0].num_dims, 0);
     offset[dim] = -static_cast<int>(i) * slice_offset;
-    combined.combine(IKNRange(output_ranges[i].range_set.offset(offset).truncate(
-        op.input_tensors[0])));
+    combined.combine(
+        IKNRange(output_ranges[i].range_set.offset(offset).truncate(
+            op.input_tensors[0])));
   }
   return combined;
 }
 
 IKNRange multiplicative_interact(IKNRange const &knrange,
                                  kernel::KNOperator const &op,
-                                 size_t opd_idx_from,
-                                 size_t opd_idx_to) {
+                                 size_t opd_idx_from, size_t opd_idx_to) {
   IKNRange ret;
   switch (op.op_type) {
-    case type::KNOperatorType::KN_MUL_OP: {
-      if (opd_idx_from != opd_idx_to) {
-        ret = knrange;
-      }
-      break;
+  case type::KNOperatorType::KN_MUL_OP: {
+    if (opd_idx_from != opd_idx_to) {
+      ret = knrange;
     }
-    case type::KNOperatorType::KN_MATMUL_OP: {
-      if (opd_idx_from != opd_idx_to) {
-        int num_dims = op.input_tensors[opd_idx_to].num_dims;
-        int dim_to_extend = opd_idx_to == 0 ? num_dims - 2 : num_dims - 1;
-        ret = IKNRange(knrange.range_set.transpose(num_dims - 2, num_dims - 1)
-                           .extend_dim(dim_to_extend)
-                           .truncate(op.input_tensors[opd_idx_to]));
-      }
-      break;
+    break;
+  }
+  case type::KNOperatorType::KN_MATMUL_OP: {
+    if (opd_idx_from != opd_idx_to) {
+      int num_dims = op.input_tensors[opd_idx_to].num_dims;
+      int dim_to_extend = opd_idx_to == 0 ? num_dims - 2 : num_dims - 1;
+      ret = IKNRange(knrange.range_set.transpose(num_dims - 2, num_dims - 1)
+                         .extend_dim(dim_to_extend)
+                         .truncate(op.input_tensors[opd_idx_to]));
     }
-    case type::KNOperatorType::KN_CUSTOMIZED_OP: {
-      assert(false && "Invalid operator type");
-    }
-    default:
-      return IKNRange();
+    break;
+  }
+  case type::KNOperatorType::KN_CUSTOMIZED_OP: {
+    assert(false && "Invalid operator type");
+  }
+  default:
+    return IKNRange();
   }
   if (ret.range_set.extend_path(op.input_tensors[opd_idx_to].guid)) {
     return ret;
@@ -618,8 +595,8 @@ IKNRange multiplicative_interact(IKNRange const &knrange,
 }
 
 std::vector<IKNRange>
-    forward_propagate(std::vector<IKNRange> const &input_ranges,
-                      kernel::KNOperator const &op) {
+forward_propagate(std::vector<IKNRange> const &input_ranges,
+                  kernel::KNOperator const &op) {
   if (op.op_type == type::KNOperatorType::KN_OUTPUT_OP) {
     return {};
   }
@@ -632,8 +609,7 @@ std::vector<IKNRange>
       forward_ranges[op.input_tensors[i].guid] = input_ranges[i];
     }
     range_propagate_forward(
-        forward_ranges,
-        tb_forward_ranges,
+        forward_ranges, tb_forward_ranges,
         static_cast<kernel::KNCustomizedOp const &>(op).bgraph);
     std::vector<IKNRange> output_ranges;
     for (auto const &output_tensor : op.output_tensors) {
@@ -654,8 +630,8 @@ std::vector<IKNRange>
 }
 
 std::vector<IKNRange>
-    backward_propagate(std::vector<IKNRange> const &output_ranges,
-                       kernel::KNOperator const &op) {
+backward_propagate(std::vector<IKNRange> const &output_ranges,
+                   kernel::KNOperator const &op) {
   if (op.op_type == type::KNOperatorType::KN_OUTPUT_OP) {
     return {};
   }
@@ -668,8 +644,7 @@ std::vector<IKNRange>
       backward_ranges[op.output_tensors[i].guid] = output_ranges[i];
     }
     range_propagate_backward(
-        backward_ranges,
-        tb_backward_ranges,
+        backward_ranges, tb_backward_ranges,
         static_cast<kernel::KNCustomizedOp const &>(op).bgraph);
     std::vector<IKNRange> input_ranges;
     for (auto const &input_tensor : op.input_tensors) {
@@ -690,8 +665,8 @@ std::vector<IKNRange>
 }
 
 std::vector<IKNRange>
-    multiplicative_interact(std::vector<IKNRange> const &input_ranges,
-                            kernel::KNOperator const &op) {
+multiplicative_interact(std::vector<IKNRange> const &input_ranges,
+                        kernel::KNOperator const &op) {
   std::vector<IKNRange> interacted_ranges(input_ranges.size());
   if (op.op_type == type::KNOperatorType::KN_CUSTOMIZED_OP) {
     assert(op.input_tensors.size() == input_ranges.size());
@@ -701,8 +676,7 @@ std::vector<IKNRange>
     }
     std::unordered_map<size_t, IKNRange> backward_ranges;
     interact_range_propagate(
-        forward_ranges,
-        backward_ranges,
+        forward_ranges, backward_ranges,
         static_cast<kernel::KNCustomizedOp const &>(op).bgraph);
     for (size_t i = 0; i < op.input_tensors.size(); ++i) {
       interacted_ranges[i] = backward_ranges[op.input_tensors[i].guid];
@@ -741,145 +715,138 @@ ITBRange ITBRange::extend_forloop_dim() const {
   return ITBRange(RangeSet(new_ranges, range_set.paths));
 }
 
-void ITBRange::simplify() {
-  range_set.simplify();
-}
+void ITBRange::simplify() { range_set.simplify(); }
 
-bool ITBRange::is_empty() const {
-  return range_set.is_empty();
-}
+bool ITBRange::is_empty() const { return range_set.is_empty(); }
 
-bool ITBRange::is_valid() const {
-  return range_set.is_valid();
-}
+bool ITBRange::is_valid() const { return range_set.is_valid(); }
 
 ITBRange forward_propagate(ITBRange const &tbrange,
-                           threadblock::TBOperator const &op,
-                           size_t opd_idx) {
+                           threadblock::TBOperator const &op, size_t opd_idx) {
   ITBRange ret;
   switch (op.op_type) {
-    case type::TBOperatorType::TB_EXP_OP:
-    case type::TBOperatorType::TB_SQUARE_OP:
-    case type::TBOperatorType::TB_SQRT_OP:
-    case type::TBOperatorType::TB_SILU_OP:
-    case type::TBOperatorType::TB_GELU_OP:
-    case type::TBOperatorType::TB_RELU_OP:
-    case type::TBOperatorType::TB_SIGMOID_OP:
-    case type::TBOperatorType::TB_LOG_OP:
-    case type::TBOperatorType::TB_CLAMP_OP:
-    case type::TBOperatorType::TB_MUL_SCALAR_OP: {
-      ret = EXP_AS_IDENTITY ? tbrange : ITBRange();
-      break;
-    }
-    case type::TBOperatorType::TB_ADD_OP:
-    case type::TBOperatorType::TB_SUB_OP:
-    case type::TBOperatorType::TB_MUL_OP: {
+  case type::TBOperatorType::TB_EXP_OP:
+  case type::TBOperatorType::TB_SQUARE_OP:
+  case type::TBOperatorType::TB_SQRT_OP:
+  case type::TBOperatorType::TB_SILU_OP:
+  case type::TBOperatorType::TB_GELU_OP:
+  case type::TBOperatorType::TB_RELU_OP:
+  case type::TBOperatorType::TB_SIGMOID_OP:
+  case type::TBOperatorType::TB_LOG_OP:
+  case type::TBOperatorType::TB_CLAMP_OP:
+  case type::TBOperatorType::TB_MUL_SCALAR_OP: {
+    ret = EXP_AS_IDENTITY ? tbrange : ITBRange();
+    break;
+  }
+  case type::TBOperatorType::TB_ADD_OP:
+  case type::TBOperatorType::TB_SUB_OP:
+  case type::TBOperatorType::TB_MUL_OP: {
+    ret = tbrange;
+    break;
+  }
+  case type::TBOperatorType::TB_CONCAT_0_OP:
+  case type::TBOperatorType::TB_CONCAT_1_OP:
+  case type::TBOperatorType::TB_CONCAT_2_OP: {
+    if (opd_idx == 0) {
       ret = tbrange;
-      break;
+    } else {
+      int dim = op.op_type - type::TBOperatorType::TB_CONCAT_0_OP;
+      std::vector<int> offset(op.output_tensors[0].num_dims, 0);
+      offset[dim] = op.input_tensors[0].dim[dim];
+      ret = ITBRange(
+          tbrange.range_set.offset(offset).truncate(op.output_tensors[0]));
     }
-    case type::TBOperatorType::TB_CONCAT_0_OP:
-    case type::TBOperatorType::TB_CONCAT_1_OP:
-    case type::TBOperatorType::TB_CONCAT_2_OP: {
-      if (opd_idx == 0) {
-        ret = tbrange;
-      } else {
-        int dim = op.op_type - type::TBOperatorType::TB_CONCAT_0_OP;
-        std::vector<int> offset(op.output_tensors[0].num_dims, 0);
-        offset[dim] = op.input_tensors[0].dim[dim];
-        ret = ITBRange(
-            tbrange.range_set.offset(offset).truncate(op.output_tensors[0]));
-      }
-      break;
-    }
-    case type::TBOperatorType::TB_SPLIT_0_OP:
-    case type::TBOperatorType::TB_SPLIT_1_OP:
-    case type::TBOperatorType::TB_SPLIT_2_OP:
-    case type::TBOperatorType::TB_CHUNK_0_OP:
-    case type::TBOperatorType::TB_CHUNK_1_OP:
-    case type::TBOperatorType::TB_CHUNK_2_OP: {
-      assert(opd_idx == 0);
+    break;
+  }
+  case type::TBOperatorType::TB_SPLIT_0_OP:
+  case type::TBOperatorType::TB_SPLIT_1_OP:
+  case type::TBOperatorType::TB_SPLIT_2_OP:
+  case type::TBOperatorType::TB_CHUNK_0_OP:
+  case type::TBOperatorType::TB_CHUNK_1_OP:
+  case type::TBOperatorType::TB_CHUNK_2_OP: {
+    assert(opd_idx == 0);
+    ret = tbrange;
+    break;
+  }
+  case type::TBOperatorType::TB_DIV_OP:
+  case type::TBOperatorType::TB_POW_OP: {
+    if (opd_idx == 0) {
       ret = tbrange;
-      break;
-    }
-    case type::TBOperatorType::TB_DIV_OP:
-    case type::TBOperatorType::TB_POW_OP: {
-      if (opd_idx == 0) {
-        ret = tbrange;
-      } else {
-        assert(opd_idx == 1);
-        ret = ITBRange(
-            tbrange.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
-                .truncate(op.output_tensors[0]));
-      }
-    }
-    case type::TB_MATMUL_OP: {
-      int dim_to_extend = opd_idx == 0 ? op.output_tensors[0].num_dims - 1
-                                       : op.output_tensors[0].num_dims - 2;
-      ret = ITBRange(tbrange.range_set.extend_dim(dim_to_extend)
-                         .truncate(op.output_tensors[0]));
-      break;
-    }
-    case type::TB_RMS_NORM_OP: {
+    } else {
+      assert(opd_idx == 1);
       ret = ITBRange(
           tbrange.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
               .truncate(op.output_tensors[0]));
-      break;
     }
-    case type::TB_FORLOOP_ACCUM_NO_RED_OP: {
-      ret = tbrange.extend_forloop_dim();
-      break;
-    }
-    case type::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
-    case type::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
-    case type::TB_FORLOOP_ACCUM_RED_LD_RMS_OP:
-    case type::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
-              .truncate(op.output_tensors[0]));
-      ret = ret.extend_forloop_dim();
-      break;
-    }
-    case type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
-      ret = tbrange.extend_forloop_dim();
-      break;
-    }
-    case type::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
-              .truncate(op.output_tensors[0]));
-      ret = ret.extend_forloop_dim();
-      break;
-    }
-    case type::TB_INPUT_OP:
-    case type::TB_OUTPUT_OP: {
-      assert(false && "Invalid Operator Type (should be handled elsewhere)");
-    }
-    case type::TB_REDUCTION_0_OP:
-    case type::TB_REDUCTION_1_OP:
-    case type::TB_REDUCTION_2_OP: {
-      int dim = op.op_type - type::TB_REDUCTION_0_OP;
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(dim).truncate(op.output_tensors[0]));
-      break;
-    }
-    case type::TB_REDUCTION_0_TO_DIMX_OP:
-    case type::TB_REDUCTION_1_TO_DIMX_OP:
-    case type::TB_REDUCTION_2_TO_DIMX_OP: {
-      int dim = op.op_type - type::TB_REDUCTION_0_TO_DIMX_OP;
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(dim).truncate(op.output_tensors[0]));
-      break;
-    }
-    case type::TB_REDUCTION_0_MAX_OP:
-    case type::TB_REDUCTION_1_MAX_OP:
-    case type::TB_REDUCTION_2_MAX_OP: {
-      int dim = op.op_type - type::TB_REDUCTION_0_MAX_OP;
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(dim).truncate(op.output_tensors[0]));
-      break;
-    }
-    default:
-      assert(false && "Invalid operator type");
+  }
+  case type::TB_MATMUL_OP: {
+    int dim_to_extend = opd_idx == 0 ? op.output_tensors[0].num_dims - 1
+                                     : op.output_tensors[0].num_dims - 2;
+    ret = ITBRange(tbrange.range_set.extend_dim(dim_to_extend)
+                       .truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::TB_RMS_NORM_OP: {
+    ret =
+        ITBRange(tbrange.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
+                     .truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::TB_FORLOOP_ACCUM_NO_RED_OP: {
+    ret = tbrange.extend_forloop_dim();
+    break;
+  }
+  case type::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
+  case type::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
+  case type::TB_FORLOOP_ACCUM_RED_LD_RMS_OP:
+  case type::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
+    ret =
+        ITBRange(tbrange.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
+                     .truncate(op.output_tensors[0]));
+    ret = ret.extend_forloop_dim();
+    break;
+  }
+  case type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
+    ret = tbrange.extend_forloop_dim();
+    break;
+  }
+  case type::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
+    ret =
+        ITBRange(tbrange.range_set.extend_dim(op.output_tensors[0].num_dims - 1)
+                     .truncate(op.output_tensors[0]));
+    ret = ret.extend_forloop_dim();
+    break;
+  }
+  case type::TB_INPUT_OP:
+  case type::TB_OUTPUT_OP: {
+    assert(false && "Invalid Operator Type (should be handled elsewhere)");
+  }
+  case type::TB_REDUCTION_0_OP:
+  case type::TB_REDUCTION_1_OP:
+  case type::TB_REDUCTION_2_OP: {
+    int dim = op.op_type - type::TB_REDUCTION_0_OP;
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(dim).truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::TB_REDUCTION_0_TO_DIMX_OP:
+  case type::TB_REDUCTION_1_TO_DIMX_OP:
+  case type::TB_REDUCTION_2_TO_DIMX_OP: {
+    int dim = op.op_type - type::TB_REDUCTION_0_TO_DIMX_OP;
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(dim).truncate(op.output_tensors[0]));
+    break;
+  }
+  case type::TB_REDUCTION_0_MAX_OP:
+  case type::TB_REDUCTION_1_MAX_OP:
+  case type::TB_REDUCTION_2_MAX_OP: {
+    int dim = op.op_type - type::TB_REDUCTION_0_MAX_OP;
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(dim).truncate(op.output_tensors[0]));
+    break;
+  }
+  default:
+    assert(false && "Invalid operator type");
   }
   if (ret.range_set.extend_path(op.output_tensors[0].guid)) {
     return ret;
@@ -889,153 +856,151 @@ ITBRange forward_propagate(ITBRange const &tbrange,
 }
 
 ITBRange backward_propagate(ITBRange const &tbrange,
-                            threadblock::TBOperator const &op,
-                            size_t opd_idx) {
+                            threadblock::TBOperator const &op, size_t opd_idx) {
   ITBRange ret;
   switch (op.op_type) {
-    case type::TBOperatorType::TB_EXP_OP:
-    case type::TBOperatorType::TB_SQUARE_OP:
-    case type::TBOperatorType::TB_SQRT_OP:
-    case type::TBOperatorType::TB_SILU_OP:
-    case type::TBOperatorType::TB_GELU_OP:
-    case type::TBOperatorType::TB_RELU_OP:
-    case type::TBOperatorType::TB_SIGMOID_OP:
-    case type::TBOperatorType::TB_LOG_OP:
-    case type::TBOperatorType::TB_CLAMP_OP:
-    case type::TBOperatorType::TB_MUL_SCALAR_OP: {
-      ret = EXP_AS_IDENTITY ? tbrange : ITBRange();
-      break;
-    }
-    case type::TBOperatorType::TB_RMS_NORM_OP: {
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
-              .truncate(op.input_tensors[opd_idx]));
-      break;
-    }
-    case type::TBOperatorType::TB_ADD_OP:
-    case type::TBOperatorType::TB_SUB_OP:
-    case type::TBOperatorType::TB_MUL_OP: {
+  case type::TBOperatorType::TB_EXP_OP:
+  case type::TBOperatorType::TB_SQUARE_OP:
+  case type::TBOperatorType::TB_SQRT_OP:
+  case type::TBOperatorType::TB_SILU_OP:
+  case type::TBOperatorType::TB_GELU_OP:
+  case type::TBOperatorType::TB_RELU_OP:
+  case type::TBOperatorType::TB_SIGMOID_OP:
+  case type::TBOperatorType::TB_LOG_OP:
+  case type::TBOperatorType::TB_CLAMP_OP:
+  case type::TBOperatorType::TB_MUL_SCALAR_OP: {
+    ret = EXP_AS_IDENTITY ? tbrange : ITBRange();
+    break;
+  }
+  case type::TBOperatorType::TB_RMS_NORM_OP: {
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
+            .truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  case type::TBOperatorType::TB_ADD_OP:
+  case type::TBOperatorType::TB_SUB_OP:
+  case type::TBOperatorType::TB_MUL_OP: {
+    ret = tbrange;
+    break;
+  }
+  case type::TBOperatorType::TB_CONCAT_0_OP:
+  case type::TBOperatorType::TB_CONCAT_1_OP:
+  case type::TBOperatorType::TB_CONCAT_2_OP: {
+    if (opd_idx == 0) {
       ret = tbrange;
-      break;
+    } else {
+      int dim = op.op_type - type::TBOperatorType::TB_CONCAT_0_OP;
+      std::vector<int> offset(op.input_tensors[0].num_dims, 0);
+      offset[dim] = -op.input_tensors[0].dim[dim];
+      ret = ITBRange(
+          tbrange.range_set.offset(offset).truncate(op.input_tensors[opd_idx]));
     }
-    case type::TBOperatorType::TB_CONCAT_0_OP:
-    case type::TBOperatorType::TB_CONCAT_1_OP:
-    case type::TBOperatorType::TB_CONCAT_2_OP: {
-      if (opd_idx == 0) {
-        ret = tbrange;
-      } else {
-        int dim = op.op_type - type::TBOperatorType::TB_CONCAT_0_OP;
+    break;
+  }
+  case type::TBOperatorType::TB_SPLIT_0_OP:
+  case type::TBOperatorType::TB_SPLIT_1_OP:
+  case type::TBOperatorType::TB_SPLIT_2_OP:
+  case type::TBOperatorType::TB_CHUNK_0_OP:
+  case type::TBOperatorType::TB_CHUNK_1_OP:
+  case type::TBOperatorType::TB_CHUNK_2_OP: {
+    assert(opd_idx == 0);
+    threadblock::TBSplitOp const &split_op =
+        static_cast<threadblock::TBSplitOp const &>(op);
+    int dim = op.op_type - type::TBOperatorType::TB_SPLIT_0_OP;
+    if (op.op_type >= type::TBOperatorType::TB_CHUNK_0_OP &&
+        op.op_type <= type::TBOperatorType::TB_CHUNK_2_OP) {
+      threadblock::TBChunkOp const &chunk_op =
+          static_cast<threadblock::TBChunkOp const &>(op);
+      dim = op.op_type - type::TBOperatorType::TB_CHUNK_0_OP;
+      ITBRange combined = tbrange;
+      int slice_offset = op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
+      for (size_t i = 1; i < op.output_tensors.size(); ++i) {
         std::vector<int> offset(op.input_tensors[0].num_dims, 0);
-        offset[dim] = -op.input_tensors[0].dim[dim];
-        ret = ITBRange(tbrange.range_set.offset(offset).truncate(
-            op.input_tensors[opd_idx]));
+        offset[dim] = static_cast<int>(i) * slice_offset;
+        combined.combine(ITBRange(
+            tbrange.range_set.offset(offset).truncate(op.input_tensors[0])));
       }
-      break;
+      ret = combined;
+    } else {
+      ITBRange combined = tbrange;
+      std::vector<int> offset(op.input_tensors[0].num_dims, 0);
+      offset[dim] = split_op.split_size;
+      combined.combine(ITBRange(
+          tbrange.range_set.offset(offset).truncate(op.input_tensors[0])));
+      ret = combined;
     }
-    case type::TBOperatorType::TB_SPLIT_0_OP:
-    case type::TBOperatorType::TB_SPLIT_1_OP:
-    case type::TBOperatorType::TB_SPLIT_2_OP:
-    case type::TBOperatorType::TB_CHUNK_0_OP:
-    case type::TBOperatorType::TB_CHUNK_1_OP:
-    case type::TBOperatorType::TB_CHUNK_2_OP: {
-      assert(opd_idx == 0);
-      threadblock::TBSplitOp const &split_op =
-          static_cast<threadblock::TBSplitOp const &>(op);
-      int dim = op.op_type - type::TBOperatorType::TB_SPLIT_0_OP;
-      if (op.op_type >= type::TBOperatorType::TB_CHUNK_0_OP &&
-          op.op_type <= type::TBOperatorType::TB_CHUNK_2_OP) {
-        threadblock::TBChunkOp const &chunk_op =
-            static_cast<threadblock::TBChunkOp const &>(op);
-        dim = op.op_type - type::TBOperatorType::TB_CHUNK_0_OP;
-        ITBRange combined = tbrange;
-        int slice_offset =
-            op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
-        for (size_t i = 1; i < op.output_tensors.size(); ++i) {
-          std::vector<int> offset(op.input_tensors[0].num_dims, 0);
-          offset[dim] = static_cast<int>(i) * slice_offset;
-          combined.combine(ITBRange(tbrange.range_set.offset(offset).truncate(
-              op.input_tensors[0])));
-        }
-        ret = combined;
-      } else {
-        ITBRange combined = tbrange;
-        std::vector<int> offset(op.input_tensors[0].num_dims, 0);
-        offset[dim] = split_op.split_size;
-        combined.combine(ITBRange(tbrange.range_set.offset(offset).truncate(
-            op.input_tensors[0])));
-        ret = combined;
-      }
-      break;
-    }
-    case type::TBOperatorType::TB_DIV_OP:
-    case type::TBOperatorType::TB_POW_OP: {
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
-              .truncate(op.input_tensors[opd_idx]));
-      break;
-    }
-    case type::TB_MATMUL_OP: {
-      int dim_to_extend = opd_idx == 0 ? op.input_tensors[0].num_dims - 1
-                                       : op.input_tensors[1].num_dims - 2;
-      ret = ITBRange(tbrange.range_set.extend_dim(dim_to_extend)
-                         .truncate(op.input_tensors[opd_idx]));
-      break;
-    }
-    case type::TB_FORLOOP_ACCUM_NO_RED_OP: {
-      ret = tbrange.extend_forloop_dim();
-      break;
-    }
-    case type::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
-    case type::TB_FORLOOP_ACCUM_RED_LD_RMS_OP:
-    case type::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
-    case type::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
-              .truncate(op.input_tensors[opd_idx]));
-      ret = ret.extend_forloop_dim();
-      break;
-    }
-    case type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
-      ret = tbrange.extend_forloop_dim();
-      break;
-    }
-    case type::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
-      ret = ITBRange(
-          tbrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
-              .truncate(op.input_tensors[opd_idx]));
-      ret = ret.extend_forloop_dim();
-      break;
-    }
-    case type::TB_INPUT_OP:
-    case type::TB_OUTPUT_OP: {
-      assert(false && "Invalid Operator Type");
-    }
-    case type::TB_REDUCTION_0_OP:
-    case type::TB_REDUCTION_1_OP:
-    case type::TB_REDUCTION_2_OP: {
-      int dim = op.op_type - type::TB_REDUCTION_0_OP;
-      ret = ITBRange(tbrange.range_set.extend_dim(dim).truncate(
-          op.input_tensors[opd_idx]));
-      break;
-    }
-    case type::TB_REDUCTION_0_TO_DIMX_OP:
-    case type::TB_REDUCTION_1_TO_DIMX_OP:
-    case type::TB_REDUCTION_2_TO_DIMX_OP: {
-      int dim = op.op_type - type::TB_REDUCTION_0_TO_DIMX_OP;
-      ret = ITBRange(tbrange.range_set.extend_dim(dim).truncate(
-          op.input_tensors[opd_idx]));
-      break;
-    }
-    case type::TB_REDUCTION_0_MAX_OP:
-    case type::TB_REDUCTION_1_MAX_OP:
-    case type::TB_REDUCTION_2_MAX_OP: {
-      int dim = op.op_type - type::TB_REDUCTION_0_MAX_OP;
-      ret = ITBRange(tbrange.range_set.extend_dim(dim).truncate(
-          op.input_tensors[opd_idx]));
-      break;
-    }
-    default:
-      assert(false && "Invalid operator type");
+    break;
+  }
+  case type::TBOperatorType::TB_DIV_OP:
+  case type::TBOperatorType::TB_POW_OP: {
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
+            .truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  case type::TB_MATMUL_OP: {
+    int dim_to_extend = opd_idx == 0 ? op.input_tensors[0].num_dims - 1
+                                     : op.input_tensors[1].num_dims - 2;
+    ret = ITBRange(tbrange.range_set.extend_dim(dim_to_extend)
+                       .truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  case type::TB_FORLOOP_ACCUM_NO_RED_OP: {
+    ret = tbrange.extend_forloop_dim();
+    break;
+  }
+  case type::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
+  case type::TB_FORLOOP_ACCUM_RED_LD_RMS_OP:
+  case type::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
+  case type::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
+            .truncate(op.input_tensors[opd_idx]));
+    ret = ret.extend_forloop_dim();
+    break;
+  }
+  case type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
+    ret = tbrange.extend_forloop_dim();
+    break;
+  }
+  case type::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(op.input_tensors[opd_idx].num_dims - 1)
+            .truncate(op.input_tensors[opd_idx]));
+    ret = ret.extend_forloop_dim();
+    break;
+  }
+  case type::TB_INPUT_OP:
+  case type::TB_OUTPUT_OP: {
+    assert(false && "Invalid Operator Type");
+  }
+  case type::TB_REDUCTION_0_OP:
+  case type::TB_REDUCTION_1_OP:
+  case type::TB_REDUCTION_2_OP: {
+    int dim = op.op_type - type::TB_REDUCTION_0_OP;
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(dim).truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  case type::TB_REDUCTION_0_TO_DIMX_OP:
+  case type::TB_REDUCTION_1_TO_DIMX_OP:
+  case type::TB_REDUCTION_2_TO_DIMX_OP: {
+    int dim = op.op_type - type::TB_REDUCTION_0_TO_DIMX_OP;
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(dim).truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  case type::TB_REDUCTION_0_MAX_OP:
+  case type::TB_REDUCTION_1_MAX_OP:
+  case type::TB_REDUCTION_2_MAX_OP: {
+    int dim = op.op_type - type::TB_REDUCTION_0_MAX_OP;
+    ret = ITBRange(
+        tbrange.range_set.extend_dim(dim).truncate(op.input_tensors[opd_idx]));
+    break;
+  }
+  default:
+    assert(false && "Invalid operator type");
   }
   if (ret.range_set.extend_path(op.input_tensors[opd_idx].guid)) {
     return ret;
@@ -1046,28 +1011,27 @@ ITBRange backward_propagate(ITBRange const &tbrange,
 
 ITBRange multiplicative_interact(ITBRange const &range,
                                  threadblock::TBOperator const &op,
-                                 size_t opd_idx_from,
-                                 size_t opd_idx_to) {
+                                 size_t opd_idx_from, size_t opd_idx_to) {
   ITBRange ret;
   switch (op.op_type) {
-    case type::TBOperatorType::TB_MUL_OP: {
-      if (opd_idx_from != opd_idx_to) {
-        ret = range;
-      }
-      break;
+  case type::TBOperatorType::TB_MUL_OP: {
+    if (opd_idx_from != opd_idx_to) {
+      ret = range;
     }
-    case type::TBOperatorType::TB_MATMUL_OP: {
-      if (opd_idx_from != opd_idx_to) {
-        int num_dims = op.input_tensors[opd_idx_to].num_dims;
-        int dim_to_extend = opd_idx_to == 0 ? num_dims - 2 : num_dims - 1;
-        ret = ITBRange(range.range_set.transpose(num_dims - 2, num_dims - 1)
-                           .extend_dim(dim_to_extend)
-                           .truncate(op.input_tensors[opd_idx_to]));
-      }
-      break;
+    break;
+  }
+  case type::TBOperatorType::TB_MATMUL_OP: {
+    if (opd_idx_from != opd_idx_to) {
+      int num_dims = op.input_tensors[opd_idx_to].num_dims;
+      int dim_to_extend = opd_idx_to == 0 ? num_dims - 2 : num_dims - 1;
+      ret = ITBRange(range.range_set.transpose(num_dims - 2, num_dims - 1)
+                         .extend_dim(dim_to_extend)
+                         .truncate(op.input_tensors[opd_idx_to]));
     }
-    default:
-      return ITBRange();
+    break;
+  }
+  default:
+    return ITBRange();
   }
   if (ret.range_set.extend_path(op.input_tensors[opd_idx_to].guid)) {
     return ret;
@@ -1092,8 +1056,8 @@ static bool is_tb_chunk_op(type::TBOperatorType op_type) {
 }
 
 std::vector<ITBRange>
-    forward_propagate(std::vector<ITBRange> const &input_ranges,
-                      threadblock::TBOperator const &op) {
+forward_propagate(std::vector<ITBRange> const &input_ranges,
+                  threadblock::TBOperator const &op) {
   ITBRange output_range;
   for (size_t i = 0; i < input_ranges.size(); ++i) {
     output_range.combine(forward_propagate(input_ranges[i], op, i));
@@ -1106,26 +1070,25 @@ std::vector<ITBRange>
     threadblock::TBSplitOp const &split_op =
         static_cast<threadblock::TBSplitOp const &>(op);
     int dim = op.op_type - type::TBOperatorType::TB_SPLIT_0_OP;
-    ITBRange first_range(
-        output_range.range_set.truncate(op.output_tensors[0]));
+    ITBRange first_range(output_range.range_set.truncate(op.output_tensors[0]));
     std::vector<int> offset(op.output_tensors[0].num_dims, 0);
     offset[dim] = split_op.split_size;
-    ITBRange second_range(output_range.range_set.offset(offset).truncate(
-        op.output_tensors[1]));
+    ITBRange second_range(
+        output_range.range_set.offset(offset).truncate(op.output_tensors[1]));
     return {first_range, second_range};
   }
   if (is_tb_chunk_op(op.op_type)) {
     threadblock::TBChunkOp const &chunk_op =
         static_cast<threadblock::TBChunkOp const &>(op);
     int dim = op.op_type - type::TBOperatorType::TB_CHUNK_0_OP;
-    int slice_offset =
-        op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
+    int slice_offset = op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
     std::vector<ITBRange> output_ranges;
     for (size_t i = 0; i < op.output_tensors.size(); ++i) {
       std::vector<int> offset(op.output_tensors[i].num_dims, 0);
       offset[dim] = static_cast<int>(i) * slice_offset;
-      output_ranges.push_back(ITBRange(
-          output_range.range_set.offset(offset).truncate(op.output_tensors[i])));
+      output_ranges.push_back(
+          ITBRange(output_range.range_set.offset(offset).truncate(
+              op.output_tensors[i])));
     }
     return output_ranges;
   }
@@ -1133,8 +1096,8 @@ std::vector<ITBRange>
 }
 
 std::vector<ITBRange>
-    backward_propagate(std::vector<ITBRange> const &output_ranges,
-                       threadblock::TBOperator const &op) {
+backward_propagate(std::vector<ITBRange> const &output_ranges,
+                   threadblock::TBOperator const &op) {
   ITBRange combined_output;
   if (is_tb_reduction_max_op(op.op_type)) {
     for (ITBRange const &output_range : output_ranges) {
@@ -1155,8 +1118,7 @@ std::vector<ITBRange>
     threadblock::TBChunkOp const &chunk_op =
         static_cast<threadblock::TBChunkOp const &>(op);
     int dim = op.op_type - type::TBOperatorType::TB_CHUNK_0_OP;
-    int slice_offset =
-        op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
+    int slice_offset = op.input_tensors[0].dim[dim] / chunk_op.chunk_size;
     combined_output = output_ranges[0];
     for (size_t i = 1; i < output_ranges.size(); ++i) {
       std::vector<int> offset(op.input_tensors[0].num_dims, 0);
@@ -1177,8 +1139,8 @@ std::vector<ITBRange>
 }
 
 std::vector<ITBRange>
-    multiplicative_interact(std::vector<ITBRange> const &input_ranges,
-                            threadblock::TBOperator const &op) {
+multiplicative_interact(std::vector<ITBRange> const &input_ranges,
+                        threadblock::TBOperator const &op) {
   std::vector<ITBRange> interacted_ranges(input_ranges.size());
   for (size_t from = 0; from < op.input_tensors.size(); ++from) {
     for (size_t to = 0; to < op.input_tensors.size(); ++to) {
@@ -1321,13 +1283,9 @@ void range_propagate_forward(
       auto const &input_op = static_cast<threadblock::TBInputOp const *>(op);
       tb_forward_ranges[input_op->output_tensors[0].guid].combine(
           propagate_from_dtensor_to_stensor(
-              forward_ranges[input_op->dtensor.guid],
-              input_op->dtensor,
-              input_op->output_tensors[0],
-              graph.grid_dim,
-              input_op->input_map,
-              input_op->forloop_dim,
-              graph.forloop_range));
+              forward_ranges[input_op->dtensor.guid], input_op->dtensor,
+              input_op->output_tensors[0], graph.grid_dim, input_op->input_map,
+              input_op->forloop_dim, graph.forloop_range));
     }
   }
   range_propagate_forward(tb_forward_ranges, graph);
@@ -1337,11 +1295,8 @@ void range_propagate_forward(
       forward_ranges[output_op->dtensor.guid].combine(
           propagate_from_stensor_to_dtensor(
               tb_forward_ranges[output_op->input_tensors[0].guid],
-              output_op->dtensor,
-              output_op->input_tensors[0],
-              graph.grid_dim,
-              output_op->output_map,
-              output_op->forloop_dim,
+              output_op->dtensor, output_op->input_tensors[0], graph.grid_dim,
+              output_op->output_map, output_op->forloop_dim,
               graph.forloop_range));
     }
   }
@@ -1356,12 +1311,9 @@ void range_propagate_backward(
       auto const &output_op = static_cast<threadblock::TBOutputOp const *>(op);
       tb_backward_ranges[output_op->input_tensors[0].guid].combine(
           propagate_from_dtensor_to_stensor(
-              backward_ranges[output_op->dtensor.guid],
-              output_op->dtensor,
-              output_op->input_tensors[0],
-              graph.grid_dim,
-              output_op->output_map,
-              output_op->forloop_dim,
+              backward_ranges[output_op->dtensor.guid], output_op->dtensor,
+              output_op->input_tensors[0], graph.grid_dim,
+              output_op->output_map, output_op->forloop_dim,
               graph.forloop_range));
     }
   }
@@ -1372,12 +1324,8 @@ void range_propagate_backward(
       backward_ranges[input_op->dtensor.guid].combine(
           propagate_from_stensor_to_dtensor(
               tb_backward_ranges[input_op->output_tensors[0].guid],
-              input_op->dtensor,
-              input_op->output_tensors[0],
-              graph.grid_dim,
-              input_op->input_map,
-              input_op->forloop_dim,
-              graph.forloop_range));
+              input_op->dtensor, input_op->output_tensors[0], graph.grid_dim,
+              input_op->input_map, input_op->forloop_dim, graph.forloop_range));
     }
   }
 }
@@ -1393,9 +1341,9 @@ void interact_range_propagate(
 }
 
 std::unordered_map<size_t, IKNRange>
-    range_propagate(std::unordered_map<size_t, IKNRange> &forward_ranges,
-                    kernel::Graph const &graph,
-                    std::shared_ptr<threadblock::Graph const> tb_graph) {
+range_propagate(std::unordered_map<size_t, IKNRange> &forward_ranges,
+                kernel::Graph const &graph,
+                std::shared_ptr<threadblock::Graph const> tb_graph) {
   range_propagate_forward(forward_ranges, graph);
   std::unordered_map<size_t, IKNRange> backward_ranges;
   if (tb_graph) {
@@ -1438,7 +1386,7 @@ bool check_range(std::vector<std::pair<size_t, IKNRange>> const &init_ranges,
 }
 
 std::vector<std::pair<size_t, IKNRange>>
-    get_init_ranges(kernel::Graph const &graph) {
+get_init_ranges(kernel::Graph const &graph) {
 
   auto get_points = [](kernel::DTensor const &dtensor) {
     std::vector<std::vector<int>> points;
@@ -1470,9 +1418,9 @@ std::vector<std::pair<size_t, IKNRange>>
 }
 
 std::vector<IKNRange>
-    get_interact_ranges(std::pair<size_t, IKNRange> const &init_range,
-                        kernel::Graph const &graph,
-                        std::shared_ptr<threadblock::Graph const> tb_graph) {
+get_interact_ranges(std::pair<size_t, IKNRange> const &init_range,
+                    kernel::Graph const &graph,
+                    std::shared_ptr<threadblock::Graph const> tb_graph) {
   std::unordered_map<size_t, IKNRange> forward_ranges;
   forward_ranges[graph.operators[init_range.first]->output_tensors[0].guid] =
       init_range.second;
@@ -1489,10 +1437,10 @@ std::vector<IKNRange>
   return interact_ranges;
 }
 
-std::vector<std::vector<IKNRange>> get_interact_ranges(
-    std::vector<std::pair<size_t, IKNRange>> const &init_ranges,
-    kernel::Graph const &graph,
-    std::shared_ptr<threadblock::Graph const> tb_graph) {
+std::vector<std::vector<IKNRange>>
+get_interact_ranges(std::vector<std::pair<size_t, IKNRange>> const &init_ranges,
+                    kernel::Graph const &graph,
+                    std::shared_ptr<threadblock::Graph const> tb_graph) {
   return vector_map(init_ranges,
                     [&](std::pair<size_t, IKNRange> const &init_range) {
                       return get_interact_ranges(init_range, graph, tb_graph);

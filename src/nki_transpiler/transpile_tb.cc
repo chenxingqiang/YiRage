@@ -34,75 +34,75 @@ namespace kn = yirage::kernel;
 namespace tb = yirage::threadblock;
 namespace ty = yirage::type;
 
+using std::string;
 using yirage::transpiler::CodeKeeper;
 using yirage::transpiler::fmt;
 using yirage::transpiler::map;
-using std::string;
 
 namespace {
 // Todo: Remove the code duplication.
 string ugraph_tboperator_type_to_nki(ty::TBOperatorType const type) {
   switch (type) {
-    case ty::TB_EXP_OP:
-      return "nl.exp";
-    case ty::TB_SILU_OP:
-      return "nl.silu";
-    case ty::TB_SQUARE_OP:
-      return "nl.square";
-    case ty::TB_SQRT_OP:
-      return "nl.sqrt";
-    case ty::TB_RELU_OP:
-      return "nl.relu";
-    case ty::TB_CLAMP_OP:
-      return "nl.clamp";
-    case ty::TB_MUL_SCALAR_OP:
-      return "nl.multiply";
-    case ty::TB_ADD_OP:
-      return "nl.add";
-    case ty::TB_MUL_OP:
-      return "nl.multiply";
-    case ty::TB_DIV_OP:
-      return "nl.divide";
-    case ty::TB_SUB_OP:
-      return "nl.subtract";
-    case ty::TB_POW_OP:
-      return "nl.power";
-    default:
-      assert(false);
+  case ty::TB_EXP_OP:
+    return "nl.exp";
+  case ty::TB_SILU_OP:
+    return "nl.silu";
+  case ty::TB_SQUARE_OP:
+    return "nl.square";
+  case ty::TB_SQRT_OP:
+    return "nl.sqrt";
+  case ty::TB_RELU_OP:
+    return "nl.relu";
+  case ty::TB_CLAMP_OP:
+    return "nl.clamp";
+  case ty::TB_MUL_SCALAR_OP:
+    return "nl.multiply";
+  case ty::TB_ADD_OP:
+    return "nl.add";
+  case ty::TB_MUL_OP:
+    return "nl.multiply";
+  case ty::TB_DIV_OP:
+    return "nl.divide";
+  case ty::TB_SUB_OP:
+    return "nl.subtract";
+  case ty::TB_POW_OP:
+    return "nl.power";
+  default:
+    assert(false);
   }
 }
 string ugraph_knoperator_type_to_nki(ty::KNOperatorType const type) {
   switch (type) {
-    case ty::KN_EXP_OP:
-      return "nl.exp";
-    case ty::KN_SILU_OP:
-      return "nl.silu";
-    case ty::KN_SQUARE_OP:
-      return "nl.square";
-    case ty::KN_SQRT_OP:
-      return "nl.sqrt";
-    case ty::KN_RELU_OP:
-      return "nl.relu";
-    case ty::KN_CLAMP_OP:
-      return "nl.clamp";
-    case ty::KN_MUL_SCALAR_OP:
-      return "nl.multiply";
-    case ty::KN_ADD_OP:
-      return "nl.add";
-    case ty::KN_MUL_OP:
-      return "nl.multiply";
-    case ty::KN_DIV_OP:
-      return "nl.divide";
-    case ty::KN_POW_OP:
-      return "nl.power";
-    default:
-      assert(false);
+  case ty::KN_EXP_OP:
+    return "nl.exp";
+  case ty::KN_SILU_OP:
+    return "nl.silu";
+  case ty::KN_SQUARE_OP:
+    return "nl.square";
+  case ty::KN_SQRT_OP:
+    return "nl.sqrt";
+  case ty::KN_RELU_OP:
+    return "nl.relu";
+  case ty::KN_CLAMP_OP:
+    return "nl.clamp";
+  case ty::KN_MUL_SCALAR_OP:
+    return "nl.multiply";
+  case ty::KN_ADD_OP:
+    return "nl.add";
+  case ty::KN_MUL_OP:
+    return "nl.multiply";
+  case ty::KN_DIV_OP:
+    return "nl.divide";
+  case ty::KN_POW_OP:
+    return "nl.power";
+  default:
+    assert(false);
   }
 }
 
 } // namespace
 NKICustomOPTranspileResult
-    NKITranspiler::transpile_kn_custom_op(kn::KNCustomizedOp const *op) {
+NKITranspiler::transpile_kn_custom_op(kn::KNCustomizedOp const *op) {
   tb::Graph const &g = op->bgraph;
   int cur_custom_kernel_idx = nki_custom_kernel_idx_counter++;
   string func_name = fmt("custom_kernel_$", cur_custom_kernel_idx);
@@ -112,8 +112,7 @@ NKICustomOPTranspileResult
   // Generate code prologue
   CodeKeeper code;
   code.e("@nki.jit");
-  code.e("def $($):",
-         func_name,
+  code.e("def $($):", func_name,
          map<kn::DTensor, string>(op->input_tensors,
                                   [](kn::DTensor const &dtensor) -> string {
                                     return get_tensor_variable_name(dtensor);
@@ -127,12 +126,9 @@ NKICustomOPTranspileResult
       tb::TBOutputOp const *output_op =
           static_cast<tb::TBOutputOp const *>(tb_op);
       std::string tensor_id = fmt("dtensor$", output_op->dtensor.guid);
-      code.e("$ = $",
-             tensor_id,
-             allocate_nki_tensor(output_op->dtensor,
-                                 -1,
-                                 NKITensorInitializer::NONE,
-                                 "nl.shared_hbm"));
+      code.e("$ = $", tensor_id,
+             allocate_nki_tensor(output_op->dtensor, -1,
+                                 NKITensorInitializer::NONE, "nl.shared_hbm"));
       return_tensors.push_back(tensor_id);
     }
   }
@@ -167,12 +163,9 @@ NKICustomOPTranspileResult
       for (int i = 0; i < stensor.num_dims - 2; i++) {
         assert(stensor.dim[i] == 1);
       }
-      code.e("$ = $",
-             get_tensor_variable_name(stensor),
-             allocate_nki_tensor(stensor,
-                                 meta.partition_dim,
-                                 NKITensorInitializer::ZERO,
-                                 "nl.sbuf"));
+      code.e("$ = $", get_tensor_variable_name(stensor),
+             allocate_nki_tensor(stensor, meta.partition_dim,
+                                 NKITensorInitializer::ZERO, "nl.sbuf"));
     }
   }
   if (g.forloop_range > 1) {
@@ -191,259 +184,244 @@ NKICustomOPTranspileResult
       continue;
     }
     switch (tb_op->op_type) {
-      case type::TB_INPUT_OP: {
-        tb::TBInputOp const *input_op =
-            static_cast<tb::TBInputOp const *>(tb_op);
-        kn::DTensor const &dtensor = input_op->dtensor;
-        tb::STensor const &stensor = input_op->output_tensors.at(0);
-        STensorMeta meta = stensor_metas.at(stensor.guid);
-        // Assert that only the last two dims can have size larger than 1
-        for (int i = 0; i < stensor.num_dims - 2; i++) {
-          assert(stensor.dim[i] == 1);
-        }
-        bool transposed = meta.partition_dim == stensor.num_dims - 1;
-        int partition_dim_degree =
-            get_partition_dimension_degree(stensor, meta.partition_dim);
-        int partition_dim_size =
-            get_partition_dimension_size(stensor, meta.partition_dim);
-        code.e("$ = $",
-               get_tensor_variable_name(stensor),
-               allocate_nki_tensor(stensor,
-                                   meta.partition_dim,
-                                   NKITensorInitializer::NONE,
-                                   "nl.sbuf"));
-        code.e("for idx in nl.affine_range($):", partition_dim_degree);
-        code.inc_indent();
-        std::vector<std::string> range_for_each_dim;
+    case type::TB_INPUT_OP: {
+      tb::TBInputOp const *input_op = static_cast<tb::TBInputOp const *>(tb_op);
+      kn::DTensor const &dtensor = input_op->dtensor;
+      tb::STensor const &stensor = input_op->output_tensors.at(0);
+      STensorMeta meta = stensor_metas.at(stensor.guid);
+      // Assert that only the last two dims can have size larger than 1
+      for (int i = 0; i < stensor.num_dims - 2; i++) {
+        assert(stensor.dim[i] == 1);
+      }
+      bool transposed = meta.partition_dim == stensor.num_dims - 1;
+      int partition_dim_degree =
+          get_partition_dimension_degree(stensor, meta.partition_dim);
+      int partition_dim_size =
+          get_partition_dimension_size(stensor, meta.partition_dim);
+      code.e("$ = $", get_tensor_variable_name(stensor),
+             allocate_nki_tensor(stensor, meta.partition_dim,
+                                 NKITensorInitializer::NONE, "nl.sbuf"));
+      code.e("for idx in nl.affine_range($):", partition_dim_degree);
+      code.inc_indent();
+      std::vector<std::string> range_for_each_dim;
 
-        int3 imap = input_op->input_map;
-        int forloop_dim = input_op->forloop_dim;
-        for (int i = 0; i < stensor.num_dims; i++) {
-          std::vector<std::string> index_terms;
-          for (int j = 0; j < 3; ++j) {
-            if (to_vector(imap)[j] == i) {
-              int scale_factor = stensor.dim[i];
-              if (forloop_dim == i) {
-                scale_factor *= g.forloop_range;
-              }
-              index_terms.push_back(
-                  fmt("$ * $", SPMD_iterators[j], scale_factor));
+      int3 imap = input_op->input_map;
+      int forloop_dim = input_op->forloop_dim;
+      for (int i = 0; i < stensor.num_dims; i++) {
+        std::vector<std::string> index_terms;
+        for (int j = 0; j < 3; ++j) {
+          if (to_vector(imap)[j] == i) {
+            int scale_factor = stensor.dim[i];
+            if (forloop_dim == i) {
+              scale_factor *= g.forloop_range;
+            }
+            index_terms.push_back(
+                fmt("$ * $", SPMD_iterators[j], scale_factor));
+          }
+        }
+        if (forloop_dim == i) {
+          index_terms.push_back(fmt("i * $", stensor.dim[i]));
+        }
+        int range_size = stensor.dim[i];
+        if (meta.partition_dim == i) {
+          index_terms.push_back(fmt("idx * $", partition_dim_size));
+          range_size = partition_dim_size;
+        }
+        // if (i == stensor.num_dims - 2) {
+        //   index_terms.push_back(fmt("nl.arange($)[:, None]", range_size));
+        // } else if (i == stensor.num_dims - 1) {
+        //   index_terms.push_back(fmt("nl.arange($)[None, :]", range_size));
+        // }
+        std::string index = str_join(index_terms, "+", "0");
+        if (i >= stensor.num_dims - 2) {
+          index = get_dim_start_length(index, range_size);
+        }
+        range_for_each_dim.push_back(index);
+      }
+      std::string range = str_join(range_for_each_dim, ", ");
+
+      code.e("$[:,idx,:] = $($[$])", get_tensor_variable_name(stensor),
+             transposed ? "nl.load_transpose2d" : "nl.load",
+             get_tensor_variable_name(dtensor), range);
+      code.dec_indent();
+      break;
+    }
+    case type::TB_OUTPUT_OP: {
+      assert(false && "Cannot have output op before forloop_accum");
+      break;
+    }
+    case type::TB_MATMUL_OP: {
+      tb::STensor const &input0 = tb_op->input_tensors.at(0);
+      tb::STensor const &input1 = tb_op->input_tensors.at(1);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input0.guid);
+      STensorMeta meta1 = stensor_metas.at(input1.guid);
+      STensorMeta meta2 = stensor_metas.at(output.guid);
+      std::string operand0 = fmt("stensor$", input0.guid);
+      std::string operand1 = fmt("stensor$", input1.guid);
+      int num_dims = input0.num_dims;
+
+      // Support N-dimensional tensors by treating them as batched matmul
+      // For ND tensors: [..., M, K] @ [..., K, N] -> [..., M, N]
+      // The batch dimensions are handled by NKI's tensor engine
+      if (num_dims > 2) {
+        // ND matmul: collapse batch dimensions
+        code.e("# ND matmul: treating first $ dims as batch", num_dims - 2);
+        // Reshape for NKI: (batch, M, K) @ (batch, K, N)
+        int batch_size = 1;
+        for (int d = 0; d < num_dims - 2; ++d) {
+          batch_size *= input0.dim[d];
+        }
+        code.e("# Effective batch size: $", batch_size);
+      } else if (num_dims < 2) {
+        // Handle 1D case as vector operation
+        code.e("# 1D tensor: treating as row vector");
+      }
+
+      std::string accumulator = [&](tb::STensor const &stensor) {
+        for (tb::TBOperator *op : g.operators) {
+          if (op->op_type == type::TB_FORLOOP_ACCUM_NO_RED_OP) {
+            if (op->input_tensors[0].guid == stensor.guid) {
+              return get_tensor_variable_name(op->output_tensors[0]);
             }
           }
-          if (forloop_dim == i) {
-            index_terms.push_back(fmt("i * $", stensor.dim[i]));
-          }
-          int range_size = stensor.dim[i];
-          if (meta.partition_dim == i) {
-            index_terms.push_back(fmt("idx * $", partition_dim_size));
-            range_size = partition_dim_size;
-          }
-          // if (i == stensor.num_dims - 2) {
-          //   index_terms.push_back(fmt("nl.arange($)[:, None]", range_size));
-          // } else if (i == stensor.num_dims - 1) {
-          //   index_terms.push_back(fmt("nl.arange($)[None, :]", range_size));
-          // }
-          std::string index = str_join(index_terms, "+", "0");
-          if (i >= stensor.num_dims - 2) {
-            index = get_dim_start_length(index, range_size);
-          }
-          range_for_each_dim.push_back(index);
         }
-        std::string range = str_join(range_for_each_dim, ", ");
+        return std::string("");
+      }(output);
+      if (accumulator.empty()) {
+        code.e("$ = $", fmt("stensor$", output.guid),
+               tiled_matmul_function().get_invocation({
+                   operand0,
+                   operand1,
+                   get_python_literal(meta0.partition_dim == 1),
+                   get_python_literal(meta1.partition_dim == 1),
+                   "dtype",
+               }));
+      } else {
+        code.e(tiled_matmul_accum_function().get_invocation({
+            operand0,
+            operand1,
+            accumulator,
+            get_python_literal(meta0.partition_dim == 1),
+        }));
+      }
+      break;
+    }
+    case type::TB_FORLOOP_ACCUM_NO_RED_OP: {
+      tb::STensor const &input = tb_op->input_tensors.at(0);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input.guid);
+      STensorMeta meta1 = stensor_metas.at(output.guid);
+      assert(input.num_dims == output.num_dims);
+      if (input.owner_op->op_type != type::TB_MATMUL_OP) {
+        code.e("$ += $", fmt("stensor$", output.guid),
+               fmt("stensor$", input.guid));
+      }
+      break;
+    }
+    case type::TB_EXP_OP:
+    case type::TB_SILU_OP:
+    case type::TB_SQUARE_OP:
+    case type::TB_SQRT_OP:
+    case type::TB_MUL_SCALAR_OP: {
+      tb::STensor const &input = tb_op->input_tensors.at(0);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input.guid);
+      STensorMeta meta1 = stensor_metas.at(output.guid);
+      assert(input.num_dims == output.num_dims);
+      string optional_second_operand = "";
+      if (tb_op->op_type == type::TB_MUL_SCALAR_OP) {
+        tb::TBElementUnaryOp *unary =
+            static_cast<tb::TBElementUnaryOp *>(tb_op);
+        optional_second_operand = fmt(", $", unary->scalar);
+      }
+      string first_operand = get_tensor_variable_name(input);
+      if (meta0.partition_dim != meta1.partition_dim) {
+        // Need a transpose before elementwise
+        first_operand =
+            tiled_transpose_function().get_invocation({first_operand});
+      }
+      code.e("$ = $($$)", fmt("stensor$", output.guid),
+             ugraph_tboperator_type_to_nki(tb_op->op_type), first_operand,
+             optional_second_operand);
+      break;
+    }
+    case type::TB_ADD_OP:
+    case type::TB_MUL_OP:
+    case type::TB_DIV_OP:
+    case type::TB_SUB_OP:
+    case type::TB_POW_OP: {
+      tb::STensor const &input0 = tb_op->input_tensors.at(0);
+      tb::STensor const &input1 = tb_op->input_tensors.at(1);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input0.guid);
+      STensorMeta meta1 = stensor_metas.at(input1.guid);
+      STensorMeta meta2 = stensor_metas.at(output.guid);
+      assert(input0.num_dims == input1.num_dims);
+      assert(input1.num_dims == output.num_dims);
+      string first_operand = get_tensor_variable_name(input0);
+      string second_operand = get_tensor_variable_name(input1);
+      if (meta0.partition_dim != meta2.partition_dim) {
+        first_operand =
+            tiled_transpose_function().get_invocation({first_operand});
+      }
+      if (meta1.partition_dim != meta2.partition_dim) {
+        second_operand =
+            tiled_transpose_function().get_invocation({second_operand});
+      }
+      code.e("$ = $($, $)", get_tensor_variable_name(output),
+             ugraph_tboperator_type_to_nki(tb_op->op_type), first_operand,
+             second_operand);
+      break;
+    }
+    case type::TB_REDUCTION_0_OP:
+    case type::TB_REDUCTION_1_OP:
+    case type::TB_REDUCTION_2_OP: {
+      // May need to recompute dim size since we may omit leading dims
+      int reduc_dim = tb_op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
+                          ? tb_op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
+                          : tb_op->op_type - type::TB_REDUCTION_0_OP;
+      tb::STensor const &input = tb_op->input_tensors.at(0);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input.guid);
+      STensorMeta meta1 = stensor_metas.at(output.guid);
 
-        code.e("$[:,idx,:] = $($[$])",
-               get_tensor_variable_name(stensor),
-               transposed ? "nl.load_transpose2d" : "nl.load",
-               get_tensor_variable_name(dtensor),
-               range);
-        code.dec_indent();
-        break;
+      // Handle partition dim changes during reduction
+      // When reducing along partition dim, output partition dim shifts
+      bool partition_dim_changed = (meta0.partition_dim != meta1.partition_dim);
+      if (partition_dim_changed) {
+        code.e("# Note: partition dim changes from $ to $ during reduction",
+               meta0.partition_dim, meta1.partition_dim);
       }
-      case type::TB_OUTPUT_OP: {
-        assert(false && "Cannot have output op before forloop_accum");
-        break;
+
+      int num_dims = input.num_dims;
+      assert(input.num_dims == output.num_dims);
+      assert(0 <= reduc_dim && reduc_dim < num_dims);
+
+      // Map reduction dimension to NKI axis
+      // NKI uses axis=0 for partition dimension, axis=1 for free dimension
+      int nki_axis = (reduc_dim == meta0.partition_dim) ? 0 : 1;
+
+      if (reduc_dim == num_dims - 2) {
+        code.e("$ = nl.sum($, axis=$, keepdims=True)",
+               fmt("stensor$", output.guid), fmt("stensor$", input.guid),
+               nki_axis);
+      } else if (reduc_dim == num_dims - 1) {
+        code.e("$ = nl.sum($, axis=$, keepdims=True)",
+               fmt("stensor$", output.guid), fmt("stensor$", input.guid),
+               nki_axis);
+      } else {
+        // Support reduction along any dimension for ND tensors
+        code.e("# Reducing along dimension $", reduc_dim);
+        code.e("$ = nl.sum($, axis=$, keepdims=True)",
+               fmt("stensor$", output.guid), fmt("stensor$", input.guid),
+               nki_axis);
       }
-      case type::TB_MATMUL_OP: {
-        tb::STensor const &input0 = tb_op->input_tensors.at(0);
-        tb::STensor const &input1 = tb_op->input_tensors.at(1);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input0.guid);
-        STensorMeta meta1 = stensor_metas.at(input1.guid);
-        STensorMeta meta2 = stensor_metas.at(output.guid);
-        std::string operand0 = fmt("stensor$", input0.guid);
-        std::string operand1 = fmt("stensor$", input1.guid);
-        int num_dims = input0.num_dims;
-        
-        // Support N-dimensional tensors by treating them as batched matmul
-        // For ND tensors: [..., M, K] @ [..., K, N] -> [..., M, N]
-        // The batch dimensions are handled by NKI's tensor engine
-        if (num_dims > 2) {
-          // ND matmul: collapse batch dimensions
-          code.e("# ND matmul: treating first $ dims as batch", num_dims - 2);
-          // Reshape for NKI: (batch, M, K) @ (batch, K, N)
-          int batch_size = 1;
-          for (int d = 0; d < num_dims - 2; ++d) {
-            batch_size *= input0.dim[d];
-          }
-          code.e("# Effective batch size: $", batch_size);
-        } else if (num_dims < 2) {
-          // Handle 1D case as vector operation
-          code.e("# 1D tensor: treating as row vector");
-        }
-        
-        std::string accumulator = [&](tb::STensor const &stensor) {
-          for (tb::TBOperator *op : g.operators) {
-            if (op->op_type == type::TB_FORLOOP_ACCUM_NO_RED_OP) {
-              if (op->input_tensors[0].guid == stensor.guid) {
-                return get_tensor_variable_name(op->output_tensors[0]);
-              }
-            }
-          }
-          return std::string("");
-        }(output);
-        if (accumulator.empty()) {
-          code.e("$ = $",
-                 fmt("stensor$", output.guid),
-                 tiled_matmul_function().get_invocation({
-                     operand0,
-                     operand1,
-                     get_python_literal(meta0.partition_dim == 1),
-                     get_python_literal(meta1.partition_dim == 1),
-                     "dtype",
-                 }));
-        } else {
-          code.e(tiled_matmul_accum_function().get_invocation({
-              operand0,
-              operand1,
-              accumulator,
-              get_python_literal(meta0.partition_dim == 1),
-          }));
-        }
-        break;
-      }
-      case type::TB_FORLOOP_ACCUM_NO_RED_OP: {
-        tb::STensor const &input = tb_op->input_tensors.at(0);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input.guid);
-        STensorMeta meta1 = stensor_metas.at(output.guid);
-        assert(input.num_dims == output.num_dims);
-        if (input.owner_op->op_type != type::TB_MATMUL_OP) {
-          code.e("$ += $",
-                 fmt("stensor$", output.guid),
-                 fmt("stensor$", input.guid));
-        }
-        break;
-      }
-      case type::TB_EXP_OP:
-      case type::TB_SILU_OP:
-      case type::TB_SQUARE_OP:
-      case type::TB_SQRT_OP:
-      case type::TB_MUL_SCALAR_OP: {
-        tb::STensor const &input = tb_op->input_tensors.at(0);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input.guid);
-        STensorMeta meta1 = stensor_metas.at(output.guid);
-        assert(input.num_dims == output.num_dims);
-        string optional_second_operand = "";
-        if (tb_op->op_type == type::TB_MUL_SCALAR_OP) {
-          tb::TBElementUnaryOp *unary =
-              static_cast<tb::TBElementUnaryOp *>(tb_op);
-          optional_second_operand = fmt(", $", unary->scalar);
-        }
-        string first_operand = get_tensor_variable_name(input);
-        if (meta0.partition_dim != meta1.partition_dim) {
-          // Need a transpose before elementwise
-          first_operand =
-              tiled_transpose_function().get_invocation({first_operand});
-        }
-        code.e("$ = $($$)",
-               fmt("stensor$", output.guid),
-               ugraph_tboperator_type_to_nki(tb_op->op_type),
-               first_operand,
-               optional_second_operand);
-        break;
-      }
-      case type::TB_ADD_OP:
-      case type::TB_MUL_OP:
-      case type::TB_DIV_OP:
-      case type::TB_SUB_OP:
-      case type::TB_POW_OP: {
-        tb::STensor const &input0 = tb_op->input_tensors.at(0);
-        tb::STensor const &input1 = tb_op->input_tensors.at(1);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input0.guid);
-        STensorMeta meta1 = stensor_metas.at(input1.guid);
-        STensorMeta meta2 = stensor_metas.at(output.guid);
-        assert(input0.num_dims == input1.num_dims);
-        assert(input1.num_dims == output.num_dims);
-        string first_operand = get_tensor_variable_name(input0);
-        string second_operand = get_tensor_variable_name(input1);
-        if (meta0.partition_dim != meta2.partition_dim) {
-          first_operand =
-              tiled_transpose_function().get_invocation({first_operand});
-        }
-        if (meta1.partition_dim != meta2.partition_dim) {
-          second_operand =
-              tiled_transpose_function().get_invocation({second_operand});
-        }
-        code.e("$ = $($, $)",
-               get_tensor_variable_name(output),
-               ugraph_tboperator_type_to_nki(tb_op->op_type),
-               first_operand,
-               second_operand);
-        break;
-      }
-      case type::TB_REDUCTION_0_OP:
-      case type::TB_REDUCTION_1_OP:
-      case type::TB_REDUCTION_2_OP: {
-        // May need to recompute dim size since we may omit leading dims
-        int reduc_dim = tb_op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
-                            ? tb_op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
-                            : tb_op->op_type - type::TB_REDUCTION_0_OP;
-        tb::STensor const &input = tb_op->input_tensors.at(0);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input.guid);
-        STensorMeta meta1 = stensor_metas.at(output.guid);
-        
-        // Handle partition dim changes during reduction
-        // When reducing along partition dim, output partition dim shifts
-        bool partition_dim_changed = (meta0.partition_dim != meta1.partition_dim);
-        if (partition_dim_changed) {
-          code.e("# Note: partition dim changes from $ to $ during reduction",
-                 meta0.partition_dim, meta1.partition_dim);
-        }
-        
-        int num_dims = input.num_dims;
-        assert(input.num_dims == output.num_dims);
-        assert(0 <= reduc_dim && reduc_dim < num_dims);
-        
-        // Map reduction dimension to NKI axis
-        // NKI uses axis=0 for partition dimension, axis=1 for free dimension
-        int nki_axis = (reduc_dim == meta0.partition_dim) ? 0 : 1;
-        
-        if (reduc_dim == num_dims - 2) {
-          code.e("$ = nl.sum($, axis=$, keepdims=True)",
-                 fmt("stensor$", output.guid),
-                 fmt("stensor$", input.guid),
-                 nki_axis);
-        } else if (reduc_dim == num_dims - 1) {
-          code.e("$ = nl.sum($, axis=$, keepdims=True)",
-                 fmt("stensor$", output.guid),
-                 fmt("stensor$", input.guid),
-                 nki_axis);
-        } else {
-          // Support reduction along any dimension for ND tensors
-          code.e("# Reducing along dimension $", reduc_dim);
-          code.e("$ = nl.sum($, axis=$, keepdims=True)",
-                 fmt("stensor$", output.guid),
-                 fmt("stensor$", input.guid),
-                 nki_axis);
-        }
-        break;
-      }
-      default: {
-        assert(false && "Unsupported op_type");
-      }
+      break;
+    }
+    default: {
+      assert(false && "Unsupported op_type");
+    }
     }
   }
   if (g.forloop_range > 1) {
@@ -475,186 +453,177 @@ NKICustomOPTranspileResult
       continue;
     }
     switch (tb_op->op_type) {
-      case type::TB_INPUT_OP: {
-        assert(false && "Cannot have input op after forloop_accum");
-        break;
+    case type::TB_INPUT_OP: {
+      assert(false && "Cannot have input op after forloop_accum");
+      break;
+    }
+    case type::TB_OUTPUT_OP: {
+      tb::TBOutputOp const *output_op =
+          static_cast<tb::TBOutputOp const *>(tb_op);
+      kn::DTensor const &dtensor = output_op->dtensor;
+      tb::STensor const &stensor = output_op->input_tensors.at(0);
+      STensorMeta meta = stensor_metas.at(stensor.guid);
+      // Assert that only the last two dims can have size larger than 1
+      for (int i = 0; i < stensor.num_dims - 2; i++) {
+        assert(stensor.dim[i] == 1);
       }
-      case type::TB_OUTPUT_OP: {
-        tb::TBOutputOp const *output_op =
-            static_cast<tb::TBOutputOp const *>(tb_op);
-        kn::DTensor const &dtensor = output_op->dtensor;
-        tb::STensor const &stensor = output_op->input_tensors.at(0);
-        STensorMeta meta = stensor_metas.at(stensor.guid);
-        // Assert that only the last two dims can have size larger than 1
-        for (int i = 0; i < stensor.num_dims - 2; i++) {
-          assert(stensor.dim[i] == 1);
-        }
-        bool need_transpose = false;
-        bool partition_dim = meta.partition_dim;
-        if (meta.partition_dim == stensor.num_dims - 1) {
-          need_transpose = true;
-          partition_dim = stensor.num_dims - 2;
-          code.e("$ = $",
-                 get_tensor_variable_name(stensor),
-                 tiled_transpose_function().get_invocation(
-                     {get_tensor_variable_name(stensor)}));
-        }
-        int partition_dim_degree =
-            get_partition_dimension_degree(stensor, partition_dim);
-        int partition_dim_size =
-            get_partition_dimension_size(stensor, partition_dim);
-        code.e("for idx in nl.affine_range($):", partition_dim_degree);
-        code.inc_indent();
-        int3 omap = output_op->output_map;
-        std::vector<std::string> range_for_each_dim;
-        for (int i = 0; i < stensor.num_dims; i++) {
-          std::vector<std::string> index_terms;
-          for (int j = 0; j < 3; ++j) {
-            if (to_vector(omap)[j] == i) {
-              index_terms.push_back(
-                  fmt("$ * $", SPMD_iterators[j], stensor.dim[i]));
-            }
+      bool need_transpose = false;
+      bool partition_dim = meta.partition_dim;
+      if (meta.partition_dim == stensor.num_dims - 1) {
+        need_transpose = true;
+        partition_dim = stensor.num_dims - 2;
+        code.e("$ = $", get_tensor_variable_name(stensor),
+               tiled_transpose_function().get_invocation(
+                   {get_tensor_variable_name(stensor)}));
+      }
+      int partition_dim_degree =
+          get_partition_dimension_degree(stensor, partition_dim);
+      int partition_dim_size =
+          get_partition_dimension_size(stensor, partition_dim);
+      code.e("for idx in nl.affine_range($):", partition_dim_degree);
+      code.inc_indent();
+      int3 omap = output_op->output_map;
+      std::vector<std::string> range_for_each_dim;
+      for (int i = 0; i < stensor.num_dims; i++) {
+        std::vector<std::string> index_terms;
+        for (int j = 0; j < 3; ++j) {
+          if (to_vector(omap)[j] == i) {
+            index_terms.push_back(
+                fmt("$ * $", SPMD_iterators[j], stensor.dim[i]));
           }
-          int range_size = stensor.dim[i];
-          if (meta.partition_dim == i) {
-            index_terms.push_back(fmt("idx * $", partition_dim_size));
-            range_size = partition_dim_size;
-          }
-          // if (i == stensor.num_dims - 2) {
-          //   index_terms.push_back(fmt("nl.arange($)[:, None]", range_size));
-          // } else if (i == stensor.num_dims - 1) {
-          //   index_terms.push_back(fmt("nl.arange($)[None, :]", range_size));
-          // }
-          std::string index = str_join(index_terms, "+", "0");
-          if (i >= stensor.num_dims - 2) {
-            index = get_dim_start_length(index, range_size);
-          }
-          range_for_each_dim.push_back(index);
         }
-        std::string range = str_join(range_for_each_dim, ",");
-        code.e("nl.store($[$], $[:, idx, :])",
-               get_tensor_variable_name(dtensor),
-               range,
-               get_tensor_variable_name(stensor));
-        code.dec_indent();
-        break;
-      }
-      case type::TB_EXP_OP:
-      case type::TB_SILU_OP:
-      case type::TB_SQUARE_OP:
-      case type::TB_SQRT_OP:
-      case type::TB_RELU_OP:
-      case type::TB_CLAMP_OP:
-      case type::TB_MUL_SCALAR_OP: {
-        tb::STensor const &input = tb_op->input_tensors.at(0);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input.guid);
-        STensorMeta meta1 = stensor_metas.at(output.guid);
-        assert(input.num_dims == output.num_dims);
-        string optional_second_operand = "";
-        if (tb_op->op_type == type::TB_MUL_SCALAR_OP) {
-          tb::TBElementUnaryOp *unary =
-              static_cast<tb::TBElementUnaryOp *>(tb_op);
-          optional_second_operand = fmt(", $", unary->scalar);
+        int range_size = stensor.dim[i];
+        if (meta.partition_dim == i) {
+          index_terms.push_back(fmt("idx * $", partition_dim_size));
+          range_size = partition_dim_size;
         }
-        string first_operand = get_tensor_variable_name(input);
-        if (meta0.partition_dim != meta1.partition_dim) {
-          first_operand =
-              tiled_transpose_function().get_invocation({first_operand});
+        // if (i == stensor.num_dims - 2) {
+        //   index_terms.push_back(fmt("nl.arange($)[:, None]", range_size));
+        // } else if (i == stensor.num_dims - 1) {
+        //   index_terms.push_back(fmt("nl.arange($)[None, :]", range_size));
+        // }
+        std::string index = str_join(index_terms, "+", "0");
+        if (i >= stensor.num_dims - 2) {
+          index = get_dim_start_length(index, range_size);
         }
-        code.e("$ = $($$)",
-               fmt("stensor$", output.guid),
-               ugraph_tboperator_type_to_nki(tb_op->op_type),
-               first_operand,
-               optional_second_operand);
-        break;
+        range_for_each_dim.push_back(index);
       }
-      case type::TB_ADD_OP:
-      case type::TB_MUL_OP:
-      case type::TB_DIV_OP:
-      case type::TB_SUB_OP:
-      case type::TB_POW_OP: {
-        tb::STensor const &input0 = tb_op->input_tensors.at(0);
-        tb::STensor const &input1 = tb_op->input_tensors.at(1);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input0.guid);
-        STensorMeta meta1 = stensor_metas.at(input1.guid);
-        STensorMeta meta2 = stensor_metas.at(output.guid);
-        assert(input0.num_dims == input1.num_dims);
-        assert(input1.num_dims == output.num_dims);
-        string first_operand = get_tensor_variable_name(input0);
-        string second_operand = get_tensor_variable_name(input1);
-        if (meta0.partition_dim != meta2.partition_dim) {
-          first_operand =
-              tiled_transpose_function().get_invocation({first_operand});
-        }
-        if (meta1.partition_dim != meta2.partition_dim) {
-          second_operand =
-              tiled_transpose_function().get_invocation({second_operand});
-        }
-        code.e("$ = $($, $)",
-               get_tensor_variable_name(output),
-               ugraph_tboperator_type_to_nki(tb_op->op_type),
-               first_operand,
-               second_operand);
-        break;
+      std::string range = str_join(range_for_each_dim, ",");
+      code.e("nl.store($[$], $[:, idx, :])", get_tensor_variable_name(dtensor),
+             range, get_tensor_variable_name(stensor));
+      code.dec_indent();
+      break;
+    }
+    case type::TB_EXP_OP:
+    case type::TB_SILU_OP:
+    case type::TB_SQUARE_OP:
+    case type::TB_SQRT_OP:
+    case type::TB_RELU_OP:
+    case type::TB_CLAMP_OP:
+    case type::TB_MUL_SCALAR_OP: {
+      tb::STensor const &input = tb_op->input_tensors.at(0);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input.guid);
+      STensorMeta meta1 = stensor_metas.at(output.guid);
+      assert(input.num_dims == output.num_dims);
+      string optional_second_operand = "";
+      if (tb_op->op_type == type::TB_MUL_SCALAR_OP) {
+        tb::TBElementUnaryOp *unary =
+            static_cast<tb::TBElementUnaryOp *>(tb_op);
+        optional_second_operand = fmt(", $", unary->scalar);
       }
-      case type::TB_REDUCTION_0_OP:
-      case type::TB_REDUCTION_1_OP:
-      case type::TB_REDUCTION_2_OP: {
-        // May need to recompute dim size since we may omit leading dims
-        int reduc_dim = tb_op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
-                            ? tb_op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
-                            : tb_op->op_type - type::TB_REDUCTION_0_OP;
-        tb::STensor const &input = tb_op->input_tensors.at(0);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input.guid);
-        STensorMeta meta1 = stensor_metas.at(output.guid);
-        // FIXME: currently assume no change of partition dim in reduction
-        assert(meta0.partition_dim == meta1.partition_dim);
-        int num_dims = input.num_dims;
-        assert(input.num_dims == output.num_dims);
-        // assert that reduc_dim is among the last two dimensions since
-        // we omit all other leading dims (which must have a dim size of 1)
-        assert(num_dims - 2 <= reduc_dim && reduc_dim < num_dims);
-        // Cannot pick partition dim as the reduce_dim
-        assert(reduc_dim != meta0.partition_dim);
-        // reduction is perform on axis=1, since axis=0 maps to
-        // the partition dim
-        code.e("$ = nl.sum($, axis=-1, keepdims=True)",
-               fmt("stensor$", output.guid),
-               fmt("stensor$", input.guid));
-        break;
+      string first_operand = get_tensor_variable_name(input);
+      if (meta0.partition_dim != meta1.partition_dim) {
+        first_operand =
+            tiled_transpose_function().get_invocation({first_operand});
       }
-      case type::TB_REDUCTION_0_TO_DIMX_OP:
-      case type::TB_REDUCTION_1_TO_DIMX_OP:
-      case type::TB_REDUCTION_2_TO_DIMX_OP: {
-        // May need to recompute
-        int reduc_dim = tb_op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
-                            ? tb_op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
-                            : tb_op->op_type - type::TB_REDUCTION_0_OP;
-        tb::STensor const &input = tb_op->input_tensors.at(0);
-        tb::STensor const &output = tb_op->output_tensors.at(0);
-        STensorMeta meta0 = stensor_metas.at(input.guid);
-        STensorMeta meta1 = stensor_metas.at(output.guid);
-        // FIXME: currently assume no change of partition dim in reduction
-        assert(meta0.partition_dim == meta1.partition_dim);
-        int num_dims = input.num_dims;
-        // assert that reduc_dim is among the last two dimensions since
-        // we omit all other leading dims (which must have a dim size of 1)
-        assert(num_dims - 2 <= reduc_dim && reduc_dim < num_dims);
-        // Cannot pick partition dim as the reduce_dim
-        assert(reduc_dim != meta0.partition_dim);
-        // reduction is perform on axis=1, since axis=0 maps to
-        // the partition dim
-        code.e("$ = nl.sum($, axis=-11, keepdims=True)",
-               fmt("stensor$", output.guid),
-               fmt("stensor$", input.guid));
-        break;
+      code.e("$ = $($$)", fmt("stensor$", output.guid),
+             ugraph_tboperator_type_to_nki(tb_op->op_type), first_operand,
+             optional_second_operand);
+      break;
+    }
+    case type::TB_ADD_OP:
+    case type::TB_MUL_OP:
+    case type::TB_DIV_OP:
+    case type::TB_SUB_OP:
+    case type::TB_POW_OP: {
+      tb::STensor const &input0 = tb_op->input_tensors.at(0);
+      tb::STensor const &input1 = tb_op->input_tensors.at(1);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input0.guid);
+      STensorMeta meta1 = stensor_metas.at(input1.guid);
+      STensorMeta meta2 = stensor_metas.at(output.guid);
+      assert(input0.num_dims == input1.num_dims);
+      assert(input1.num_dims == output.num_dims);
+      string first_operand = get_tensor_variable_name(input0);
+      string second_operand = get_tensor_variable_name(input1);
+      if (meta0.partition_dim != meta2.partition_dim) {
+        first_operand =
+            tiled_transpose_function().get_invocation({first_operand});
       }
-      default: {
-        assert(false && fmt("Unsupported op_type:$", tb_op->op_type).c_str());
+      if (meta1.partition_dim != meta2.partition_dim) {
+        second_operand =
+            tiled_transpose_function().get_invocation({second_operand});
       }
+      code.e("$ = $($, $)", get_tensor_variable_name(output),
+             ugraph_tboperator_type_to_nki(tb_op->op_type), first_operand,
+             second_operand);
+      break;
+    }
+    case type::TB_REDUCTION_0_OP:
+    case type::TB_REDUCTION_1_OP:
+    case type::TB_REDUCTION_2_OP: {
+      // May need to recompute dim size since we may omit leading dims
+      int reduc_dim = tb_op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
+                          ? tb_op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
+                          : tb_op->op_type - type::TB_REDUCTION_0_OP;
+      tb::STensor const &input = tb_op->input_tensors.at(0);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input.guid);
+      STensorMeta meta1 = stensor_metas.at(output.guid);
+      // FIXME: currently assume no change of partition dim in reduction
+      assert(meta0.partition_dim == meta1.partition_dim);
+      int num_dims = input.num_dims;
+      assert(input.num_dims == output.num_dims);
+      // assert that reduc_dim is among the last two dimensions since
+      // we omit all other leading dims (which must have a dim size of 1)
+      assert(num_dims - 2 <= reduc_dim && reduc_dim < num_dims);
+      // Cannot pick partition dim as the reduce_dim
+      assert(reduc_dim != meta0.partition_dim);
+      // reduction is perform on axis=1, since axis=0 maps to
+      // the partition dim
+      code.e("$ = nl.sum($, axis=-1, keepdims=True)",
+             fmt("stensor$", output.guid), fmt("stensor$", input.guid));
+      break;
+    }
+    case type::TB_REDUCTION_0_TO_DIMX_OP:
+    case type::TB_REDUCTION_1_TO_DIMX_OP:
+    case type::TB_REDUCTION_2_TO_DIMX_OP: {
+      // May need to recompute
+      int reduc_dim = tb_op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
+                          ? tb_op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
+                          : tb_op->op_type - type::TB_REDUCTION_0_OP;
+      tb::STensor const &input = tb_op->input_tensors.at(0);
+      tb::STensor const &output = tb_op->output_tensors.at(0);
+      STensorMeta meta0 = stensor_metas.at(input.guid);
+      STensorMeta meta1 = stensor_metas.at(output.guid);
+      // FIXME: currently assume no change of partition dim in reduction
+      assert(meta0.partition_dim == meta1.partition_dim);
+      int num_dims = input.num_dims;
+      // assert that reduc_dim is among the last two dimensions since
+      // we omit all other leading dims (which must have a dim size of 1)
+      assert(num_dims - 2 <= reduc_dim && reduc_dim < num_dims);
+      // Cannot pick partition dim as the reduce_dim
+      assert(reduc_dim != meta0.partition_dim);
+      // reduction is perform on axis=1, since axis=0 maps to
+      // the partition dim
+      code.e("$ = nl.sum($, axis=-11, keepdims=True)",
+             fmt("stensor$", output.guid), fmt("stensor$", input.guid));
+      break;
+    }
+    default: {
+      assert(false && fmt("Unsupported op_type:$", tb_op->op_type).c_str());
+    }
     }
   }
   // dec_indent for SPMD for-loops
@@ -668,7 +637,7 @@ NKICustomOPTranspileResult
 
 // generate NKI kernels for supported binary operator at kernel level.
 std::optional<NKICustomOPTranspileResult>
-    NKITranspiler::transpile_kn_op(kn::KNOperator const *op) {
+NKITranspiler::transpile_kn_op(kn::KNOperator const *op) {
   kn::KNElementBinaryOp const *binary_op =
       dynamic_cast<kn::KNElementBinaryOp const *>(op);
   if (!binary_op || binary_op->input_tensors[0].num_dims > 2) {
@@ -690,8 +659,7 @@ std::optional<NKICustomOPTranspileResult>
   // generate function signature
   CodeKeeper code;
   code.e("@nki_jit");
-  code.e("def $($, dtype):",
-         func_name,
+  code.e("def $($, dtype):", func_name,
          map<kn::DTensor, string>(op->input_tensors,
                                   [](kn::DTensor const &dtensor) -> string {
                                     return get_tensor_variable_name(dtensor);
@@ -701,11 +669,8 @@ std::optional<NKICustomOPTranspileResult>
   auto emit_affineloops = [&]() {
     for (int i = 0; i < num_dims; i++) {
       code.e("for $ in nl.affine_range(($.shape[$] + $ - 1) // $):",
-             axis_span[i].first[0],
-             fmt("dtensor$", inputs[0].guid),
-             i,
-             axis_span[i].second,
-             axis_span[i].second);
+             axis_span[i].first[0], fmt("dtensor$", inputs[0].guid), i,
+             axis_span[i].second, axis_span[i].second);
       code.inc_indent();
     }
   };
@@ -714,13 +679,9 @@ std::optional<NKICustomOPTranspileResult>
   // emit compute indices
   auto emit_indices = [&]() {
     for (int i = 0; i < num_dims; i++) {
-      code.e("$ = $ * $ + nl.arange($)[$, $]",
-             axis_span[i].first,
-             axis_span[i].first[0],
-             axis_span[i].second,
-             axis_span[i].second,
-             i == 0 ? ":" : "None",
-             i == 0 ? "None" : ":");
+      code.e("$ = $ * $ + nl.arange($)[$, $]", axis_span[i].first,
+             axis_span[i].first[0], axis_span[i].second, axis_span[i].second,
+             i == 0 ? ":" : "None", i == 0 ? "None" : ":");
     }
   };
   emit_indices();
@@ -728,10 +689,8 @@ std::optional<NKICustomOPTranspileResult>
   // generate mask
   std::string mask;
   for (int i = 0; i < num_dims; i++) {
-    mask += fmt("($ < $.shape[$])",
-                axis_span[i].first,
-                fmt("dtensor$", inputs[0].guid),
-                i);
+    mask += fmt("($ < $.shape[$])", axis_span[i].first,
+                fmt("dtensor$", inputs[0].guid), i);
     if (i != num_dims - 1) {
       mask += " & ";
     }
@@ -741,17 +700,11 @@ std::optional<NKICustomOPTranspileResult>
   auto emit_load = [&](kn::DTensor const &tensor, std::string const &mk) {
     if (num_dims == 2) {
       code.e("$_tile = nl.load($[$, $], mask = $)",
-             fmt("dtensor$", tensor.guid),
-             fmt("dtensor$", tensor.guid),
-             axis_span[0].first,
-             axis_span[1].first,
-             mk);
+             fmt("dtensor$", tensor.guid), fmt("dtensor$", tensor.guid),
+             axis_span[0].first, axis_span[1].first, mk);
     } else {
-      code.e("$_tile = nl.load($[$], mask = $)",
-             fmt("dtensor$", tensor.guid),
-             fmt("dtensor$", tensor.guid),
-             axis_span[0].first,
-             mk);
+      code.e("$_tile = nl.load($[$], mask = $)", fmt("dtensor$", tensor.guid),
+             fmt("dtensor$", tensor.guid), axis_span[0].first, mk);
     }
   };
   emit_load(inputs[0], "mask_");
@@ -763,22 +716,15 @@ std::optional<NKICustomOPTranspileResult>
          fmt("dtensor$_tile", inputs[0].guid),
          fmt("dtensor$_tile", inputs[1].guid));
 
-  auto emit_store = [&](kn::DTensor const &tensor,
-                        std::string const &tile,
+  auto emit_store = [&](kn::DTensor const &tensor, std::string const &tile,
                         std::string const &mk) {
     if (num_dims == 2) {
       code.e("nl.store($[$, $], value = $, mask = $)",
-             fmt("dtensor$", tensor.guid),
-             axis_span[0].first,
-             axis_span[1].first,
-             tile,
-             mk);
+             fmt("dtensor$", tensor.guid), axis_span[0].first,
+             axis_span[1].first, tile, mk);
     } else {
       code.e("nl.store($[$], value = $, mask = $)",
-             fmt("dtensor$", tensor.guid),
-             axis_span[0].first,
-             tile,
-             mk);
+             fmt("dtensor$", tensor.guid), axis_span[0].first, tile, mk);
     }
   };
   // masked store

@@ -44,7 +44,7 @@ constexpr int C600_WARP_SIZE = 64;
 constexpr int C600_WARPS_PER_BLOCK = 6;
 constexpr int C600_SHARED_MEM_KB = 128;
 
-constexpr const char* C600_KERNEL_SOURCE = R"(
+constexpr const char *C600_KERNEL_SOURCE = R"(
 // =============================================================================
 // MetaX C600 Optimized Kernels
 // 128KB shared memory, 48 warps/SM, sparsity acceleration
@@ -336,7 +336,7 @@ __global__ void rms_norm_batched_c600(
 }
 )";
 
-}  // namespace c600
-}  // namespace maca
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace c600
+} // namespace maca
+} // namespace persistent_kernel
+} // namespace yirage

@@ -12,26 +12,26 @@
 
 namespace cuda {
 namespace std {
-using ::std::swap;
-using ::std::tuple;
-using ::std::make_tuple;
-using ::std::get;
-using ::std::tuple_size;
-using ::std::tuple_size_v;
-using ::std::tuple_element;
-using ::std::tuple_element_t;
-using ::std::is_same;
-using ::std::is_same_v;
-using ::std::is_integral;
-using ::std::is_integral_v;
-using ::std::integral_constant;
+using ::std::declval;
 using ::std::enable_if;
 using ::std::enable_if_t;
-using ::std::declval;
+using ::std::get;
+using ::std::integral_constant;
+using ::std::is_integral;
+using ::std::is_integral_v;
+using ::std::is_same;
+using ::std::is_same_v;
+using ::std::make_tuple;
+using ::std::numeric_limits;
 using ::std::remove_cv;
 using ::std::remove_cv_t;
 using ::std::remove_reference;
 using ::std::remove_reference_t;
-using ::std::numeric_limits;
+using ::std::swap;
+using ::std::tuple;
+using ::std::tuple_element;
+using ::std::tuple_element_t;
+using ::std::tuple_size;
+using ::std::tuple_size_v;
 } // namespace std
 } // namespace cuda

@@ -19,10 +19,8 @@
 namespace yirage {
 namespace threadblock {
 
-STensor Graph::new_input(yirage::kernel::DTensor const &dtensor,
-                         int3 input_map,
-                         int forloop_dim,
-                         yirage::layout::SmemLayout layout,
+STensor Graph::new_input(yirage::kernel::DTensor const &dtensor, int3 input_map,
+                         int forloop_dim, yirage::layout::SmemLayout layout,
                          bool store_in_dmem) {
   TBOperator *op =
       create_input_op(dtensor, input_map, forloop_dim, layout, store_in_dmem);
@@ -32,28 +30,23 @@ STensor Graph::new_input(yirage::kernel::DTensor const &dtensor,
 }
 
 STensor *Graph::new_input(yirage::kernel::DTensor const *dtensor,
-                          int3 input_map,
-                          int forloop_dim,
+                          int3 input_map, int forloop_dim,
                           yirage::layout::SmemLayout layout,
                           bool store_in_dmem) {
   TBOperator *op = create_input_op(
-      dtensor == nullptr ? kernel::DTensor::EMPTY_TENSOR : *dtensor,
-      input_map,
-      forloop_dim,
-      layout,
-      store_in_dmem);
+      dtensor == nullptr ? kernel::DTensor::EMPTY_TENSOR : *dtensor, input_map,
+      forloop_dim, layout, store_in_dmem);
   assert(op != nullptr);
   operators.push_back(op);
   return &op->output_tensors[0];
 }
 
 TBOperator *Graph::create_input_op(yirage::kernel::DTensor const &dtensor,
-                                   int3 input_map,
-                                   int forloop_dim,
+                                   int3 input_map, int forloop_dim,
                                    yirage::layout::SmemLayout layout,
                                    bool store_in_dmem) {
-  TBInputOp *op = new TBInputOp(
-      this, dtensor, input_map, forloop_dim, layout, store_in_dmem);
+  TBInputOp *op = new TBInputOp(this, dtensor, input_map, forloop_dim, layout,
+                                store_in_dmem);
 
   // Check shmem usage
   size_t smem_usage = calculate_shared_memory_usage(op);
@@ -65,12 +58,9 @@ TBOperator *Graph::create_input_op(yirage::kernel::DTensor const &dtensor,
   }
 }
 
-TBInputOp::TBInputOp(Graph *_graph,
-                     yirage::kernel::DTensor const &_dtensor,
-                     int3 _input_map,
-                     int _forloop_dim,
-                     yirage::layout::SmemLayout _layout,
-                     bool store_in_dmem)
+TBInputOp::TBInputOp(Graph *_graph, yirage::kernel::DTensor const &_dtensor,
+                     int3 _input_map, int _forloop_dim,
+                     yirage::layout::SmemLayout _layout, bool store_in_dmem)
     : TBOperator(_graph, yirage::type::TB_INPUT_OP), dtensor(_dtensor),
       input_map(_input_map), forloop_dim(_forloop_dim) {
   STensor tensor;
@@ -118,9 +108,7 @@ TBInputOp::TBInputOp(Graph *_graph,
   output_tensors.push_back(tensor);
 }
 
-TBInputOp::~TBInputOp() {
-  bgraph->free_fingerprint(output_tensors[0]);
-}
+TBInputOp::~TBInputOp() { bgraph->free_fingerprint(output_tensors[0]); }
 
 TBInputOp::operator json() const {
   return json{{"op_type", op_type},
@@ -131,9 +119,7 @@ TBInputOp::operator json() const {
               {"forloop_dim", forloop_dim}};
 }
 
-size_t TBInputOp::get_dtensor_guid() {
-  return dtensor.guid;
-}
+size_t TBInputOp::get_dtensor_guid() { return dtensor.guid; }
 
 } // namespace threadblock
 } // namespace yirage

@@ -24,7 +24,7 @@ enum class ElementUnaryOpType {
 
 template <typename T, ElementUnaryOpType OP>
 static __device__ __forceinline__ T
-    perform_element_unary_op(T a, float scalar = 0.0f) {
+perform_element_unary_op(T a, float scalar = 0.0f) {
   if constexpr (!(std::is_same_v<T, cutlass::half_t> ||
                   std::is_same_v<T, cutlass::bfloat16_t> ||
                   std::is_same_v<T, float> || std::is_same_v<T, __half>)) {
@@ -53,12 +53,8 @@ static __device__ __forceinline__ T
   return (T)0.0;
 }
 
-template <typename T,
-          ElementUnaryOpType OP,
-          typename DstLayout,
-          typename SrcLayout,
-          int NUM_THREADS,
-          class Epilogue>
+template <typename T, ElementUnaryOpType OP, typename DstLayout,
+          typename SrcLayout, int NUM_THREADS, class Epilogue>
 class ElementUnaryKernel {
 public:
   using Numel = decltype(cute::size(DstLayout{}));
@@ -66,8 +62,7 @@ public:
   // TODO(intlsy): Use half2
   static __device__ __forceinline__ void run(T *__restrict__ dst,
                                              T const *__restrict__ src,
-                                             int thread_idx,
-                                             float scalar,
+                                             int thread_idx, float scalar,
                                              float const *epilogue_scalars) {
 
     constexpr auto numel = Numel{}.value;

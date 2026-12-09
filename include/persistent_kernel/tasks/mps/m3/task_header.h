@@ -47,7 +47,7 @@ constexpr int M3_TILE_SIZE = 64;
 constexpr int M3_ATTENTION_TILE = 128;
 constexpr bool M3_HAS_SIMDGROUP_MATRIX = true;
 
-constexpr const char* M3_KERNEL_SOURCE = R"(
+constexpr const char *M3_KERNEL_SOURCE = R"(
 #include <metal_stdlib>
 #include <simd/simd.h>
 using namespace metal;
@@ -308,7 +308,7 @@ kernel void rms_norm_m3(
 }
 )";
 
-}  // namespace m3
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace m3
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

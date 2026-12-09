@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "kernel/cpu/cpu_kernel_config.h"
 
 #ifdef YIRAGE_BACKEND_CPU_ENABLED
@@ -98,8 +97,8 @@ std::string CPUOptimizer::get_cpu_features() {
 }
 
 void CPUOptimizer::compute_optimal_tiles(int m, int n, int k,
-                                        size_t element_size,
-                                        CPUKernelConfig &config) {
+                                         size_t element_size,
+                                         CPUKernelConfig &config) {
   // Compute tile sizes to fit in L1/L2 cache
   size_t l1_size = config.l1_cache_size;
   size_t l2_size = config.l2_cache_size;
@@ -132,7 +131,7 @@ void CPUOptimizer::compute_optimal_tiles(int m, int n, int k,
 }
 
 int CPUOptimizer::compute_optimal_threads(size_t problem_size, int num_cores,
-                                         bool memory_bound) {
+                                          bool memory_bound) {
   if (num_cores <= 0) {
     num_cores = std::thread::hardware_concurrency();
   }
@@ -189,8 +188,7 @@ float CPUOptimizer::estimate_vectorization_efficiency(
   size_t vectorized_elements = (data_size / vector_width) * vector_width;
   size_t scalar_elements = data_size - vectorized_elements;
 
-  float vectorized_ratio =
-      static_cast<float>(vectorized_elements) / data_size;
+  float vectorized_ratio = static_cast<float>(vectorized_elements) / data_size;
   float speedup = static_cast<float>(vector_width);
 
   // Account for unaligned accesses
@@ -201,7 +199,7 @@ float CPUOptimizer::estimate_vectorization_efficiency(
 }
 
 void CPUOptimizer::optimize_for_cpu(int m, int n, int k,
-                                   CPUKernelConfig &config) {
+                                    CPUKernelConfig &config) {
   // Detect SIMD support
   config.simd_type = detect_simd_support();
 
@@ -279,8 +277,3 @@ int CPUOptimizer::compute_unroll_factor(int loop_size, SIMDType simd_type) {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CPU_ENABLED
-
-
-
-
-

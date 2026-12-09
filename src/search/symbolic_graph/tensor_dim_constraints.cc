@@ -6,9 +6,7 @@
 namespace yirage {
 namespace search {
 
-bool TensorDimConstraints::revert() {
-  return constraints.revert();
-}
+bool TensorDimConstraints::revert() { return constraints.revert(); }
 
 bool TensorDimConstraints::add_constraint(
     TensorDimConstraint const &constraint) {

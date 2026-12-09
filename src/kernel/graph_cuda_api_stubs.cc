@@ -7,7 +7,8 @@
 namespace yirage {
 namespace kernel {
 
-#if defined(YIRAGE_BACKEND_MACA_ENABLED) && defined(YIRAGE_HOST_TRANSPILER_ENABLED)
+#if defined(YIRAGE_BACKEND_MACA_ENABLED) &&                                    \
+    defined(YIRAGE_HOST_TRANSPILER_ENABLED)
 
 void cython_set_gpu_device_id(int gpu_id) {
   (void)gpu_id;
@@ -15,9 +16,7 @@ void cython_set_gpu_device_id(int gpu_id) {
   // does not require DeviceMemoryManager GPU buffers at import time.
 }
 
-void Graph::generate_triton_program(char const *filepath) {
-  (void)filepath;
-}
+void Graph::generate_triton_program(char const *filepath) { (void)filepath; }
 
 #endif
 

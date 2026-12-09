@@ -253,38 +253,21 @@ using bfloat16 = type::bfloat16_t;
 //   }
 // }
 
-template <typename CollectiveMainloop,
-          typename CollectiveEpilogue,
-          typename T,
-          int BATCH_SIZE,
-          int OUTPUT_SIZE,
-          int REDUCTION_SIZE,
-          typename TMA_A,
+template <typename CollectiveMainloop, typename CollectiveEpilogue, typename T,
+          int BATCH_SIZE, int OUTPUT_SIZE, int REDUCTION_SIZE, typename TMA_A,
           typename TMA_B>
 __global__ __launch_bounds__(256, 1) void linear_kernel_hopper_cute_mpk_wrapper(
-    const __grid_constant__ TMA_A tma_a,
-    const __grid_constant__ TMA_B tma_b,
-    void *output_ptr,
-    void const *residual_ptr) {
-  kernel::linear_cutlass_ws_hopper<CollectiveMainloop,
-                                   CollectiveEpilogue,
-                                   false,
-                                   T,
-                                   BATCH_SIZE,
-                                   OUTPUT_SIZE,
-                                   REDUCTION_SIZE,
-                                   TMA_A,
-                                   TMA_B,
-                                   OUTPUT_SIZE,
-                                   true>(
-      tma_a, tma_b, output_ptr, residual_ptr);
+    const __grid_constant__ TMA_A tma_a, const __grid_constant__ TMA_B tma_b,
+    void *output_ptr, void const *residual_ptr) {
+  kernel::linear_cutlass_ws_hopper<
+      CollectiveMainloop, CollectiveEpilogue, false, T, BATCH_SIZE, OUTPUT_SIZE,
+      REDUCTION_SIZE, TMA_A, TMA_B, OUTPUT_SIZE, true>(tma_a, tma_b, output_ptr,
+                                                       residual_ptr);
 }
 
 template <typename T, int OUTPUT_SIZE, int BATCH_SIZE, int REDUCTION_SIZE>
-void launch_linear_hopper_cute_mpk(void *weight_ptr,
-                                   void *input_ptr,
-                                   void *residual_ptr,
-                                   void *output_ptr) {
+void launch_linear_hopper_cute_mpk(void *weight_ptr, void *input_ptr,
+                                   void *residual_ptr, void *output_ptr) {
 
   using namespace cute;
   auto problem_shape =
@@ -294,10 +277,7 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
       128; // we should modify this param if we want larger tile size
 
   using KernelTraits =
-      kernel::MMAKernelTraits<T,
-                              OUTPUT_SIZE,
-                              BATCH_SIZE,
-                              REDUCTION_SIZE,
+      kernel::MMAKernelTraits<T, OUTPUT_SIZE, BATCH_SIZE, REDUCTION_SIZE,
                               cutlass::layout::RowMajor,    // GmemLayoutATag
                               cutlass::layout::ColumnMajor, // GmemLayoutBTag
                               cutlass::layout::RowMajor,    // GmemLayoutCTag
@@ -365,11 +345,7 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
   constexpr int OUTPUT_ATOM_SIZE = 64; // this is padded
   constexpr int SMEM_M_SIZE = BATCH_SIZE;
   using TMA_B =
-      kernel::tma::tma_2d<T,
-                          B,
-                          M,
-                          S,
-                          SMEM_M_SIZE,                     /*GMEM_ROW_*/
+      kernel::tma::tma_2d<T, B, M, S, SMEM_M_SIZE,         /*GMEM_ROW_*/
                           REDUCTION_SIZE,                  /*GMEM_COL_*/
                           SMEM_M_SIZE,                     /*SMEM_ROW_*/
                           TMA_CP_ASYNC_SIZE,               /*SMEM_COL_*/
@@ -380,11 +356,7 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
                           SMEM_M_SIZE * TMA_CP_ASYNC_SIZE, /*SMEM_STRIDE_*/
                           true>;
   using TMA_A =
-      kernel::tma::tma_2d<T,
-                          B,
-                          M,
-                          S,
-                          OUTPUT_SIZE,             /*GMEM_ROW_*/
+      kernel::tma::tma_2d<T, B, M, S, OUTPUT_SIZE, /*GMEM_ROW_*/
                           REDUCTION_SIZE,          /*GMEM_COL_*/
                           OUTPUT_ATOM_SIZE,        /*SMEM_ROW_*/
                           TMA_CP_ASYNC_SIZE,       /*SMEM_COL_*/
@@ -402,17 +374,11 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
   dim3 block(256);
 
   size_t shared_mem_size = 100000;
-  cudaFuncSetAttribute(
-      linear_kernel_hopper_cute_mpk_wrapper<Mainloop,
-                                            Epilogue,
-                                            cutlass::bfloat16_t,
-                                            BATCH_SIZE,
-                                            OUTPUT_SIZE,
-                                            REDUCTION_SIZE,
-                                            TMA_A,
-                                            TMA_B>,
-      cudaFuncAttributeMaxDynamicSharedMemorySize,
-      shared_mem_size);
+  cudaFuncSetAttribute(linear_kernel_hopper_cute_mpk_wrapper<
+                           Mainloop, Epilogue, cutlass::bfloat16_t, BATCH_SIZE,
+                           OUTPUT_SIZE, REDUCTION_SIZE, TMA_A, TMA_B>,
+                       cudaFuncAttributeMaxDynamicSharedMemorySize,
+                       shared_mem_size);
   // linear_kernel_hopper_cute_wrapper<Mainloop, Epilogue>
   //     <<<grid, block, shared_mem_size>>>(mainloop_params, epilogue_params);
 
@@ -426,16 +392,11 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
   printf("=== Kernel Performance Profiling ===\n");
 
   for (int i = 0; i < WARMUP_RUNS; i++) {
-    linear_kernel_hopper_cute_mpk_wrapper<Mainloop,
-                                          Epilogue,
-                                          T,
-                                          BATCH_SIZE,
-                                          OUTPUT_SIZE,
-                                          REDUCTION_SIZE,
-                                          TMA_A,
+    linear_kernel_hopper_cute_mpk_wrapper<Mainloop, Epilogue, T, BATCH_SIZE,
+                                          OUTPUT_SIZE, REDUCTION_SIZE, TMA_A,
                                           TMA_B>
-        <<<grid, block, shared_mem_size>>>(
-            tma_a, tma_b, output_ptr, residual_ptr);
+        <<<grid, block, shared_mem_size>>>(tma_a, tma_b, output_ptr,
+                                           residual_ptr);
   }
   cudaDeviceSynchronize(); // Wait for all warmup runs to complete
 
@@ -446,16 +407,11 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
 
   for (int i = 0; i < BENCHMARK_RUNS; i++) {
     cudaEventRecord(start);
-    linear_kernel_hopper_cute_mpk_wrapper<Mainloop,
-                                          Epilogue,
-                                          T,
-                                          BATCH_SIZE,
-                                          OUTPUT_SIZE,
-                                          REDUCTION_SIZE,
-                                          TMA_A,
+    linear_kernel_hopper_cute_mpk_wrapper<Mainloop, Epilogue, T, BATCH_SIZE,
+                                          OUTPUT_SIZE, REDUCTION_SIZE, TMA_A,
                                           TMA_B>
-        <<<grid, block, shared_mem_size>>>(
-            tma_a, tma_b, output_ptr, residual_ptr);
+        <<<grid, block, shared_mem_size>>>(tma_a, tma_b, output_ptr,
+                                           residual_ptr);
     cudaEventRecord(stop);
     cudaEventSynchronize(stop);
 
@@ -469,10 +425,8 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
 
   printf("\n=== Performance Results ===\n");
   printf("Configuration:\n");
-  printf("  BATCH_SIZE=%d, OUTPUT_SIZE=%d, REDUCTION_SIZE=%d\n",
-         BATCH_SIZE,
-         OUTPUT_SIZE,
-         REDUCTION_SIZE);
+  printf("  BATCH_SIZE=%d, OUTPUT_SIZE=%d, REDUCTION_SIZE=%d\n", BATCH_SIZE,
+         OUTPUT_SIZE, REDUCTION_SIZE);
   printf("  Average: %.3f ms\n", avg_time_ms);
 
   printf("===============================\n");
@@ -482,27 +436,25 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
   cudaEventDestroy(stop);
 }
 
-#define DISPATCH_LINEAR_CUTE_YPK_REDUCTION_SIZE_CASE(                          \
-    OUTPUT_SIZE, BATCH_SIZE, REDUCTION_SIZE)                                   \
+#define DISPATCH_LINEAR_CUTE_YPK_REDUCTION_SIZE_CASE(OUTPUT_SIZE, BATCH_SIZE,  \
+                                                     REDUCTION_SIZE)           \
   case REDUCTION_SIZE:                                                         \
-    launch_linear_hopper_cute_mpk<cutlass::bfloat16_t,                         \
-                                  OUTPUT_SIZE,                                 \
-                                  BATCH_SIZE,                                  \
-                                  REDUCTION_SIZE>(                             \
+    launch_linear_hopper_cute_mpk<cutlass::bfloat16_t, OUTPUT_SIZE,            \
+                                  BATCH_SIZE, REDUCTION_SIZE>(                 \
         weight_ptr, input_ptr, residual_ptr, output_ptr);                      \
     break;
 
 #define DISPATCH_LINEAR_CUTE_YPK_REDUCTION_SIZE(OUTPUT_SIZE, BATCH_SIZE)       \
   switch (weight.size(1)) {                                                    \
-    DISPATCH_LINEAR_CUTE_YPK_REDUCTION_SIZE_CASE(                              \
-        OUTPUT_SIZE, BATCH_SIZE, 4096)                                         \
-    /*                                                                         \
     DISPATCH_LINEAR_CUTE_YPK_REDUCTION_SIZE_CASE(OUTPUT_SIZE, BATCH_SIZE,      \
-    12288)                                                                     \
-    */                                                                         \
-    default:                                                                   \
-      printf("Unsupported reduction size in test: %zu\n", input.size(1));      \
-      break;                                                                   \
+                                                 4096)                         \
+  /*                                                                           \
+  DISPATCH_LINEAR_CUTE_YPK_REDUCTION_SIZE_CASE(OUTPUT_SIZE, BATCH_SIZE,        \
+  12288)                                                                       \
+  */                                                                           \
+  default:                                                                     \
+    printf("Unsupported reduction size in test: %zu\n", input.size(1));        \
+    break;                                                                     \
   }
 
 #define DISPATCH_LINEAR_CUTE_YPK_BATCH_SIZE_CASE(OUTPUT_SIZE, BATCH_SIZE)      \
@@ -514,13 +466,13 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
   switch (input.size(0)) {                                                     \
     DISPATCH_LINEAR_CUTE_YPK_BATCH_SIZE_CASE(OUTPUT_SIZE, 8)                   \
     DISPATCH_LINEAR_CUTE_YPK_BATCH_SIZE_CASE(OUTPUT_SIZE, 16)                  \
-    /*                                                                         \
-    DISPATCH_LINEAR_CUTE_YPK_BATCH_SIZE_CASE(OUTPUT_SIZE, 32)                  \
-    DISPATCH_LINEAR_CUTE_YPK_BATCH_SIZE_CASE(OUTPUT_SIZE, 64)                  \
-    */                                                                         \
-    default:                                                                   \
-      printf("Unsupported batch size in test: %zu\n", input.size(1));          \
-      break;                                                                   \
+  /*                                                                           \
+  DISPATCH_LINEAR_CUTE_YPK_BATCH_SIZE_CASE(OUTPUT_SIZE, 32)                    \
+  DISPATCH_LINEAR_CUTE_YPK_BATCH_SIZE_CASE(OUTPUT_SIZE, 64)                    \
+  */                                                                           \
+  default:                                                                     \
+    printf("Unsupported batch size in test: %zu\n", input.size(1));            \
+    break;                                                                     \
   }
 
 #define DISPATCH_LINEAR_CUTE_YPK_OUTPUT_SIZE_CASE(OUTPUT_SIZE)                 \
@@ -528,10 +480,8 @@ void launch_linear_hopper_cute_mpk(void *weight_ptr,
     DISPATCH_LINEAR_CUTE_YPK_BATCH_SIZE(OUTPUT_SIZE)                           \
     break;
 
-void linear_mpk_kernel(torch::Tensor weight,
-                       torch::Tensor input,
-                       torch::Tensor residual,
-                       torch::Tensor output) {
+void linear_mpk_kernel(torch::Tensor weight, torch::Tensor input,
+                       torch::Tensor residual, torch::Tensor output) {
 
   void *input_ptr = input.data_ptr();
   void *weight_ptr = weight.data_ptr();
@@ -540,9 +490,9 @@ void linear_mpk_kernel(torch::Tensor weight,
 
   switch (weight.size(0)) {
     DISPATCH_LINEAR_CUTE_YPK_OUTPUT_SIZE_CASE(64)
-    default:
-      printf("Unsupported output size in test: %zu\n", weight.size(0));
-      break;
+  default:
+    printf("Unsupported output size in test: %zu\n", weight.size(0));
+    break;
   }
 
   cudaError_t err = cudaDeviceSynchronize();

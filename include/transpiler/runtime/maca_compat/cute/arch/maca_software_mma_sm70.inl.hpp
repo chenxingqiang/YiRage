@@ -45,11 +45,12 @@ CUTE_HOST_DEVICE inline uint32_t pack_half2(half a, half b) {
   return out;
 }
 
-// Volta m8n8k4 f16 TN: A row-major 8x4, B col-major 4x8, one output row per lane.
-CUTE_HOST_DEVICE inline void mma_m8n8k4_f16_tn(
-    uint32_t &d0, uint32_t &d1, uint32_t &d2, uint32_t &d3,
-    uint32_t a0, uint32_t a1, uint32_t b0, uint32_t b1,
-    uint32_t c0, uint32_t c1, uint32_t c2, uint32_t c3) {
+// Volta m8n8k4 f16 TN: A row-major 8x4, B col-major 4x8, one output row per
+// lane.
+CUTE_HOST_DEVICE inline void
+mma_m8n8k4_f16_tn(uint32_t &d0, uint32_t &d1, uint32_t &d2, uint32_t &d3,
+                  uint32_t a0, uint32_t a1, uint32_t b0, uint32_t b1,
+                  uint32_t c0, uint32_t c1, uint32_t c2, uint32_t c3) {
   unsigned mask = subgroup_mask();
   int base = subgroup_base_lane();
   int lane = subgroup_lane();
@@ -116,11 +117,9 @@ CUTE_HOST_DEVICE inline void mma_m8n8k4_f16_tn(
 }
 
 CUTE_HOST_DEVICE inline void mma_m8n8k4_f32f16f16f32_tn(
-    float &d0, float &d1, float &d2, float &d3,
-    float &d4, float &d5, float &d6, float &d7,
-    uint32_t a0, uint32_t a1, uint32_t b0, uint32_t b1,
-    float c0, float c1, float c2, float c3,
-    float c4, float c5, float c6, float c7) {
+    float &d0, float &d1, float &d2, float &d3, float &d4, float &d5, float &d6,
+    float &d7, uint32_t a0, uint32_t a1, uint32_t b0, uint32_t b1, float c0,
+    float c1, float c2, float c3, float c4, float c5, float c6, float c7) {
   unsigned mask = subgroup_mask();
   int base = subgroup_base_lane();
   int lane = subgroup_lane();

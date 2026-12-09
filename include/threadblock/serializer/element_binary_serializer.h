@@ -15,7 +15,9 @@
 
 #pragma once
 
-#if defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_BACKEND_USE_CUDA) ||                                        \
+    defined(YIRAGE_FINGERPRINT_USE_MACA) ||                                    \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 
 #ifdef YIRAGE_BACKEND_USE_CUDA
 #include <vector_types.h>
@@ -27,13 +29,9 @@ namespace yirage {
 namespace threadblock {
 
 CUTLASS_HOST_DEVICE
-void deserialize_elementbinary_op_parameters(int const *params,
-                                             int &param_idx,
-                                             int3 &input1_shape,
-                                             int3 &input2_shape,
-                                             int &input1_smem_offset,
-                                             int &input2_smem_offset,
-                                             int &output_smem_offset) {
+void deserialize_elementbinary_op_parameters(
+    int const *params, int &param_idx, int3 &input1_shape, int3 &input2_shape,
+    int &input1_smem_offset, int &input2_smem_offset, int &output_smem_offset) {
   input1_shape.x = params[param_idx++];
   input1_shape.y = params[param_idx++];
   input1_shape.z = params[param_idx++];
@@ -47,13 +45,9 @@ void deserialize_elementbinary_op_parameters(int const *params,
   output_smem_offset = params[param_idx++];
 }
 
-inline void serialize_elementbinary_op_parameters(int *params,
-                                                  int &param_idx,
-                                                  int3 input1_shape,
-                                                  int3 input2_shape,
-                                                  int input1_smem_offset,
-                                                  int input2_smem_offset,
-                                                  int output_smem_offset) {
+inline void serialize_elementbinary_op_parameters(
+    int *params, int &param_idx, int3 input1_shape, int3 input2_shape,
+    int input1_smem_offset, int input2_smem_offset, int output_smem_offset) {
   params[param_idx++] = input1_shape.x;
   params[param_idx++] = input1_shape.y;
   params[param_idx++] = input1_shape.z;

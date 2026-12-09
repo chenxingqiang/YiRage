@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#include "cutlass/fast_math.h"
 #include "config.h"
+#include "cutlass/fast_math.h"
 #include "kernel/device_memory_manager.h"
 #include "kernel/element_unary.h"
 #include "kernel/graph.h"
@@ -33,14 +33,11 @@ using namespace yirage::utils;
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
 __constant__ float CLAMP_MIN_MAX_DEVICE[2];
 
-__global__ void
-    compute_elementunary_fingerprint(yirage::type::KNOperatorType type,
-                                     FPType *exp_lookup_table,
-                                     FPType *sqrt_p_lookup_table,
-                                     FPType *sqrt_q_lookup_table,
-                                     yirage::type::FPType *input_ptr,
-                                     yirage::type::FPType *output_ptr,
-                                     int num_elements) {
+__global__ void compute_elementunary_fingerprint(
+    yirage::type::KNOperatorType type, FPType *exp_lookup_table,
+    FPType *sqrt_p_lookup_table, FPType *sqrt_q_lookup_table,
+    yirage::type::FPType *input_ptr, yirage::type::FPType *output_ptr,
+    int num_elements) {
   int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_elements) {
     if (type == yirage::type::KN_EXP_OP) {
@@ -86,13 +83,8 @@ bool KNElementUnaryOp::fingerprint(void) {
         reinterpret_cast<yirage::type::FPType *>(dmm->fp_base_ptr[gpu_id] +
                                                  output_tensors[0].fp_offset);
     compute_elementunary_fingerprint<<<num_blocks, num_threads_per_blk>>>(
-        op_type,
-        dmm->exp_lookup_table,
-        dmm->sqrt_p_lookup_table,
-        dmm->sqrt_q_lookup_table,
-        input_fp_ptr,
-        output_fp_ptr,
-        num_elements);
+        op_type, dmm->exp_lookup_table, dmm->sqrt_p_lookup_table,
+        dmm->sqrt_q_lookup_table, input_fp_ptr, output_fp_ptr, num_elements);
     checkCUDA(cudaDeviceSynchronize());
   }
   return true;

@@ -27,7 +27,7 @@ namespace yirage {
 namespace persistent_kernel {
 namespace mps {
 
-constexpr const char* ARGMAX_KERNEL_SOURCE = R"(
+constexpr const char *ARGMAX_KERNEL_SOURCE = R"(
 // Simple argmax kernel
 // Each thread handles one token (row of logits)
 kernel void argmax_kernel(
@@ -147,6 +147,6 @@ kernel void topk_kernel(
 }
 )";
 
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

@@ -44,7 +44,7 @@ constexpr int ASCEND910B_AI_CORES = 32;
 constexpr int ASCEND910B_L1_KB = 512;
 constexpr int ASCEND910B_CUBE_SIZE = 16;
 
-constexpr const char* ASCEND910B_KERNEL_SOURCE = R"(
+constexpr const char *ASCEND910B_KERNEL_SOURCE = R"(
 // =============================================================================
 // Ascend 910B Optimized Kernels (TBE/CANN)
 // Enhanced training - 32 AI Cores, 512KB L1, BF16, INT4
@@ -497,7 +497,7 @@ extern "C" __global__ __aicore__ void flash_attn_910b(GM_ADDR Q, GM_ADDR K, GM_A
 }
 )";
 
-}  // namespace ascend910b
-}  // namespace ascend
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace ascend910b
+} // namespace ascend
+} // namespace persistent_kernel
+} // namespace yirage

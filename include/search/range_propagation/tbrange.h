@@ -1,7 +1,7 @@
 #pragma once
 
-#include "threadblock/smem_tensor.h"
 #include "range.h"
+#include "threadblock/smem_tensor.h"
 
 namespace yirage {
 namespace search {
@@ -14,9 +14,7 @@ public:
   bool is_empty() const;
   bool is_valid() const;
 
-  bool is_all(threadblock::STensor const &tensor,
-              int dim,
-              int forloop_dim = -1,
+  bool is_all(threadblock::STensor const &tensor, int dim, int forloop_dim = -1,
               int forlooop_range = 1) const;
 
   bool is_subrange(TBRange const &range) const;

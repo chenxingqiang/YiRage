@@ -8,8 +8,7 @@
 namespace yirage {
 namespace threadblock {
 
-template <typename OpType>
-class TBElementUnaryFingerprinter {
+template <typename OpType> class TBElementUnaryFingerprinter {
 public:
   void compute(FPType *input_ptr, FPType *output_ptr, int num_elements) {
     for (int i = 0; i < num_elements; i++) {
@@ -18,7 +17,7 @@ public:
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
 #endif

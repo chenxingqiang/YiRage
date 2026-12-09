@@ -42,7 +42,7 @@ constexpr int MI250_BLOCK_SIZE = 256;
 constexpr int MI250_WAVEFRONT_SIZE = 64;
 constexpr int MI250_LDS_KB = 64;
 
-constexpr const char* MI250_KERNEL_SOURCE = R"(
+constexpr const char *MI250_KERNEL_SOURCE = R"(
 // =============================================================================
 // AMD MI250X Optimized HIP Kernels (CDNA2)
 // 220 CUs, 128GB HBM2e, Async Copy, 32x32x8 MFMA
@@ -366,7 +366,7 @@ __global__ void rms_norm_mi250(
 }
 )";
 
-}  // namespace mi250
-}  // namespace rocm
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mi250
+} // namespace rocm
+} // namespace persistent_kernel
+} // namespace yirage

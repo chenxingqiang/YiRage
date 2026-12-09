@@ -28,13 +28,8 @@ namespace threadblock {
 class TBMatmulFingerprinter {
 public:
   CUTLASS_DEVICE
-  TBMatmulFingerprinter(FPType *A_ptr,
-                        FPType *B_ptr,
-                        FPType *C_ptr,
-                        int a_m_size,
-                        int c_n_size,
-                        int a_k_size,
-                        int thread_id,
+  TBMatmulFingerprinter(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr,
+                        int a_m_size, int c_n_size, int a_k_size, int thread_id,
                         int num_threads) {
     // Note that we assume all tensors are in row-major layouts
     // when computing fingerprints

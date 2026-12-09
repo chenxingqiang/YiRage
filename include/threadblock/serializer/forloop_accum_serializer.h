@@ -15,7 +15,9 @@
 
 #pragma once
 
-#if defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_BACKEND_USE_CUDA) ||                                        \
+    defined(YIRAGE_FINGERPRINT_USE_MACA) ||                                    \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 
 #include "layout.h"
 #include "type.h"
@@ -29,8 +31,7 @@ namespace yirage {
 namespace threadblock {
 
 CUTLASS_HOST_DEVICE
-void deserialize_forloop_accum_parameters(int const *params,
-                                          int &param_idx,
+void deserialize_forloop_accum_parameters(int const *params, int &param_idx,
                                           int &accum_num_elements,
                                           int &per_iter_reduction_degree,
                                           int &inner_range,
@@ -43,8 +44,7 @@ void deserialize_forloop_accum_parameters(int const *params,
   accum_smem_offset = params[param_idx++];
 }
 
-inline void serialize_forloop_accum_parameters(int *params,
-                                               int &param_idx,
+inline void serialize_forloop_accum_parameters(int *params, int &param_idx,
                                                int accum_num_elements,
                                                int per_iter_reduction_degree,
                                                int inner_range,

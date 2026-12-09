@@ -9,56 +9,27 @@
 
 using bfloat16 = type::bfloat16_t;
 
-template <typename T,
-          int NUM_Q_HEADS,
-          int NUM_KV_HEADS,
-          int HEAD_DIM,
+template <typename T, int NUM_Q_HEADS, int NUM_KV_HEADS, int HEAD_DIM,
           int WEIGHT_STRIDE>
-__global__ void single_batch_decoding_wrapper(void const *qkv_ptr,
-                                              void *k_cache_ptr,
-                                              void *v_cache_ptr,
-                                              void *output_ptr,
-                                              size_t seq_len,
-                                              bool qk_norm,
-                                              bool rotary_emd,
-                                              void const *qnorm_weight_ptr,
-                                              void const *knorm_weight_ptr,
-                                              void const *cos_ptr,
-                                              void const *sin_ptr,
-                                              float q_eps,
-                                              float k_eps) {
-  kernel::single_batch_decoding_kernel<T,
-                                       NUM_Q_HEADS,
-                                       NUM_KV_HEADS,
-                                       HEAD_DIM,
-                                       WEIGHT_STRIDE>(qkv_ptr,
-                                                      k_cache_ptr,
-                                                      v_cache_ptr,
-                                                      output_ptr,
-                                                      seq_len,
-                                                      qk_norm,
-                                                      rotary_emd,
-                                                      qnorm_weight_ptr,
-                                                      knorm_weight_ptr,
-                                                      cos_ptr,
-                                                      sin_ptr,
-                                                      q_eps,
-                                                      k_eps);
+__global__ void single_batch_decoding_wrapper(
+    void const *qkv_ptr, void *k_cache_ptr, void *v_cache_ptr, void *output_ptr,
+    size_t seq_len, bool qk_norm, bool rotary_emd, void const *qnorm_weight_ptr,
+    void const *knorm_weight_ptr, void const *cos_ptr, void const *sin_ptr,
+    float q_eps, float k_eps) {
+  kernel::single_batch_decoding_kernel<T, NUM_Q_HEADS, NUM_KV_HEADS, HEAD_DIM,
+                                       WEIGHT_STRIDE>(
+      qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr, seq_len, qk_norm,
+      rotary_emd, qnorm_weight_ptr, knorm_weight_ptr, cos_ptr, sin_ptr, q_eps,
+      k_eps);
 }
 
 void single_batch_decoding(
-    torch::Tensor qkv,
-    torch::Tensor k_cache,
-    torch::Tensor v_cache,
-    torch::Tensor output,
-    size_t seq_len,
-    bool qk_norm,
-    bool rotary_emd,
+    torch::Tensor qkv, torch::Tensor k_cache, torch::Tensor v_cache,
+    torch::Tensor output, size_t seq_len, bool qk_norm, bool rotary_emd,
     torch::optional<torch::Tensor> qnorm_weight = torch::nullopt,
     torch::optional<torch::Tensor> knorm_weight = torch::nullopt,
     torch::optional<torch::Tensor> cos = torch::nullopt,
-    torch::optional<torch::Tensor> sin = torch::nullopt,
-    float q_eps = 0.0f,
+    torch::optional<torch::Tensor> sin = torch::nullopt, float q_eps = 0.0f,
     float k_eps = 0.0f) {
   void const *qkv_ptr = qkv.data_ptr();
   void *k_cache_ptr = k_cache.data_ptr();
@@ -75,8 +46,7 @@ void single_batch_decoding(
   void const *sin_ptr = rotary_emd ? sin->data_ptr() : nullptr;
 
   cudaFuncSetAttribute(single_batch_decoding_wrapper<bfloat16, 4, 1, 128, 128>,
-                       cudaFuncAttributeMaxDynamicSharedMemorySize,
-                       smem_size);
+                       cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
   cudaEvent_t start, stop;
   cudaEventCreate(&start);
@@ -89,19 +59,10 @@ void single_batch_decoding(
 
   for (int i = 0; i < WARMUP_RUNS; i++) {
     single_batch_decoding_wrapper<bfloat16, 4, 1, 128, 128>
-        <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                             k_cache_ptr,
-                                             v_cache_ptr,
-                                             output_ptr,
-                                             seq_len,
-                                             qk_norm,
-                                             rotary_emd,
-                                             qnorm_weight_ptr,
-                                             knorm_weight_ptr,
-                                             cos_ptr,
-                                             sin_ptr,
-                                             q_eps,
-                                             k_eps);
+        <<<grid_dim, block_dim, smem_size>>>(
+            qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr, seq_len, qk_norm,
+            rotary_emd, qnorm_weight_ptr, knorm_weight_ptr, cos_ptr, sin_ptr,
+            q_eps, k_eps);
   }
   cudaDeviceSynchronize();
 
@@ -113,19 +74,10 @@ void single_batch_decoding(
   for (int i = 0; i < BENCHMARK_RUNS; i++) {
 
     single_batch_decoding_wrapper<bfloat16, 4, 1, 128, 128>
-        <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                             k_cache_ptr,
-                                             v_cache_ptr,
-                                             output_ptr,
-                                             seq_len,
-                                             qk_norm,
-                                             rotary_emd,
-                                             qnorm_weight_ptr,
-                                             knorm_weight_ptr,
-                                             cos_ptr,
-                                             sin_ptr,
-                                             q_eps,
-                                             k_eps);
+        <<<grid_dim, block_dim, smem_size>>>(
+            qkv_ptr, k_cache_ptr, v_cache_ptr, output_ptr, seq_len, qk_norm,
+            rotary_emd, qnorm_weight_ptr, knorm_weight_ptr, cos_ptr, sin_ptr,
+            q_eps, k_eps);
     cudaDeviceSynchronize();
   }
 
@@ -153,109 +105,49 @@ void single_batch_decoding(
 
 // Multitoken Paged Attention
 
-template <typename T,
-          int NUM_QO_HEADS,
-          int NUM_KV_HEADS,
-          int KV_CACHE_STRIDE,
-          int QKV_STRIDE,
-          int O_STRIDE,
-          int HEAD_DIM,
-          int MAX_SEQ_LEN,
-          int PAGE_SIZE,
-          int MAX_TOKENS = 16>
+template <typename T, int NUM_QO_HEADS, int NUM_KV_HEADS, int KV_CACHE_STRIDE,
+          int QKV_STRIDE, int O_STRIDE, int HEAD_DIM, int MAX_SEQ_LEN,
+          int PAGE_SIZE, int MAX_TOKENS = 16>
 __global__ void multitoken_paged_attention_wrapper(
-    void const *qkv_ptr,
-    void *paged_k_cache_ptr,
-    void *paged_v_cache_ptr,
-    void *output_ptr,
-    int const *qo_indptr_buffer_ptr,
+    void const *qkv_ptr, void *paged_k_cache_ptr, void *paged_v_cache_ptr,
+    void *output_ptr, int const *qo_indptr_buffer_ptr,
     int const *paged_kv_indptr_buffer_ptr,
     int const *paged_kv_indices_buffer_ptr,
-    int const *paged_kv_last_page_len_buffer_ptr,
-    int request_id,
-    bool qk_norm,
-    bool rope,
-    void const *q_norm_weight_ptr,
-    void const *k_norm_weight_ptr,
-    void const *cos_ptr,
-    void const *sin_ptr,
-    float q_eps,
-    float k_eps) {
-  kernel::multitoken_paged_attention_task_impl<T,
-                                               NUM_QO_HEADS,
-                                               NUM_KV_HEADS,
-                                               KV_CACHE_STRIDE,
-                                               QKV_STRIDE,
-                                               O_STRIDE,
-                                               HEAD_DIM,
-                                               MAX_SEQ_LEN,
-                                               PAGE_SIZE,
-                                               MAX_TOKENS>(
-      qkv_ptr,
-      paged_k_cache_ptr,
-      paged_v_cache_ptr,
-      output_ptr,
-      qo_indptr_buffer_ptr,
-      paged_kv_indptr_buffer_ptr,
-      paged_kv_indices_buffer_ptr,
-      paged_kv_last_page_len_buffer_ptr,
-      request_id,
-      qk_norm,
-      rope,
-      q_norm_weight_ptr,
-      k_norm_weight_ptr,
-      cos_ptr,
-      sin_ptr,
-      q_eps,
-      k_eps);
+    int const *paged_kv_last_page_len_buffer_ptr, int request_id, bool qk_norm,
+    bool rope, void const *q_norm_weight_ptr, void const *k_norm_weight_ptr,
+    void const *cos_ptr, void const *sin_ptr, float q_eps, float k_eps) {
+  kernel::multitoken_paged_attention_task_impl<
+      T, NUM_QO_HEADS, NUM_KV_HEADS, KV_CACHE_STRIDE, QKV_STRIDE, O_STRIDE,
+      HEAD_DIM, MAX_SEQ_LEN, PAGE_SIZE, MAX_TOKENS>(
+      qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+      qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+      paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+      request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr, cos_ptr,
+      sin_ptr, q_eps, k_eps);
 }
 
-template <typename T,
-          int NUM_QO_HEADS,
-          int NUM_KV_HEADS,
-          int KV_CACHE_STRIDE,
-          int QKV_STRIDE,
-          int O_STRIDE,
-          int HEAD_DIM,
-          int MAX_SEQ_LEN,
-          int PAGE_SIZE,
-          int MAX_TOKENS = 16>
+template <typename T, int NUM_QO_HEADS, int NUM_KV_HEADS, int KV_CACHE_STRIDE,
+          int QKV_STRIDE, int O_STRIDE, int HEAD_DIM, int MAX_SEQ_LEN,
+          int PAGE_SIZE, int MAX_TOKENS = 16>
 void launch_multitoken_paged_attention(
-    void const *qkv_ptr,
-    void *paged_k_cache_ptr,
-    void *paged_v_cache_ptr,
-    void *output_ptr,
-    int const *qo_indptr_buffer_ptr,
+    void const *qkv_ptr, void *paged_k_cache_ptr, void *paged_v_cache_ptr,
+    void *output_ptr, int const *qo_indptr_buffer_ptr,
     int const *paged_kv_indptr_buffer_ptr,
     int const *paged_kv_indices_buffer_ptr,
-    int const *paged_kv_last_page_len_buffer_ptr,
-    int request_id,
-    bool qk_norm,
-    bool rope,
-    void const *q_norm_weight_ptr,
-    void const *k_norm_weight_ptr,
-    void const *cos_ptr,
-    void const *sin_ptr,
-    float q_eps,
-    float k_eps) {
+    int const *paged_kv_last_page_len_buffer_ptr, int request_id, bool qk_norm,
+    bool rope, void const *q_norm_weight_ptr, void const *k_norm_weight_ptr,
+    void const *cos_ptr, void const *sin_ptr, float q_eps, float k_eps) {
   dim3 grid_dim(1, 1, 1);
   dim3 block_dim(128, 1, 1);
 
   nvtxRangePushA("MPA");
   size_t smem_size = yirage::runtime::MAX_DYNAMIC_SHARED_MEMORY_SIZE;
 
-  cudaFuncSetAttribute(multitoken_paged_attention_wrapper<T,
-                                                          NUM_QO_HEADS,
-                                                          NUM_KV_HEADS,
-                                                          KV_CACHE_STRIDE,
-                                                          QKV_STRIDE,
-                                                          O_STRIDE,
-                                                          HEAD_DIM,
-                                                          MAX_SEQ_LEN,
-                                                          PAGE_SIZE,
-                                                          MAX_TOKENS>,
-                       cudaFuncAttributeMaxDynamicSharedMemorySize,
-                       smem_size);
+  cudaFuncSetAttribute(
+      multitoken_paged_attention_wrapper<
+          T, NUM_QO_HEADS, NUM_KV_HEADS, KV_CACHE_STRIDE, QKV_STRIDE, O_STRIDE,
+          HEAD_DIM, MAX_SEQ_LEN, PAGE_SIZE, MAX_TOKENS>,
+      cudaFuncAttributeMaxDynamicSharedMemorySize, smem_size);
 
   cudaEvent_t start, stop;
   cudaEventCreate(&start);
@@ -267,33 +159,15 @@ void launch_multitoken_paged_attention(
   printf("=== Multitoken Paged Attention Kernel Performance Profiling ===\n");
 
   for (int i = 0; i < WARMUP_RUNS; i++) {
-    multitoken_paged_attention_wrapper<T,
-                                       NUM_QO_HEADS,
-                                       NUM_KV_HEADS,
-                                       KV_CACHE_STRIDE,
-                                       QKV_STRIDE,
-                                       O_STRIDE,
-                                       HEAD_DIM,
-                                       MAX_SEQ_LEN,
-                                       PAGE_SIZE,
-                                       MAX_TOKENS>
-        <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                             paged_k_cache_ptr,
-                                             paged_v_cache_ptr,
-                                             output_ptr,
-                                             qo_indptr_buffer_ptr,
-                                             paged_kv_indptr_buffer_ptr,
-                                             paged_kv_indices_buffer_ptr,
-                                             paged_kv_last_page_len_buffer_ptr,
-                                             request_id,
-                                             qk_norm,
-                                             rope,
-                                             q_norm_weight_ptr,
-                                             k_norm_weight_ptr,
-                                             cos_ptr,
-                                             sin_ptr,
-                                             q_eps,
-                                             k_eps);
+    multitoken_paged_attention_wrapper<
+        T, NUM_QO_HEADS, NUM_KV_HEADS, KV_CACHE_STRIDE, QKV_STRIDE, O_STRIDE,
+        HEAD_DIM, MAX_SEQ_LEN, PAGE_SIZE, MAX_TOKENS>
+        <<<grid_dim, block_dim, smem_size>>>(
+            qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+            qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+            paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+            request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr,
+            cos_ptr, sin_ptr, q_eps, k_eps);
   }
   cudaDeviceSynchronize();
 
@@ -304,33 +178,15 @@ void launch_multitoken_paged_attention(
   cudaEventRecord(start);
   for (int i = 0; i < BENCHMARK_RUNS; i++) {
 
-    multitoken_paged_attention_wrapper<T,
-                                       NUM_QO_HEADS,
-                                       NUM_KV_HEADS,
-                                       KV_CACHE_STRIDE,
-                                       QKV_STRIDE,
-                                       O_STRIDE,
-                                       HEAD_DIM,
-                                       MAX_SEQ_LEN,
-                                       PAGE_SIZE,
-                                       MAX_TOKENS>
-        <<<grid_dim, block_dim, smem_size>>>(qkv_ptr,
-                                             paged_k_cache_ptr,
-                                             paged_v_cache_ptr,
-                                             output_ptr,
-                                             qo_indptr_buffer_ptr,
-                                             paged_kv_indptr_buffer_ptr,
-                                             paged_kv_indices_buffer_ptr,
-                                             paged_kv_last_page_len_buffer_ptr,
-                                             request_id,
-                                             qk_norm,
-                                             rope,
-                                             q_norm_weight_ptr,
-                                             k_norm_weight_ptr,
-                                             cos_ptr,
-                                             sin_ptr,
-                                             q_eps,
-                                             k_eps);
+    multitoken_paged_attention_wrapper<
+        T, NUM_QO_HEADS, NUM_KV_HEADS, KV_CACHE_STRIDE, QKV_STRIDE, O_STRIDE,
+        HEAD_DIM, MAX_SEQ_LEN, PAGE_SIZE, MAX_TOKENS>
+        <<<grid_dim, block_dim, smem_size>>>(
+            qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+            qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+            paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+            request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr,
+            cos_ptr, sin_ptr, q_eps, k_eps);
   }
 
   cudaEventRecord(stop);
@@ -342,14 +198,10 @@ void launch_multitoken_paged_attention(
 
   printf("\n=== Multitoken Paged Attention Performance Results ===\n");
   printf("Configuration:\n");
-  printf("  NUM_QO_HEADS=%d, NUM_KV_HEADS=%d, HEAD_DIM=%d\n",
-         NUM_QO_HEADS,
-         NUM_KV_HEADS,
-         HEAD_DIM);
-  printf("  PAGE_SIZE=%d, MAX_SEQ_LEN=%d, MAX_TOKENS=%d\n",
-         PAGE_SIZE,
-         MAX_SEQ_LEN,
-         MAX_TOKENS);
+  printf("  NUM_QO_HEADS=%d, NUM_KV_HEADS=%d, HEAD_DIM=%d\n", NUM_QO_HEADS,
+         NUM_KV_HEADS, HEAD_DIM);
+  printf("  PAGE_SIZE=%d, MAX_SEQ_LEN=%d, MAX_TOKENS=%d\n", PAGE_SIZE,
+         MAX_SEQ_LEN, MAX_TOKENS);
   printf("  Average: %.3f ms\n", avg_time_ms);
 
   printf("===============================\n");
@@ -360,22 +212,14 @@ void launch_multitoken_paged_attention(
 }
 
 void multitoken_paged_attention(
-    torch::Tensor qkv,
-    torch::Tensor paged_k_cache,
-    torch::Tensor paged_v_cache,
-    torch::Tensor output,
-    torch::Tensor qo_indptr_buffer,
-    torch::Tensor paged_kv_indptr_buffer,
-    torch::Tensor paged_kv_indices_buffer,
-    torch::Tensor paged_kv_last_page_len_buffer,
-    int request_id,
-    bool qk_norm,
-    bool rope,
-    torch::optional<torch::Tensor> q_norm_weight = torch::nullopt,
+    torch::Tensor qkv, torch::Tensor paged_k_cache, torch::Tensor paged_v_cache,
+    torch::Tensor output, torch::Tensor qo_indptr_buffer,
+    torch::Tensor paged_kv_indptr_buffer, torch::Tensor paged_kv_indices_buffer,
+    torch::Tensor paged_kv_last_page_len_buffer, int request_id, bool qk_norm,
+    bool rope, torch::optional<torch::Tensor> q_norm_weight = torch::nullopt,
     torch::optional<torch::Tensor> k_norm_weight = torch::nullopt,
     torch::optional<torch::Tensor> cos = torch::nullopt,
-    torch::optional<torch::Tensor> sin = torch::nullopt,
-    float q_eps = 0.0f,
+    torch::optional<torch::Tensor> sin = torch::nullopt, float q_eps = 0.0f,
     float k_eps = 0.0f) {
   void const *qkv_ptr = qkv.data_ptr();
   void *paged_k_cache_ptr = paged_k_cache.data_ptr();
@@ -406,33 +250,14 @@ void multitoken_paged_attention(
 
   int const max_tokens = 4;
 
-  launch_multitoken_paged_attention<bfloat16,
-                                    qo_heads,
-                                    kv_heads,
-                                    kv_stride,
-                                    qkv_stride,
-                                    o_stride,
-                                    head_dim,
-                                    max_seq_len,
-                                    page_size,
-                                    max_tokens>(
-      qkv_ptr,
-      paged_k_cache_ptr,
-      paged_v_cache_ptr,
-      output_ptr,
-      qo_indptr_buffer_ptr,
-      paged_kv_indptr_buffer_ptr,
-      paged_kv_indices_buffer_ptr,
-      paged_kv_last_page_len_buffer_ptr,
-      request_id,
-      qk_norm,
-      rope,
-      q_norm_weight_ptr,
-      k_norm_weight_ptr,
-      cos_ptr,
-      sin_ptr,
-      q_eps,
-      k_eps);
+  launch_multitoken_paged_attention<bfloat16, qo_heads, kv_heads, kv_stride,
+                                    qkv_stride, o_stride, head_dim, max_seq_len,
+                                    page_size, max_tokens>(
+      qkv_ptr, paged_k_cache_ptr, paged_v_cache_ptr, output_ptr,
+      qo_indptr_buffer_ptr, paged_kv_indptr_buffer_ptr,
+      paged_kv_indices_buffer_ptr, paged_kv_last_page_len_buffer_ptr,
+      request_id, qk_norm, rope, q_norm_weight_ptr, k_norm_weight_ptr, cos_ptr,
+      sin_ptr, q_eps, k_eps);
 
   cudaError_t err = cudaDeviceSynchronize();
   if (err != cudaSuccess) {
@@ -446,22 +271,13 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
   // m.def("multitoken_paged_attention",
   //       &multitoken_paged_attention,
   //       "Multitoken Paged Attention");
-  m.def("single_batch_decoding",
-        &single_batch_decoding,
-        py::arg("qkv"),
-        py::arg("k_cache"),
-        py::arg("v_cache"),
-        py::arg("output"),
-        py::arg("seq_len"),
-        py::arg("qk_norm"),
-        py::arg("rotary_embed"),
+  m.def("single_batch_decoding", &single_batch_decoding, py::arg("qkv"),
+        py::arg("k_cache"), py::arg("v_cache"), py::arg("output"),
+        py::arg("seq_len"), py::arg("qk_norm"), py::arg("rotary_embed"),
         py::arg("qnorm_weight") = py::none(),
-        py::arg("knorm_weight") = py::none(),
-        py::arg("cos") = py::none(),
-        py::arg("sin") = py::none(),
-        py::arg("q_eps") = 0.0f,
+        py::arg("knorm_weight") = py::none(), py::arg("cos") = py::none(),
+        py::arg("sin") = py::none(), py::arg("q_eps") = 0.0f,
         py::arg("k_eps") = 0.0f);
-  m.def("multitoken_paged_attention",
-        &multitoken_paged_attention,
+  m.def("multitoken_paged_attention", &multitoken_paged_attention,
         "Multitoken Paged Attention");
 }

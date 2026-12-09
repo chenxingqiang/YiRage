@@ -322,11 +322,15 @@ YIRAGE_BACKEND=<your-backend> pip install -e . -v
 
 | Platform | Backends | Status |
 |----------|----------|--------|
-| Linux x86_64 | CUDA, ROCm, CPU | ✅ Full support |
-| Linux aarch64 | Ascend, CPU | ✅ Full support |
-| macOS arm64 | MPS, CPU | ✅ Full support |
-| macOS x86_64 | CPU | ✅ CPU only |
-| Windows x86_64 | CUDA, CPU | 🔧 Experimental |
+| Linux x86_64 | CUDA, ROCm, CPU | Partial — CPU cert only; CUDA and ROCm are not release-complete |
+| Linux aarch64 | Ascend, CPU | Partial — CPU cert only; Ascend is experimental |
+| macOS arm64 | MPS, CPU | Partial — MPS implementation exists; no required Apple runner |
+| macOS x86_64 | CPU | Partial — CPU only |
+| Windows x86_64 | CUDA, CPU | Experimental |
+
+Tiers live in [`docs/backend_capabilities.yaml`](docs/backend_capabilities.yaml).
+`python scripts/check_backend_matrix.py` rejects a "Full support" claim that the manifest does not back.
+A backend is release-complete only when its tier is `complete` and `device_ci` is true. None are, today.
 
 📖 **[Full Installation Guide](docs/INSTALLATION.md)** — all backends, options, and advanced configuration.
 

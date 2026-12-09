@@ -29,28 +29,26 @@ namespace kernel {
 // AllGather Implementation
 // =============================================================================
 
-DTensor Graph::all_gather(DTensor const &input, int num_participants, int gather_dim) {
+DTensor Graph::all_gather(DTensor const &input, int num_participants,
+                          int gather_dim) {
   KNOperator *op = create_all_gather_op(input, num_participants, gather_dim);
   assert(op != nullptr);
   operators.push_back(op);
   return op->output_tensors[0];
 }
 
-KNOperator *Graph::create_all_gather_op(DTensor const &input, 
-                                        int num_participants, 
-                                        int gather_dim) {
-  KNAllGatherOp *op = new KNAllGatherOp(this, input, num_participants, gather_dim);
+KNOperator *Graph::create_all_gather_op(DTensor const &input,
+                                        int num_participants, int gather_dim) {
+  KNAllGatherOp *op =
+      new KNAllGatherOp(this, input, num_participants, gather_dim);
   return op;
 }
 
-KNAllGatherOp::KNAllGatherOp(Graph *_kgraph,
-                             DTensor const &input,
-                             int _num_participants,
-                             int _gather_dim)
+KNAllGatherOp::KNAllGatherOp(Graph *_kgraph, DTensor const &input,
+                             int _num_participants, int _gather_dim)
     : KNOperator(_kgraph, yirage::type::KN_ALLGATHER_OP, input),
-      num_participants(_num_participants),
-      gather_dim(_gather_dim) {
-  
+      num_participants(_num_participants), gather_dim(_gather_dim) {
+
   // Output has expanded dimension at gather_dim
   DTensor output;
   output.num_dims = input.num_dims;
@@ -66,15 +64,13 @@ KNAllGatherOp::KNAllGatherOp(Graph *_kgraph,
   output.owner_op = this;
   output.owner_ts_idx = 0;
   output.guid = DTensor::next_guid++;
-  
+
   // Allocate memory for output
   kgraph->allocate(output);
   output_tensors.push_back(output);
 }
 
-KNAllGatherOp::~KNAllGatherOp() {
-  kgraph->free(output_tensors[0]);
-}
+KNAllGatherOp::~KNAllGatherOp() { kgraph->free(output_tensors[0]); }
 
 KNAllGatherOp::operator json() const {
   return json{{"op_type", op_type},
@@ -84,45 +80,41 @@ KNAllGatherOp::operator json() const {
               {"gather_dim", gather_dim}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNAllGatherOp::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNAllGatherOp::fingerprint(void) { return true; }
 #endif
 
 // =============================================================================
 // ReduceScatter Implementation
 // =============================================================================
 
-DTensor Graph::reduce_scatter(DTensor const &input, 
-                              int num_participants, 
+DTensor Graph::reduce_scatter(DTensor const &input, int num_participants,
                               int scatter_dim,
                               yirage::type::CollectiveReduceOp reduce_op) {
-  KNOperator *op = create_reduce_scatter_op(input, num_participants, scatter_dim, reduce_op);
+  KNOperator *op =
+      create_reduce_scatter_op(input, num_participants, scatter_dim, reduce_op);
   assert(op != nullptr);
   operators.push_back(op);
   return op->output_tensors[0];
 }
 
-KNOperator *Graph::create_reduce_scatter_op(DTensor const &input,
-                                            int num_participants,
-                                            int scatter_dim,
-                                            yirage::type::CollectiveReduceOp reduce_op) {
-  KNReduceScatterOp *op = new KNReduceScatterOp(this, input, num_participants, 
-                                                 scatter_dim, reduce_op);
+KNOperator *
+Graph::create_reduce_scatter_op(DTensor const &input, int num_participants,
+                                int scatter_dim,
+                                yirage::type::CollectiveReduceOp reduce_op) {
+  KNReduceScatterOp *op = new KNReduceScatterOp(this, input, num_participants,
+                                                scatter_dim, reduce_op);
   return op;
 }
 
-KNReduceScatterOp::KNReduceScatterOp(Graph *_kgraph,
-                                     DTensor const &input,
-                                     int _num_participants,
-                                     int _scatter_dim,
-                                     yirage::type::CollectiveReduceOp _reduce_op)
+KNReduceScatterOp::KNReduceScatterOp(
+    Graph *_kgraph, DTensor const &input, int _num_participants,
+    int _scatter_dim, yirage::type::CollectiveReduceOp _reduce_op)
     : KNOperator(_kgraph, yirage::type::KN_REDUCE_SCATTER_OP, input),
-      num_participants(_num_participants),
-      scatter_dim(_scatter_dim),
+      num_participants(_num_participants), scatter_dim(_scatter_dim),
       reduce_op(_reduce_op) {
-  
+
   // Output has reduced dimension at scatter_dim
   DTensor output;
   output.num_dims = input.num_dims;
@@ -139,14 +131,12 @@ KNReduceScatterOp::KNReduceScatterOp(Graph *_kgraph,
   output.owner_op = this;
   output.owner_ts_idx = 0;
   output.guid = DTensor::next_guid++;
-  
+
   kgraph->allocate(output);
   output_tensors.push_back(output);
 }
 
-KNReduceScatterOp::~KNReduceScatterOp() {
-  kgraph->free(output_tensors[0]);
-}
+KNReduceScatterOp::~KNReduceScatterOp() { kgraph->free(output_tensors[0]); }
 
 KNReduceScatterOp::operator json() const {
   return json{{"op_type", op_type},
@@ -157,17 +147,17 @@ KNReduceScatterOp::operator json() const {
               {"reduce_op", reduce_op}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNReduceScatterOp::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNReduceScatterOp::fingerprint(void) { return true; }
 #endif
 
 // =============================================================================
 // Broadcast Implementation
 // =============================================================================
 
-DTensor Graph::broadcast(DTensor const &input, int num_participants, int source_rank) {
+DTensor Graph::broadcast(DTensor const &input, int num_participants,
+                         int source_rank) {
   KNOperator *op = create_broadcast_op(input, num_participants, source_rank);
   assert(op != nullptr);
   operators.push_back(op);
@@ -175,34 +165,29 @@ DTensor Graph::broadcast(DTensor const &input, int num_participants, int source_
 }
 
 KNOperator *Graph::create_broadcast_op(DTensor const &input,
-                                       int num_participants,
-                                       int source_rank) {
-  KNBroadcastOp *op = new KNBroadcastOp(this, input, num_participants, source_rank);
+                                       int num_participants, int source_rank) {
+  KNBroadcastOp *op =
+      new KNBroadcastOp(this, input, num_participants, source_rank);
   return op;
 }
 
-KNBroadcastOp::KNBroadcastOp(Graph *_kgraph,
-                             DTensor const &input,
-                             int _num_participants,
-                             int _source_rank)
+KNBroadcastOp::KNBroadcastOp(Graph *_kgraph, DTensor const &input,
+                             int _num_participants, int _source_rank)
     : KNOperator(_kgraph, yirage::type::KN_BROADCAST_OP, input),
-      num_participants(_num_participants),
-      source_rank(_source_rank) {
-  
+      num_participants(_num_participants), source_rank(_source_rank) {
+
   // Output has same shape as input
   DTensor output;
   output = input;
   output.owner_op = this;
   output.owner_ts_idx = 0;
   output.guid = DTensor::next_guid++;
-  
+
   kgraph->allocate(output);
   output_tensors.push_back(output);
 }
 
-KNBroadcastOp::~KNBroadcastOp() {
-  kgraph->free(output_tensors[0]);
-}
+KNBroadcastOp::~KNBroadcastOp() { kgraph->free(output_tensors[0]); }
 
 KNBroadcastOp::operator json() const {
   return json{{"op_type", op_type},
@@ -212,10 +197,9 @@ KNBroadcastOp::operator json() const {
               {"source_rank", source_rank}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNBroadcastOp::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNBroadcastOp::fingerprint(void) { return true; }
 #endif
 
 // =============================================================================
@@ -233,9 +217,7 @@ KNOperator *Graph::create_p2p_send_op(DTensor const &input, int dest_rank) {
   return op;
 }
 
-KNP2PSendOp::KNP2PSendOp(Graph *_kgraph,
-                         DTensor const &input,
-                         int _dest_rank)
+KNP2PSendOp::KNP2PSendOp(Graph *_kgraph, DTensor const &input, int _dest_rank)
     : KNOperator(_kgraph, yirage::type::KN_P2P_SEND_OP, input),
       dest_rank(_dest_rank) {
   // Send has no output tensor
@@ -249,19 +231,17 @@ KNP2PSendOp::operator json() const {
               {"dest_rank", dest_rank}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNP2PSendOp::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNP2PSendOp::fingerprint(void) { return true; }
 #endif
 
 // =============================================================================
 // P2P Recv Implementation
 // =============================================================================
 
-DTensor Graph::p2p_recv(std::vector<int> const &dims, 
-                        yirage::type::DataType dtype,
-                        int source_rank) {
+DTensor Graph::p2p_recv(std::vector<int> const &dims,
+                        yirage::type::DataType dtype, int source_rank) {
   KNOperator *op = create_p2p_recv_op(dims, dtype, source_rank);
   assert(op != nullptr);
   operators.push_back(op);
@@ -275,13 +255,11 @@ KNOperator *Graph::create_p2p_recv_op(std::vector<int> const &dims,
   return op;
 }
 
-KNP2PRecvOp::KNP2PRecvOp(Graph *_kgraph,
-                         std::vector<int> const &dims,
-                         yirage::type::DataType dtype,
-                         int _source_rank)
+KNP2PRecvOp::KNP2PRecvOp(Graph *_kgraph, std::vector<int> const &dims,
+                         yirage::type::DataType dtype, int _source_rank)
     : KNOperator(_kgraph, yirage::type::KN_P2P_RECV_OP),
       source_rank(_source_rank) {
-  
+
   DTensor output;
   output.num_dims = dims.size();
   for (size_t i = 0; i < dims.size(); i++) {
@@ -291,14 +269,12 @@ KNP2PRecvOp::KNP2PRecvOp(Graph *_kgraph,
   output.owner_op = this;
   output.owner_ts_idx = 0;
   output.guid = DTensor::next_guid++;
-  
+
   kgraph->allocate(output);
   output_tensors.push_back(output);
 }
 
-KNP2PRecvOp::~KNP2PRecvOp() {
-  kgraph->free(output_tensors[0]);
-}
+KNP2PRecvOp::~KNP2PRecvOp() { kgraph->free(output_tensors[0]); }
 
 KNP2PRecvOp::operator json() const {
   return json{{"op_type", op_type},
@@ -306,10 +282,9 @@ KNP2PRecvOp::operator json() const {
               {"source_rank", source_rank}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNP2PRecvOp::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNP2PRecvOp::fingerprint(void) { return true; }
 #endif
 
 } // namespace kernel

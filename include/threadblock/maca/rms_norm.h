@@ -20,8 +20,8 @@
 
 #ifdef YIRAGE_FINGERPRINT_USE_MACA
 
-#include "utils/maca_helper.h"
 #include "utils/fingerprint_functions.h"
+#include "utils/maca_helper.h"
 
 #ifndef MACA_DEVICE
 #define MACA_DEVICE __device__
@@ -37,16 +37,11 @@ using namespace yirage::utils;
 class TBRmsNormFingerPrinter {
 public:
   MACA_DEVICE
-  TBRmsNormFingerPrinter(FPType *input_ptr,
-                         FPType *output_ptr,
-                         FPType *div_p_lookup_table,
-                         FPType *div_q_lookup_table,
+  TBRmsNormFingerPrinter(FPType *input_ptr, FPType *output_ptr,
+                         FPType *div_p_lookup_table, FPType *div_q_lookup_table,
                          FPType *sqrt_p_lookup_table,
-                         FPType *sqrt_q_lookup_table,
-                         int output_num_elements,
-                         int norm_size,
-                         int thread_id,
-                         int num_threads) {
+                         FPType *sqrt_q_lookup_table, int output_num_elements,
+                         int norm_size, int thread_id, int num_threads) {
     int num_samples = output_num_elements / norm_size;
     assert(output_num_elements == num_samples * norm_size);
     for (int idx = thread_id; idx < num_samples; idx += num_threads) {
@@ -62,16 +57,16 @@ public:
       {
         FPType x = square_sum;
         FPType n = norm_size % FP_PQ;
-        FPType z = compute_div_fingerprint(
-            x, n, div_p_lookup_table, div_q_lookup_table);
-        rms = compute_sqrt_fingerprint(
-            z, sqrt_p_lookup_table, sqrt_q_lookup_table);
+        FPType z = compute_div_fingerprint(x, n, div_p_lookup_table,
+                                           div_q_lookup_table);
+        rms = compute_sqrt_fingerprint(z, sqrt_p_lookup_table,
+                                       sqrt_q_lookup_table);
       }
       for (int k = 0; k < norm_size; k++) {
         int pos = idx * norm_size + k;
         FPType x = input_ptr[pos];
-        FPType z = compute_div_fingerprint(
-            x, rms, div_p_lookup_table, div_q_lookup_table);
+        FPType z = compute_div_fingerprint(x, rms, div_p_lookup_table,
+                                           div_q_lookup_table);
         output_ptr[pos] = z;
       }
     }
@@ -82,4 +77,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_MACA
-

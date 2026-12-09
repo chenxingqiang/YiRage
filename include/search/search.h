@@ -21,8 +21,7 @@ namespace search {
 class KernelGraphGenerator {
 public:
   KernelGraphGenerator(kernel::Graph const &computation_graph,
-                       GeneratorConfig const &config,
-                       char const *filename,
+                       GeneratorConfig const &config, char const *filename,
                        bool verbose = false);
 
   void generate_kernel_graphs();
@@ -40,9 +39,7 @@ private:
   // Computation graph-related fields
   std::vector<std::shared_ptr<AbstractExpr const>>
       computation_graph_output_exprs;
-  std::vector<std::tuple<std::vector<int>,
-                         type::DataType,
-                         layout::DmemLayout,
+  std::vector<std::tuple<std::vector<int>, type::DataType, layout::DmemLayout,
                          std::vector<size_t>>>
       computation_graph_input_attrs;
 
@@ -76,15 +73,13 @@ private:
       SearchContext &c,
       std::function<bool(SearchContext const &)> const &verify,
       std::vector<SerializedSearchContext> &verified_graphs,
-      size_t search_depth,
-      bool is_a_new_thread_start = false);
+      size_t search_depth, bool is_a_new_thread_start = false);
 
   // symbolic method
   void generate_next_symbolic_operator(
       std::shared_ptr<SymbolicKNGraph> kn_graph,
       std::shared_ptr<SymbolicTBGraph> tb_graph,
-      std::vector<int> input_dtensor_indices_for_tb_graph,
-      SearchLevel level,
+      std::vector<int> input_dtensor_indices_for_tb_graph, SearchLevel level,
       int search_depth);
   bool instantiate_symbolic_graph(SymbolicKNGraph const &symbolic_graph);
 

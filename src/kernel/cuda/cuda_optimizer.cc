@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "kernel/cuda/cuda_kernel_config.h"
 
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
@@ -30,7 +29,7 @@ namespace kernel {
 namespace cuda {
 
 int CUDAOptimizer::compute_optimal_warps(size_t problem_size,
-                                        int compute_capability) {
+                                         int compute_capability) {
   // Based on compute capability, determine optimal warp count
   int max_warps_per_sm = 0;
 
@@ -58,16 +57,17 @@ int CUDAOptimizer::compute_optimal_warps(size_t problem_size,
 }
 
 size_t CUDAOptimizer::compute_optimal_smem(size_t data_size, SmemLayout layout,
-                                          int padding) {
+                                           int padding) {
   size_t smem_size = data_size;
 
   // Add padding to avoid bank conflicts
   if (layout == SmemLayout::SWIZZLED) {
     // Add padding based on number of banks (32 for most GPUs)
     int num_banks = 32;
-    int elements_per_row = static_cast<int>(std::sqrt(data_size / 4)); // Assume float32
-    int padded_elements = ((elements_per_row + num_banks - 1) / num_banks) *
-                          num_banks + padding;
+    int elements_per_row =
+        static_cast<int>(std::sqrt(data_size / 4)); // Assume float32
+    int padded_elements =
+        ((elements_per_row + num_banks - 1) / num_banks) * num_banks + padding;
     smem_size = data_size + padding * sizeof(float);
   } else {
     smem_size += padding;
@@ -80,7 +80,7 @@ size_t CUDAOptimizer::compute_optimal_smem(size_t data_size, SmemLayout layout,
 }
 
 bool CUDAOptimizer::has_bank_conflict(SmemLayout layout, int stride,
-                                     int bank_size) {
+                                      int bank_size) {
   if (layout == SmemLayout::SWIZZLED) {
     return false; // Swizzled layout avoids conflicts
   }
@@ -97,15 +97,15 @@ bool CUDAOptimizer::has_bank_conflict(SmemLayout layout, int stride,
 }
 
 float CUDAOptimizer::estimate_occupancy(CUDAKernelConfig const &config,
-                                       int registers_per_thread) {
+                                        int registers_per_thread) {
   int threads_per_block = config.get_total_threads();
   int warps_per_block = (threads_per_block + 31) / 32;
 
   // Get SM limits based on compute capability
-  int max_threads_per_sm = 2048;    // For Ampere
+  int max_threads_per_sm = 2048; // For Ampere
   int max_warps_per_sm = 64;
   int max_blocks_per_sm = 32;
-  int max_registers_per_sm = 65536; // For Ampere
+  int max_registers_per_sm = 65536;    // For Ampere
   size_t max_smem_per_sm = 164 * 1024; // For Ampere A100
 
   if (config.compute_capability == 75) {
@@ -118,21 +118,17 @@ float CUDAOptimizer::estimate_occupancy(CUDAKernelConfig const &config,
   }
 
   // Calculate occupancy based on various limits
-  int blocks_limited_by_threads =
-      max_threads_per_sm / threads_per_block;
-  int blocks_limited_by_warps =
-      max_warps_per_sm / warps_per_block;
+  int blocks_limited_by_threads = max_threads_per_sm / threads_per_block;
+  int blocks_limited_by_warps = max_warps_per_sm / warps_per_block;
   int blocks_limited_by_registers =
       max_registers_per_sm / (registers_per_thread * threads_per_block);
   int blocks_limited_by_smem =
       static_cast<int>(max_smem_per_sm / config.shared_memory_size);
 
   // Take minimum
-  int blocks_per_sm = std::min({blocks_limited_by_threads,
-                                blocks_limited_by_warps,
-                                blocks_limited_by_registers,
-                                blocks_limited_by_smem,
-                                max_blocks_per_sm});
+  int blocks_per_sm = std::min(
+      {blocks_limited_by_threads, blocks_limited_by_warps,
+       blocks_limited_by_registers, blocks_limited_by_smem, max_blocks_per_sm});
 
   blocks_per_sm = std::max(1, blocks_per_sm);
 
@@ -175,7 +171,7 @@ bool CUDAOptimizer::select_tensor_core_config(int m, int n, int k,
 
   // Check if problem size is large enough to benefit from Tensor Cores
   bool large_enough = (m >= config.mma_m * 4) && (n >= config.mma_n * 4) &&
-                     (k >= config.mma_k * 4);
+                      (k >= config.mma_k * 4);
 
   config.use_tensor_core = large_enough;
   return large_enough;
@@ -186,8 +182,8 @@ void CUDAOptimizer::optimize_grid_block_dims(int problem_m, int problem_n,
                                              int compute_capability,
                                              CUDAKernelConfig &config) {
   // Determine if we should use Tensor Cores
-  select_tensor_core_config(problem_m, problem_n, problem_k,
-                           compute_capability, config);
+  select_tensor_core_config(problem_m, problem_n, problem_k, compute_capability,
+                            config);
 
   if (config.use_tensor_core) {
     // Tile sizes based on Tensor Core dimensions
@@ -235,9 +231,9 @@ float CUDAOptimizer::estimate_memory_bandwidth(CUDAKernelConfig const &config,
   return gigabytes / seconds;
 }
 
-float CUDAOptimizer::estimate_compute_throughput(
-    CUDAKernelConfig const &config, size_t num_operations,
-    float execution_time_ms) {
+float CUDAOptimizer::estimate_compute_throughput(CUDAKernelConfig const &config,
+                                                 size_t num_operations,
+                                                 float execution_time_ms) {
   if (execution_time_ms <= 0.0f) {
     return 0.0f;
   }
@@ -253,8 +249,3 @@ float CUDAOptimizer::estimate_compute_throughput(
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDA_ENABLED
-
-
-
-
-

@@ -21,8 +21,8 @@ public:
   std::vector<DimVarAssignments> enumerate_assignments() const;
 
   threadblock::Graph *
-      to_threadblock_graph(DimVarAssignments const &assignments,
-                           std::vector<kernel::DTensor> const &inputs) const;
+  to_threadblock_graph(DimVarAssignments const &assignments,
+                       std::vector<kernel::DTensor> const &inputs) const;
   bool add_operator(type::TBOperatorType op_type,
                     std::vector<int> input_indices);
   bool add_input(SymbolicDTensor dtensor, SymbolicMap const &imap);
@@ -33,9 +33,7 @@ public:
   //                 yirage::type::TBEpilogueType epilogue_type);
   // bool add_output(int input_index, yirage::type::TBEpilogueType
   // epilogue_type);
-  bool add_output(int input_index,
-                  int3 output_map,
-                  int forloop_dim,
+  bool add_output(int input_index, int3 output_map, int forloop_dim,
                   yirage::type::TBEpilogueType epilogue_type);
   bool remove_last_operator();
 
@@ -65,11 +63,9 @@ public:
                     std::vector<int> input_indices);
   bool add_customized_operator(SymbolicTBGraph tb_graph,
                                std::vector<int> input_indices);
-  bool add_input(std::vector<int> input_dims,
-                 std::vector<size_t> input_strides,
+  bool add_input(std::vector<int> input_dims, std::vector<size_t> input_strides,
                  int3 input_map = {-1, -1, -1});
-  bool add_output(int input_index,
-                  std::vector<size_t> output_strides,
+  bool add_output(int input_index, std::vector<size_t> output_strides,
                   int3 output_map);
   bool remove_last_operator();
 

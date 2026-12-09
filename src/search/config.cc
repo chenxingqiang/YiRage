@@ -9,40 +9,26 @@ GeneratorConfig GeneratorConfig::get_cpu_search_config() {
   type::CLAMP_MIN_MAX["max_val"] = 1.0f;
 
   GeneratorConfig config = get_default_config();
-  // Dual-output TB ops (e.g. reduction_max) may expose max + diff as graph leaves.
+  // Dual-output TB ops (e.g. reduction_max) may expose max + diff as graph
+  // leaves.
   config.max_num_threadblock_graph_outputs = 3;
   // Keep in sync with docs/cpu_support_matrix.yaml search_cpu_default_explore.
   config.knop_to_explore = {
-      type::KN_MATMUL_OP,
-      type::KN_EXP_OP,
-      type::KN_SQUARE_OP,
-      type::KN_SQRT_OP,
-      type::KN_SILU_OP,
-      type::KN_GELU_OP,
-      type::KN_RELU_OP,
-      type::KN_SIGMOID_OP,
-      type::KN_LOG_OP,
-      type::KN_CLAMP_OP,
-      type::KN_MUL_SCALAR_OP,
-      type::KN_REDUCTION_0_OP,
-      type::KN_REDUCTION_1_OP,
-      type::KN_REDUCTION_2_OP,
-      type::KN_ADD_OP,
-      type::KN_SUB_OP,
-      type::KN_MUL_OP,
-      type::KN_DIV_OP,
-      type::KN_POW_OP,
-      type::KN_CONCAT_0_OP,
-      type::KN_CONCAT_1_OP,
-      type::KN_CONCAT_2_OP,
-      type::KN_SPLIT_0_OP,
-      type::KN_SPLIT_1_OP,
-      type::KN_SPLIT_2_OP,
-      type::KN_CHUNK_0_OP,
-      type::KN_CHUNK_1_OP,
-      type::KN_CHUNK_2_OP,
-      type::KN_TRANSPOSE_01_OP,
-      type::KN_CONV2D_OP,
+      type::KN_MATMUL_OP,       type::KN_EXP_OP,
+      type::KN_SQUARE_OP,       type::KN_SQRT_OP,
+      type::KN_SILU_OP,         type::KN_GELU_OP,
+      type::KN_RELU_OP,         type::KN_SIGMOID_OP,
+      type::KN_LOG_OP,          type::KN_CLAMP_OP,
+      type::KN_MUL_SCALAR_OP,   type::KN_REDUCTION_0_OP,
+      type::KN_REDUCTION_1_OP,  type::KN_REDUCTION_2_OP,
+      type::KN_ADD_OP,          type::KN_SUB_OP,
+      type::KN_MUL_OP,          type::KN_DIV_OP,
+      type::KN_POW_OP,          type::KN_CONCAT_0_OP,
+      type::KN_CONCAT_1_OP,     type::KN_CONCAT_2_OP,
+      type::KN_SPLIT_0_OP,      type::KN_SPLIT_1_OP,
+      type::KN_SPLIT_2_OP,      type::KN_CHUNK_0_OP,
+      type::KN_CHUNK_1_OP,      type::KN_CHUNK_2_OP,
+      type::KN_TRANSPOSE_01_OP, type::KN_CONV2D_OP,
       type::KN_CUSTOMIZED_OP,
   };
   config.tbop_to_explore = {
@@ -175,26 +161,51 @@ void GeneratorConfig::enable_concat_matmul_transformation() {
 
 void GeneratorConfig::show() const {
   printf("========== Search Configuration ==========\n");
-  
+
   // Show backend-specific information
   // Map backend_type enum to name
-  const char* backend_name = "UNKNOWN";
+  const char *backend_name = "UNKNOWN";
   switch (backend_type) {
-    case type::BT_CUDA:     backend_name = "CUDA"; break;
-    case type::BT_MPS:      backend_name = "MPS"; break;
-    case type::BT_CUDNN:    backend_name = "CUDNN"; break;
-    case type::BT_CUSPARSELT: backend_name = "CUSPARSELT"; break;
-    case type::BT_ASCEND:   backend_name = "ASCEND"; break;
-    case type::BT_MACA:     backend_name = "MACA"; break;
-    case type::BT_ROCM:     backend_name = "ROCM"; break;
-    case type::BT_TPU:      backend_name = "TPU"; break;
-    case type::BT_FPGA:     backend_name = "FPGA"; break;
-    case type::BT_XPU:      backend_name = "XPU"; break;
-    case type::BT_CPU:      backend_name = "CPU"; break;
-    default: backend_name = "UNKNOWN"; break;
+  case type::BT_CUDA:
+    backend_name = "CUDA";
+    break;
+  case type::BT_MPS:
+    backend_name = "MPS";
+    break;
+  case type::BT_CUDNN:
+    backend_name = "CUDNN";
+    break;
+  case type::BT_CUSPARSELT:
+    backend_name = "CUSPARSELT";
+    break;
+  case type::BT_ASCEND:
+    backend_name = "ASCEND";
+    break;
+  case type::BT_MACA:
+    backend_name = "MACA";
+    break;
+  case type::BT_ROCM:
+    backend_name = "ROCM";
+    break;
+  case type::BT_TPU:
+    backend_name = "TPU";
+    break;
+  case type::BT_FPGA:
+    backend_name = "FPGA";
+    break;
+  case type::BT_XPU:
+    backend_name = "XPU";
+    break;
+  case type::BT_CPU:
+    backend_name = "CPU";
+    break;
+  default:
+    backend_name = "UNKNOWN";
+    break;
   }
-  printf("  backend_type: %s (%d)\n", backend_name, static_cast<int>(backend_type));
-  
+  printf("  backend_type: %s (%d)\n", backend_name,
+         static_cast<int>(backend_type));
+
   if (backend_type == type::BT_ASCEND) {
     printf("  architecture: Huawei Ascend NPU (AI Core based)\n");
     printf("  parallelism: AI Core blocks (no warp concept)\n");

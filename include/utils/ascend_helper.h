@@ -15,10 +15,10 @@
 
 #pragma once
 
-#include <cstdio>
-#include <cstdlib>
 #include "config.h"
 #include "type.h"
+#include <cstdio>
+#include <cstdlib>
 
 #ifdef YIRAGE_BACKEND_ASCEND_ENABLED
 
@@ -54,7 +54,7 @@ namespace utils {
   } while (0)
 #else
 // Stub macros when ACL not available
-#define checkACL(status)       (void)(status)
+#define checkACL(status) (void)(status)
 #define checkACLNoFail(status) (void)(status)
 #endif
 
@@ -65,9 +65,9 @@ constexpr int ASCEND_910_AI_CORES = 32;
 constexpr int ASCEND_310P_AI_CORES = 8;
 
 // L1 Buffer sizes (per AI Core)
-constexpr size_t ASCEND_910_L1_SIZE = 256 * 1024;   // 256 KB
-constexpr size_t ASCEND_910B_L1_SIZE = 512 * 1024;  // 512 KB
-constexpr size_t ASCEND_310P_L1_SIZE = 128 * 1024;  // 128 KB
+constexpr size_t ASCEND_910_L1_SIZE = 256 * 1024;  // 256 KB
+constexpr size_t ASCEND_910B_L1_SIZE = 512 * 1024; // 512 KB
+constexpr size_t ASCEND_310P_L1_SIZE = 128 * 1024; // 128 KB
 
 // Cube unit tile sizes (native operations)
 constexpr int ASCEND_CUBE_TILE_M = 16;
@@ -75,15 +75,15 @@ constexpr int ASCEND_CUBE_TILE_N = 16;
 constexpr int ASCEND_CUBE_TILE_K = 16;
 
 // Vector unit constants
-constexpr int ASCEND_VECTOR_WIDTH = 256;  // bits
+constexpr int ASCEND_VECTOR_WIDTH = 256; // bits
 
 /**
  * @brief Ascend device type enumeration
  */
 enum class AscendDeviceType {
-  ASCEND_910 = 0,    // Original Ascend 910
-  ASCEND_910B = 1,   // Enhanced Ascend 910B (Atlas 800)
-  ASCEND_310P = 2,   // Inference card
+  ASCEND_910 = 0,  // Original Ascend 910
+  ASCEND_910B = 1, // Enhanced Ascend 910B (Atlas 800)
+  ASCEND_310P = 2, // Inference card
   UNKNOWN = -1
 };
 
@@ -94,13 +94,13 @@ enum class AscendDeviceType {
  */
 inline int get_ai_core_count(AscendDeviceType device_type) {
   switch (device_type) {
-    case AscendDeviceType::ASCEND_910:
-    case AscendDeviceType::ASCEND_910B:
-      return ASCEND_910_AI_CORES;
-    case AscendDeviceType::ASCEND_310P:
-      return ASCEND_310P_AI_CORES;
-    default:
-      return ASCEND_910_AI_CORES;  // Default to 910
+  case AscendDeviceType::ASCEND_910:
+  case AscendDeviceType::ASCEND_910B:
+    return ASCEND_910_AI_CORES;
+  case AscendDeviceType::ASCEND_310P:
+    return ASCEND_310P_AI_CORES;
+  default:
+    return ASCEND_910_AI_CORES; // Default to 910
   }
 }
 
@@ -111,14 +111,14 @@ inline int get_ai_core_count(AscendDeviceType device_type) {
  */
 inline size_t get_l1_buffer_size(AscendDeviceType device_type) {
   switch (device_type) {
-    case AscendDeviceType::ASCEND_910:
-      return ASCEND_910_L1_SIZE;
-    case AscendDeviceType::ASCEND_910B:
-      return ASCEND_910B_L1_SIZE;
-    case AscendDeviceType::ASCEND_310P:
-      return ASCEND_310P_L1_SIZE;
-    default:
-      return ASCEND_910_L1_SIZE;
+  case AscendDeviceType::ASCEND_910:
+    return ASCEND_910_L1_SIZE;
+  case AscendDeviceType::ASCEND_910B:
+    return ASCEND_910B_L1_SIZE;
+  case AscendDeviceType::ASCEND_310P:
+    return ASCEND_310P_L1_SIZE;
+  default:
+    return ASCEND_910_L1_SIZE;
   }
 }
 
@@ -154,30 +154,28 @@ inline bool acl_init(int device_id = 0) {
     fprintf(stderr, "aclInit failed with error: %d\n", (int)ret);
     return false;
   }
-  
+
   ret = aclrtSetDevice(device_id);
   if (ret != ACL_SUCCESS) {
     fprintf(stderr, "aclrtSetDevice failed with error: %d\n", (int)ret);
     return false;
   }
-  
+
   return true;
 }
 
 /**
  * @brief Finalize ACL runtime
  */
-inline void acl_finalize() {
-  aclFinalize();
-}
+inline void acl_finalize() { aclFinalize(); }
 
 /**
  * @brief Allocate device memory
  * @param size Size in bytes
  * @return Device pointer or nullptr
  */
-inline void* acl_malloc(size_t size) {
-  void* ptr = nullptr;
+inline void *acl_malloc(size_t size) {
+  void *ptr = nullptr;
   aclError ret = aclrtMalloc(&ptr, size, ACL_MEM_MALLOC_HUGE_FIRST);
   if (ret != ACL_SUCCESS) {
     fprintf(stderr, "aclrtMalloc failed with error: %d\n", (int)ret);
@@ -190,7 +188,7 @@ inline void* acl_malloc(size_t size) {
  * @brief Free device memory
  * @param ptr Device pointer
  */
-inline void acl_free(void* ptr) {
+inline void acl_free(void *ptr) {
   if (ptr) {
     aclrtFree(ptr);
   }
@@ -203,7 +201,7 @@ inline void acl_free(void* ptr) {
  * @param size Size in bytes
  * @return true on success
  */
-inline bool acl_memcpy_h2d(void* dst, const void* src, size_t size) {
+inline bool acl_memcpy_h2d(void *dst, const void *src, size_t size) {
   aclError ret = aclrtMemcpy(dst, size, src, size, ACL_MEMCPY_HOST_TO_DEVICE);
   return ret == ACL_SUCCESS;
 }
@@ -215,7 +213,7 @@ inline bool acl_memcpy_h2d(void* dst, const void* src, size_t size) {
  * @param size Size in bytes
  * @return true on success
  */
-inline bool acl_memcpy_d2h(void* dst, const void* src, size_t size) {
+inline bool acl_memcpy_d2h(void *dst, const void *src, size_t size) {
   aclError ret = aclrtMemcpy(dst, size, src, size, ACL_MEMCPY_DEVICE_TO_HOST);
   return ret == ACL_SUCCESS;
 }
@@ -223,13 +221,10 @@ inline bool acl_memcpy_d2h(void* dst, const void* src, size_t size) {
 /**
  * @brief Synchronize device
  */
-inline void acl_synchronize() {
-  aclrtSynchronizeDevice();
-}
+inline void acl_synchronize() { aclrtSynchronizeDevice(); }
 #endif // __ASCEND__
 
 } // namespace utils
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_ASCEND_ENABLED
-

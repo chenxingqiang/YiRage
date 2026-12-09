@@ -264,7 +264,7 @@ struct RuntimeConfig {
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
   cudaStream_t worker_stream, scheduler_stream;
 #else
-  void *worker_stream, *scheduler_stream;  // Placeholder for non-CUDA backends
+  void *worker_stream, *scheduler_stream; // Placeholder for non-CUDA backends
 #endif
 };
 

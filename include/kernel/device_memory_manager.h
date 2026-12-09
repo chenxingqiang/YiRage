@@ -49,9 +49,10 @@ public:
   // Note: MACA stream and blas handles can be added when needed
 #elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
   DeviceMemoryManager(int num_gpus, int device_id);
-  void set_gpu_device_id(int device_id);  // Non-static for Ascend (called via get_instance())
+  void set_gpu_device_id(
+      int device_id); // Non-static for Ascend (called via get_instance())
   int gpu_id;
-  void *stream;  // aclrtStream
+  void *stream; // aclrtStream
 #else
   DeviceMemoryManager();
 #endif
@@ -76,19 +77,21 @@ public:
   // communication
   char *fp_base_ptr[yirage::config::MAX_NUM_DEVICES];
   char *stensor_fp_base_ptr;
-  
+
 #if defined(YIRAGE_FINGERPRINT_USE_ASCEND)
   // Ascend-specific memory management
-  void *dmem_fp_ptr;  // Device memory for fingerprint (on NPU)
-  void *smem_fp_ptr;  // L1 buffer (shared memory equivalent, on NPU)
+  void *dmem_fp_ptr; // Device memory for fingerprint (on NPU)
+  void *smem_fp_ptr; // L1 buffer (shared memory equivalent, on NPU)
   size_t dmem_fp_size;
   size_t smem_fp_size;
   size_t dmem_fp_offset;
   size_t smem_fp_offset;
-  bool use_npu_memory;  // True if memory is on NPU, false if fallback to CPU
-  
-  yirage::type::FPType *allocate_dmem_fingerprint(size_t size, bool reset = false);
-  yirage::type::FPType *allocate_smem_fingerprint(size_t size, bool reset = false);
+  bool use_npu_memory; // True if memory is on NPU, false if fallback to CPU
+
+  yirage::type::FPType *allocate_dmem_fingerprint(size_t size,
+                                                  bool reset = false);
+  yirage::type::FPType *allocate_smem_fingerprint(size_t size,
+                                                  bool reset = false);
   void copy_to_device(void *dst, void const *src, size_t size);
   void copy_to_host(void *dst, void const *src, size_t size);
   void synchronize();

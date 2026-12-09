@@ -57,10 +57,8 @@ inline __execution_space__ FPType compute_mul_fingerprint(FPType a, FPType b) {
 }
 
 inline __execution_space__ FPType
-    compute_div_fingerprint(FPType a,
-                            FPType b,
-                            FPType *div_p_lookup_table,
-                            FPType *div_q_lookup_table) {
+compute_div_fingerprint(FPType a, FPType b, FPType *div_p_lookup_table,
+                        FPType *div_q_lookup_table) {
   uint32_t x = a;
   uint32_t y = b;
   uint32_t p_residual = ((x % FP_P) * div_p_lookup_table[y % FP_P]) % FP_P;
@@ -70,7 +68,7 @@ inline __execution_space__ FPType
 }
 
 inline __execution_space__ FPType
-    compute_exp_fingerprint(FPType input, FPType *exp_lookup_table) {
+compute_exp_fingerprint(FPType input, FPType *exp_lookup_table) {
   FPType q_residual = input % FP_Q;
   uint32_t result = exp_lookup_table[q_residual];
   result = (result * FP_Q_MUL_P_MOD_1) % FP_PQ;
@@ -90,7 +88,7 @@ inline __execution_space__ FPType compute_square_fingerprint(FPType input) {
 }
 
 inline __execution_space__ FPType
-    compute_silu_fingerprint(FPType input, FPType *exp_lookup_table) {
+compute_silu_fingerprint(FPType input, FPType *exp_lookup_table) {
   // Note that we use $x * e^x$ as the fingerprint for SILU
   // (i.e., $x / (1+e^{-x})$, since plus one can be easier
   // implemented at any level of the GPU compute hierarchy
@@ -102,7 +100,7 @@ inline __execution_space__ FPType
 }
 
 inline __execution_space__ FPType
-    compute_gelu_fingerprint(FPType input, FPType *exp_lookup_table) {
+compute_gelu_fingerprint(FPType input, FPType *exp_lookup_table) {
   // Approximating GeLU as x*sigmoid(1.702x)
   FPType q_residual = input % FP_Q;
   FPType scaling_factor = 2;
@@ -170,24 +168,26 @@ inline __execution_space__ void accum_square_fingerprint(FPType &accum,
 
 #undef __execution_space__
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-inline void compute_matmul_fingerprint(
-    FPType *A_ptr, FPType *B_ptr, FPType *C_ptr, int B, int M, int N, int K) {
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+inline void compute_matmul_fingerprint(FPType *A_ptr, FPType *B_ptr,
+                                       FPType *C_ptr, int B, int M, int N,
+                                       int K) {
   memset(C_ptr, 0, B * M * N * sizeof(FPType));
-  
+
   // Use OpenMP parallelization for large matrices (especially on Ascend)
   // Parallelize over output elements to avoid data race on C_ptr
   int total_outputs = B * M * N;
-  
+
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic, 64) if(total_outputs > 1024)
+#pragma omp parallel for schedule(dynamic, 64) if (total_outputs > 1024)
 #endif
   for (int idx = 0; idx < total_outputs; ++idx) {
     int b = idx / (M * N);
     int remainder = idx % (M * N);
     int i = remainder / N;
     int j = remainder % N;
-    
+
     FPType sum = 0;
     for (int k = 0; k < K; ++k) {
       FPType prod = compute_mul_fingerprint(A_ptr[b * M * K + i * K + k],
@@ -198,18 +198,16 @@ inline void compute_matmul_fingerprint(
   }
 }
 
-inline void compute_rms_norm_fingerprint(FPType *input_ptr,
-                                         FPType *output_ptr,
+inline void compute_rms_norm_fingerprint(FPType *input_ptr, FPType *output_ptr,
                                          FPType *div_p_lookup_table,
                                          FPType *div_q_lookup_table,
                                          FPType *sqrt_p_lookup_table,
                                          FPType *sqrt_q_lookup_table,
-                                         int num_samples,
-                                         int norm_size) {
+                                         int num_samples, int norm_size) {
   // Use OpenMP parallelization over samples (especially on Ascend)
   // Each sample is independent, so this is embarrassingly parallel
 #ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic, 8) if(num_samples > 16)
+#pragma omp parallel for schedule(dynamic, 8) if (num_samples > 16)
 #endif
   for (int i = 0; i < num_samples; ++i) {
     FPType square_sum = 0;
@@ -232,8 +230,8 @@ inline void compute_rms_norm_fingerprint(FPType *input_ptr,
     for (int k = 0; k < norm_size; k++) {
       FPType x = input_ptr[i * norm_size + k];
       // Compute x / rms
-      FPType z = compute_div_fingerprint(
-          x, rms, div_p_lookup_table, div_q_lookup_table);
+      FPType z = compute_div_fingerprint(x, rms, div_p_lookup_table,
+                                         div_q_lookup_table);
       output_ptr[i * norm_size + k] = z;
     }
   }

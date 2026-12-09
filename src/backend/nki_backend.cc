@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/nki_backend.h"
 
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
@@ -45,21 +44,13 @@ bool NKIBackend::check_nki_availability() {
   return false;
 }
 
-type::BackendType NKIBackend::get_type() const {
-  return type::BT_NKI;
-}
+type::BackendType NKIBackend::get_type() const { return type::BT_NKI; }
 
-std::string NKIBackend::get_name() const {
-  return "nki";
-}
+std::string NKIBackend::get_name() const { return "nki"; }
 
-std::string NKIBackend::get_display_name() const {
-  return "AWS Neuron (NKI)";
-}
+std::string NKIBackend::get_display_name() const { return "AWS Neuron (NKI)"; }
 
-bool NKIBackend::is_available() const {
-  return is_available_;
-}
+bool NKIBackend::is_available() const { return is_available_; }
 
 type::BackendInfo NKIBackend::get_info() const {
   type::BackendInfo info;
@@ -77,9 +68,7 @@ bool NKIBackend::compile(CompileContext const &ctx) {
   return true;
 }
 
-std::string NKIBackend::get_compile_flags() const {
-  return "-O2";
-}
+std::string NKIBackend::get_compile_flags() const { return "-O2"; }
 
 std::vector<std::string> NKIBackend::get_include_dirs() const {
   std::vector<std::string> dirs;
@@ -163,18 +152,14 @@ int NKIBackend::get_compute_capability() const {
   return 1; // Version 1.x
 }
 
-int NKIBackend::get_num_compute_units() const {
-  return num_neuron_cores_;
-}
+int NKIBackend::get_num_compute_units() const { return num_neuron_cores_; }
 
 bool NKIBackend::set_device(int device_id) {
   // TODO: Neuron multi-device support
   return device_id == 0;
 }
 
-int NKIBackend::get_device() const {
-  return 0;
-}
+int NKIBackend::get_device() const { return 0; }
 
 int NKIBackend::get_device_count() const {
   return is_available_ ? num_neuron_cores_ : 0;
@@ -187,4 +172,3 @@ REGISTER_BACKEND(NKIBackend);
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_NKI_ENABLED
-

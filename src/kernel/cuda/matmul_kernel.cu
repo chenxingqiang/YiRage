@@ -32,9 +32,7 @@ using namespace yirage::utils;
 __global__ void compute_matmul_fingerprint(yirage::type::FPType *A_ptr,
                                            yirage::type::FPType *B_ptr,
                                            yirage::type::FPType *C_ptr,
-                                           int num_batches,
-                                           int m,
-                                           int n,
+                                           int num_batches, int m, int n,
                                            int k) {
   int row_idx = (threadIdx.x + blockIdx.x * blockDim.x) / n;
   int col_idx = (threadIdx.x + blockIdx.x * blockDim.x) % n;

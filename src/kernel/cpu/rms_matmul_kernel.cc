@@ -50,8 +50,7 @@ void compute_inv_rms_rows(const float *X, float *inv_rms, int M, int K,
       const double v = static_cast<double>(row[k]);
       ss += v * v;
     }
-    const float mean_sq =
-        static_cast<float>(ss / static_cast<double>(K));
+    const float mean_sq = static_cast<float>(ss / static_cast<double>(K));
     inv_rms[m] = 1.0f / std::sqrt(mean_sq + epsilon);
   }
 }
@@ -82,8 +81,8 @@ void gemm_f32_output(const float *X, const float *W, float *Y, int M, int N,
 #ifdef YIRAGE_HAS_OPENBLAS_SET_THREADS
   openblas_set_num_threads(nt);
 #endif
-  cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, K, 1.0f, X, K,
-              W, N, 0.0f, Y, N);
+  cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, M, N, K, 1.0f, X, K, W,
+              N, 0.0f, Y, N);
 #ifdef YIRAGE_HAS_OPENBLAS_SET_THREADS
   openblas_set_num_threads(1);
 #endif

@@ -8,11 +8,11 @@
 #include "kernel/device_tensor.h"
 #include "kernel/graph.h"
 #include "kernel/operator.h"
-#include "threadblock/graph.h"
-#include "threadblock/operator.h"
 #include "range.h"
 #include "range_set.h"
 #include "tbrange.h"
+#include "threadblock/graph.h"
+#include "threadblock/operator.h"
 
 namespace yirage {
 namespace search {
@@ -39,29 +39,26 @@ public:
 };
 
 IKNRange forward_propagate(IKNRange const &knrange,
-                           kernel::KNOperator const &op,
-                           size_t opd_idx);
+                           kernel::KNOperator const &op, size_t opd_idx);
 
 IKNRange backward_propagate(IKNRange const &knrange,
-                            kernel::KNOperator const &op,
-                            size_t opd_idx);
+                            kernel::KNOperator const &op, size_t opd_idx);
 
 IKNRange multiplicative_interact(IKNRange const &knrange,
                                  kernel::KNOperator const &op,
-                                 size_t opd_idx_from,
-                                 size_t opd_idx_to);
+                                 size_t opd_idx_from, size_t opd_idx_to);
 
 std::vector<IKNRange>
-    forward_propagate(std::vector<IKNRange> const &input_ranges,
-                      kernel::KNOperator const &op);
+forward_propagate(std::vector<IKNRange> const &input_ranges,
+                  kernel::KNOperator const &op);
 
 std::vector<IKNRange>
-    backward_propagate(std::vector<IKNRange> const &output_ranges,
-                       kernel::KNOperator const &op);
+backward_propagate(std::vector<IKNRange> const &output_ranges,
+                   kernel::KNOperator const &op);
 
 std::vector<IKNRange>
-    multiplicative_interact(std::vector<IKNRange> const &input_ranges,
-                            kernel::KNOperator const &op);
+multiplicative_interact(std::vector<IKNRange> const &input_ranges,
+                        kernel::KNOperator const &op);
 
 std::ostream &operator<<(std::ostream &os, IKNRange const &knrange);
 
@@ -81,29 +78,26 @@ public:
 };
 
 ITBRange forward_propagate(ITBRange const &tbrange,
-                           threadblock::TBOperator const &op,
-                           size_t opd_idx);
+                           threadblock::TBOperator const &op, size_t opd_idx);
 
 ITBRange backward_propagate(ITBRange const &tbrange,
-                            threadblock::TBOperator const &op,
-                            size_t opd_idx);
+                            threadblock::TBOperator const &op, size_t opd_idx);
 
 ITBRange multiplicative_interact(ITBRange const &tbrange,
                                  threadblock::TBOperator const &op,
-                                 size_t opd_idx_from,
-                                 size_t opd_idx_to);
+                                 size_t opd_idx_from, size_t opd_idx_to);
 
 std::vector<ITBRange>
-    forward_propagate(std::vector<ITBRange> const &input_ranges,
-                      threadblock::TBOperator const &op);
+forward_propagate(std::vector<ITBRange> const &input_ranges,
+                  threadblock::TBOperator const &op);
 
 std::vector<ITBRange>
-    backward_propagate(std::vector<ITBRange> const &output_ranges,
-                       threadblock::TBOperator const &op);
+backward_propagate(std::vector<ITBRange> const &output_ranges,
+                   threadblock::TBOperator const &op);
 
 std::vector<ITBRange>
-    multiplicative_interact(std::vector<ITBRange> const &input_ranges,
-                            threadblock::TBOperator const &op);
+multiplicative_interact(std::vector<ITBRange> const &input_ranges,
+                        threadblock::TBOperator const &op);
 
 std::ostream &operator<<(std::ostream &os, ITBRange const &range);
 
@@ -148,10 +142,10 @@ void interact_range_propagate(
     std::unordered_map<size_t, IKNRange> &backward_ranges,
     threadblock::Graph const &graph);
 
-std::unordered_map<size_t, IKNRange> range_propagate(
-    std::unordered_map<size_t, IKNRange> &forward_ranges,
-    kernel::Graph const &graph,
-    std::shared_ptr<threadblock::Graph const> tb_graph = nullptr);
+std::unordered_map<size_t, IKNRange>
+range_propagate(std::unordered_map<size_t, IKNRange> &forward_ranges,
+                kernel::Graph const &graph,
+                std::shared_ptr<threadblock::Graph const> tb_graph = nullptr);
 
 bool check_range(std::pair<size_t, IKNRange> const &init_range,
                  std::vector<IKNRange> const &target_ranges,
@@ -164,11 +158,10 @@ bool check_range(std::vector<std::pair<size_t, IKNRange>> const &init_ranges,
                  std::shared_ptr<threadblock::Graph const> tb_graph = nullptr);
 
 std::vector<std::pair<size_t, IKNRange>>
-    get_init_ranges(kernel::Graph const &graph);
+get_init_ranges(kernel::Graph const &graph);
 
 std::vector<IKNRange> get_interact_ranges(
-    std::pair<size_t, IKNRange> const &init_range,
-    kernel::Graph const &graph,
+    std::pair<size_t, IKNRange> const &init_range, kernel::Graph const &graph,
     std::shared_ptr<threadblock::Graph const> tb_graph = nullptr);
 
 std::vector<std::vector<IKNRange>> get_interact_ranges(

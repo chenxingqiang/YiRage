@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "backend/backend_interface.h"
@@ -73,7 +72,7 @@ public:
 
 private:
   bool check_nki_availability();
-  
+
   bool is_available_;
   int num_neuron_cores_;
 };
@@ -82,4 +81,3 @@ private:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_NKI_ENABLED
-

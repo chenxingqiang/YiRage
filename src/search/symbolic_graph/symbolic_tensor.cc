@@ -10,9 +10,7 @@ SymbolicSTensor::SymbolicSTensor(std::vector<SymbolicTensorDim> dim_templates,
                                  bool after_accum)
     : dims(dim_templates), after_accum(after_accum) {}
 
-SymbolicDTensor::operator json() const {
-  return json{{"dims", dims}};
-}
+SymbolicDTensor::operator json() const { return json{{"dims", dims}}; }
 
 SymbolicSTensor::operator json() const {
   return json{{"dims", dims}, {"after_accum", after_accum}};

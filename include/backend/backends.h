@@ -17,13 +17,12 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 /**
  * @file backends.h
  * @brief Unified header for all backend implementations
- * 
+ *
  * This header includes all available backend implementations based on
  * compile-time flags. It also provides convenience functions for
  * initializing and querying backends.
@@ -111,14 +110,14 @@ namespace backend {
 
 /**
  * @brief Manually register all compiled backends
- * 
+ *
  * For static library builds, this must be called before using backends.
  */
 void register_all_backends();
 
 /**
  * @brief Initialize all compiled backends
- * 
+ *
  * This function should be called before using backend APIs.
  * It will automatically register all backends.
  */
@@ -152,4 +151,3 @@ BackendInterface *get_backend_by_name(std::string const &name);
 
 } // namespace backend
 } // namespace yirage
-

@@ -47,7 +47,7 @@ constexpr int ASCEND310_CUBE_SIZE = 16;
  * TBE (Tensor Boost Engine) kernel source for Ascend 310
  * Uses CANN/TBE DSL-like pseudo-code representation
  */
-constexpr const char* ASCEND310_KERNEL_SOURCE = R"(
+constexpr const char *ASCEND310_KERNEL_SOURCE = R"(
 // =============================================================================
 // Ascend 310 Optimized Kernels (TBE/CANN)
 // Edge inference focused - 2 AI Cores, 128KB L1, 16x16 Cube
@@ -343,7 +343,7 @@ extern "C" __global__ __aicore__ void silu_mul_310(GM_ADDR gate, GM_ADDR up,
 }
 )";
 
-}  // namespace ascend310
-}  // namespace ascend
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace ascend310
+} // namespace ascend
+} // namespace persistent_kernel
+} // namespace yirage

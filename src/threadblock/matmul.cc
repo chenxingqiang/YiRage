@@ -27,7 +27,8 @@ STensor Graph::matmul(STensor const &A, STensor const &B) {
   if (op == nullptr) {
     throw std::invalid_argument(
         "threadblock::Graph::matmul: incompatible operands (K mismatch, batch "
-        "dims must be 1, after_accum mismatch, or shared memory limit exceeded)");
+        "dims must be 1, after_accum mismatch, or shared memory limit "
+        "exceeded)");
   }
   operators.push_back(op);
   return op->output_tensors[0];
@@ -38,7 +39,8 @@ STensor *Graph::matmul(STensor const *A, STensor const *B) {
   if (op == nullptr) {
     throw std::invalid_argument(
         "threadblock::Graph::matmul: incompatible operands (K mismatch, batch "
-        "dims must be 1, after_accum mismatch, or shared memory limit exceeded)");
+        "dims must be 1, after_accum mismatch, or shared memory limit "
+        "exceeded)");
   }
   operators.push_back(op);
   return &op->output_tensors[0];
@@ -98,9 +100,7 @@ TBMatmulOp::TBMatmulOp(Graph *_graph, STensor const &A, STensor const &B)
   output_tensors.push_back(C);
 }
 
-TBMatmulOp::~TBMatmulOp() {
-  bgraph->free_fingerprint(output_tensors);
-}
+TBMatmulOp::~TBMatmulOp() { bgraph->free_fingerprint(output_tensors); }
 
 TBMatmulOp::operator json() const {
   return json{{"op_type", op_type},

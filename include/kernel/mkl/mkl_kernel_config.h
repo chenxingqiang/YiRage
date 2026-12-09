@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "kernel/cpu/cpu_kernel_config.h"
@@ -30,40 +29,40 @@ namespace mkl {
 
 /**
  * @brief MKL (Intel Math Kernel Library) configuration
- * 
+ *
  * Extends CPU configuration with MKL-specific options
  */
 struct MKLKernelConfig : public cpu::CPUKernelConfig {
   // MKL BLAS configuration
   bool use_mkl_blas = true;
   bool use_mkl_sparse = false;
-  
+
   // Threading mode
   enum class ThreadingMode {
     SEQUENTIAL,
-    INTEL_THREADING,  // MKL's own threading
-    GNU_THREADING,    // OpenMP
-    TBB_THREADING     // Intel TBB
+    INTEL_THREADING, // MKL's own threading
+    GNU_THREADING,   // OpenMP
+    TBB_THREADING    // Intel TBB
   };
   ThreadingMode threading_mode = ThreadingMode::INTEL_THREADING;
-  
+
   // BLAS interface
   enum class BLASInterface {
-    CBLAS,      // C BLAS interface
-    LAPACKE,    // LAPACK interface
-    SCALAPACK   // Distributed LAPACK
+    CBLAS,    // C BLAS interface
+    LAPACKE,  // LAPACK interface
+    SCALAPACK // Distributed LAPACK
   };
   BLASInterface blas_interface = BLASInterface::CBLAS;
-  
-  // MKL optimization hints
-  bool use_fast_mm = true;  // Fast matrix multiply
-  bool use_packed_format = false;  // Packed matrix format
-  
-  // Memory allocation
-  bool use_mkl_malloc = true;  // Use MKL's aligned allocator
-  int alignment = 64;  // 64-byte alignment for AVX-512
 
-  MKLKernelConfig() { 
+  // MKL optimization hints
+  bool use_fast_mm = true;        // Fast matrix multiply
+  bool use_packed_format = false; // Packed matrix format
+
+  // Memory allocation
+  bool use_mkl_malloc = true; // Use MKL's aligned allocator
+  int alignment = 64;         // 64-byte alignment for AVX-512
+
+  MKLKernelConfig() {
     backend_type = type::BT_MKL;
     // MKL works best with its own threading
     use_openmp = false;
@@ -103,8 +102,7 @@ public:
    * @param k K dimension
    * @param config Configuration to optimize
    */
-  static void optimize_for_intel(int m, int n, int k,
-                                 MKLKernelConfig &config);
+  static void optimize_for_intel(int m, int n, int k, MKLKernelConfig &config);
 
   /**
    * @brief Set MKL environment variables
@@ -118,8 +116,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MKL_ENABLED
-
-
-
-
-

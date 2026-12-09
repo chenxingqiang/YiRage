@@ -45,7 +45,7 @@ constexpr int ASCEND910C_AI_CORES = 48;
 constexpr int ASCEND910C_L1_KB = 1024;
 constexpr int ASCEND910C_CUBE_SIZE = 32;
 
-constexpr const char* ASCEND910C_KERNEL_SOURCE = R"(
+constexpr const char *ASCEND910C_KERNEL_SOURCE = R"(
 // =============================================================================
 // Ascend 910C Optimized Kernels (TBE/CANN)
 // Latest training - 48 AI Cores, 1MB L1, 32x32 Cube
@@ -662,7 +662,7 @@ extern "C" __global__ __aicore__ void fused_mlp_910c(GM_ADDR input, GM_ADDR gate
 }
 )";
 
-}  // namespace ascend910c
-}  // namespace ascend
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace ascend910c
+} // namespace ascend
+} // namespace persistent_kernel
+} // namespace yirage

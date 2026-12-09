@@ -32,8 +32,7 @@ KNCustomizedOpArgs::KNCustomizedOpArgs(SymbolicTBGraph tb_graph_template)
 TBInputOpArgs::TBInputOpArgs(SymbolicDTensor dtensor, SymbolicMap const &imap)
     : dtensor(dtensor), imap(imap) {}
 
-TBOutputOpArgs::TBOutputOpArgs(SymbolicDTensor dtensor,
-                               int3 output_map,
+TBOutputOpArgs::TBOutputOpArgs(SymbolicDTensor dtensor, int3 output_map,
                                int forloop_dim,
                                yirage::type::TBEpilogueType epilogue)
     : dtensor(dtensor), output_map(output_map), forloop_dim(forloop_dim),
@@ -58,9 +57,7 @@ TBElementBinaryOpArgs::TBElementBinaryOpArgs(
 TBReductionOpArgs::TBReductionOpArgs(int reduce_dim, int reduce_size)
     : reduce_dim(reduce_dim), reduce_size(reduce_size) {}
 
-EmptyOpArgs::operator json() const {
-  return json{{}};
-}
+EmptyOpArgs::operator json() const { return json{{}}; }
 
 KNInputOpArgs::operator json() const {
   return json{{"input_strides", input_strides}, {"input_map", input_map}};

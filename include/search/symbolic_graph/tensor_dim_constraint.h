@@ -51,10 +51,10 @@ TensorDimConstraint make_non_negative_constraint(SymbolicTensorDim dim);
 TensorDimConstraint make_non_positive_constraint(SymbolicTensorDim dim);
 
 TensorDimConstraint
-    make_sum_leq_one_constraint(std::vector<SymbolicTensorDim> dims);
+make_sum_leq_one_constraint(std::vector<SymbolicTensorDim> dims);
 
 TensorDimConstraint
-    make_sum_geq_zero_constraint(std::vector<SymbolicTensorDim> dims);
+make_sum_geq_zero_constraint(std::vector<SymbolicTensorDim> dims);
 
 bool check_satisfiability(
     std::unordered_set<TensorDimConstraint> const &pre_conds,
@@ -65,10 +65,9 @@ bool check_satisfiability(
 
 namespace std {
 
-template <>
-struct hash<yirage::search::TensorDimConstraint> {
+template <> struct hash<yirage::search::TensorDimConstraint> {
   size_t
-      operator()(yirage::search::TensorDimConstraint const &constraint) const;
+  operator()(yirage::search::TensorDimConstraint const &constraint) const;
 };
 
 } // namespace std

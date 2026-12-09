@@ -24,10 +24,8 @@ using namespace cutlass;
 
 class TBElementBinaryOp : public TBOperator {
 public:
-  TBElementBinaryOp(Graph *_graph,
-                    STensor const &_input1,
-                    STensor const &_input2,
-                    yirage::type::TBOperatorType _type);
+  TBElementBinaryOp(Graph *_graph, STensor const &_input1,
+                    STensor const &_input2, yirage::type::TBOperatorType _type);
   ~TBElementBinaryOp();
 
   operator json() const override;

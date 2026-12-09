@@ -30,7 +30,7 @@ namespace backend {
 
 /**
  * @brief ROCm backend for AMD GPUs
- * 
+ *
  * Supports:
  * - AMD Instinct MI100/MI200/MI300 series
  * - AMD Radeon Pro series
@@ -39,78 +39,78 @@ namespace backend {
  */
 class ROCmBackend : public BackendInterface {
 public:
-    ROCmBackend();
-    ~ROCmBackend() override;
+  ROCmBackend();
+  ~ROCmBackend() override;
 
-    // ========== Backend Information ==========
-    type::BackendType get_type() const override;
-    std::string get_name() const override;
-    std::string get_display_name() const override;
-    bool is_available() const override;
-    type::BackendInfo get_info() const override;
+  // ========== Backend Information ==========
+  type::BackendType get_type() const override;
+  std::string get_name() const override;
+  std::string get_display_name() const override;
+  bool is_available() const override;
+  type::BackendInfo get_info() const override;
 
-    // ========== Compilation ==========
-    bool compile(CompileContext const& ctx) override;
-    std::string get_compile_flags() const override;
-    std::vector<std::string> get_include_dirs() const override;
-    std::vector<std::string> get_library_dirs() const override;
-    std::vector<std::string> get_link_libraries() const override;
+  // ========== Compilation ==========
+  bool compile(CompileContext const &ctx) override;
+  std::string get_compile_flags() const override;
+  std::vector<std::string> get_include_dirs() const override;
+  std::vector<std::string> get_library_dirs() const override;
+  std::vector<std::string> get_link_libraries() const override;
 
-    // ========== Memory Management ==========
-    void* allocate_memory(size_t size) override;
-    void free_memory(void* ptr) override;
-    bool copy_to_device(void* dst, void const* src, size_t size) override;
-    bool copy_to_host(void* dst, void const* src, size_t size) override;
-    bool copy_device_to_device(void* dst, void const* src, size_t size) override;
+  // ========== Memory Management ==========
+  void *allocate_memory(size_t size) override;
+  void free_memory(void *ptr) override;
+  bool copy_to_device(void *dst, void const *src, size_t size) override;
+  bool copy_to_host(void *dst, void const *src, size_t size) override;
+  bool copy_device_to_device(void *dst, void const *src, size_t size) override;
 
-    // ========== Synchronization ==========
-    void synchronize() override;
+  // ========== Synchronization ==========
+  void synchronize() override;
 
-    // ========== Capability Query ==========
-    size_t get_max_memory() const override;
-    size_t get_max_shared_memory() const override;
-    bool supports_data_type(type::DataType dt) const override;
-    int get_compute_capability() const override;
-    int get_num_compute_units() const override;
+  // ========== Capability Query ==========
+  size_t get_max_memory() const override;
+  size_t get_max_shared_memory() const override;
+  bool supports_data_type(type::DataType dt) const override;
+  int get_compute_capability() const override;
+  int get_num_compute_units() const override;
 
-    // ========== Device Management ==========
-    bool set_device(int device_id) override;
-    int get_device() const override;
-    int get_device_count() const override;
+  // ========== Device Management ==========
+  bool set_device(int device_id) override;
+  int get_device() const override;
+  int get_device_count() const override;
 
-    // ========== ROCm-specific ==========
-    
-    /**
-     * @brief Get GCN architecture name (e.g., "gfx90a" for MI200)
-     */
-    std::string get_arch_name() const;
-    
-    /**
-     * @brief Get wavefront size (64 for AMD GPUs)
-     */
-    int get_wavefront_size() const { return 64; }  // AMD uses 64-thread wavefronts
-    
-    /**
-     * @brief Check if Matrix Core (CDNA) is available
-     */
-    bool has_matrix_cores() const;
-    
-    /**
-     * @brief Get LDS (Local Data Share) size per workgroup
-     */
-    size_t get_lds_size() const;
+  // ========== ROCm-specific ==========
+
+  /**
+   * @brief Get GCN architecture name (e.g., "gfx90a" for MI200)
+   */
+  std::string get_arch_name() const;
+
+  /**
+   * @brief Get wavefront size (64 for AMD GPUs)
+   */
+  int get_wavefront_size() const { return 64; } // AMD uses 64-thread wavefronts
+
+  /**
+   * @brief Check if Matrix Core (CDNA) is available
+   */
+  bool has_matrix_cores() const;
+
+  /**
+   * @brief Get LDS (Local Data Share) size per workgroup
+   */
+  size_t get_lds_size() const;
 
 private:
-    bool check_rocm_availability();
-    void query_device_properties();
+  bool check_rocm_availability();
+  void query_device_properties();
 
-    bool is_available_;
-    int current_device_;
-    int device_count_;
-    
+  bool is_available_;
+  int current_device_;
+  int device_count_;
+
 #ifdef YIRAGE_BACKEND_ROCM_ENABLED
-    hipDeviceProp_t device_prop_;
-    rocblas_handle rocblas_handle_;
+  hipDeviceProp_t device_prop_;
+  rocblas_handle rocblas_handle_;
 #endif
 };
 
@@ -119,16 +119,16 @@ private:
 // =============================================================================
 
 struct AMDGPUInfo {
-    std::string arch_name;      // e.g., "gfx90a", "gfx942"
-    int compute_units;          // Number of CUs
-    int wavefront_size;         // Always 64 for AMD
-    size_t global_memory;       // Global memory in bytes
-    size_t lds_size;            // LDS per workgroup
-    bool has_matrix_cores;      // CDNA matrix cores
-    int matrix_core_gen;        // 1=MI100, 2=MI200, 3=MI300
+  std::string arch_name; // e.g., "gfx90a", "gfx942"
+  int compute_units;     // Number of CUs
+  int wavefront_size;    // Always 64 for AMD
+  size_t global_memory;  // Global memory in bytes
+  size_t lds_size;       // LDS per workgroup
+  bool has_matrix_cores; // CDNA matrix cores
+  int matrix_core_gen;   // 1=MI100, 2=MI200, 3=MI300
 };
 
 AMDGPUInfo get_amd_gpu_info(int device_id = 0);
 
-}  // namespace backend
-}  // namespace yirage
+} // namespace backend
+} // namespace yirage

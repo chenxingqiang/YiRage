@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "type.h"
 #include <unordered_map>
 
@@ -35,15 +34,15 @@ std::string backend_type_to_string(BackendType type) {
       {BT_ROCM, "rocm"},
       {BT_ASCEND, "ascend"},
       {BT_MACA, "maca"},
-      
+
       // CPU Backends
       {BT_CPU, "cpu"},
-      
+
       // Accelerator Backends
       {BT_TPU, "tpu"},
       {BT_FPGA, "fpga"},
       {BT_XPU, "xpu"},
-      
+
       // ==========================================================================
       // Library Backends (Software optimization libraries)
       // ==========================================================================
@@ -52,7 +51,7 @@ std::string backend_type_to_string(BackendType type) {
       {BT_CUSPARSELT, "cusparselt"},
       {BT_CUTLASS, "cutlass"},
       {BT_MHA, "mha"},
-      
+
       // CPU Libraries
       {BT_MKL, "mkl"},
       {BT_MKLDNN, "mkldnn"},
@@ -60,13 +59,13 @@ std::string backend_type_to_string(BackendType type) {
       {BT_XEON, "xeon"},
       {BT_NNPACK, "nnpack"},
       {BT_OPT_EINSUM, "opt_einsum"},
-      
+
       // ==========================================================================
       // DSL/Compiler Backends
       // ==========================================================================
       {BT_TRITON, "triton"},
       {BT_NKI, "nki"},
-      
+
       // ==========================================================================
       // MLIR Ecosystem
       // ==========================================================================
@@ -77,19 +76,19 @@ std::string backend_type_to_string(BackendType type) {
       {BT_MLIR_ROCDL, "mlir_rocdl"},
       {BT_MLIR_SPIRV, "mlir_spirv"},
       {BT_MLIR_GPU, "mlir_gpu"},
-      
+
       // High-level MLIR Dialects
       {BT_STABLEHLO, "stablehlo"},
       {BT_MHLO, "mhlo"},
       {BT_TOSA, "tosa"},
       {BT_LINALG, "linalg"},
       {BT_TCP, "tcp"},
-      
+
       // Vendor-specific MLIR
       {BT_IREE, "iree"},
       {BT_TVM, "tvm"},
       {BT_XLA, "xla"},
-      
+
       {BT_UNKNOWN, "unknown"},
   };
 
@@ -109,21 +108,21 @@ BackendType string_to_backend_type(std::string const &name) {
       {"cuda", BT_CUDA},
       {"mps", BT_MPS},
       {"rocm", BT_ROCM},
-      {"hip", BT_ROCM},  // Alias
+      {"hip", BT_ROCM}, // Alias
       {"ascend", BT_ASCEND},
-      {"npu", BT_ASCEND},  // Alias
+      {"npu", BT_ASCEND}, // Alias
       {"maca", BT_MACA},
-      {"metax", BT_MACA},  // Alias
-      
+      {"metax", BT_MACA}, // Alias
+
       // CPU Backends
       {"cpu", BT_CPU},
-      
+
       // Accelerator Backends
       {"tpu", BT_TPU},
       {"fpga", BT_FPGA},
       {"xpu", BT_XPU},
-      {"intel_gpu", BT_XPU},  // Alias
-      
+      {"intel_gpu", BT_XPU}, // Alias
+
       // ==========================================================================
       // Library Backends (Software optimization libraries)
       // ==========================================================================
@@ -132,23 +131,23 @@ BackendType string_to_backend_type(std::string const &name) {
       {"cusparselt", BT_CUSPARSELT},
       {"cutlass", BT_CUTLASS},
       {"mha", BT_MHA},
-      
+
       // CPU Libraries
       {"mkl", BT_MKL},
       {"mkldnn", BT_MKLDNN},
-      {"onednn", BT_MKLDNN},  // Alias
+      {"onednn", BT_MKLDNN}, // Alias
       {"openmp", BT_OPENMP},
       {"xeon", BT_XEON},
       {"nnpack", BT_NNPACK},
       {"opt_einsum", BT_OPT_EINSUM},
-      
+
       // ==========================================================================
       // DSL/Compiler Backends
       // ==========================================================================
       {"triton", BT_TRITON},
       {"nki", BT_NKI},
-      {"neuron", BT_NKI},  // Alias
-      
+      {"neuron", BT_NKI}, // Alias
+
       // ==========================================================================
       // MLIR Ecosystem
       // ==========================================================================
@@ -159,19 +158,19 @@ BackendType string_to_backend_type(std::string const &name) {
       {"mlir_rocdl", BT_MLIR_ROCDL},
       {"mlir_spirv", BT_MLIR_SPIRV},
       {"mlir_gpu", BT_MLIR_GPU},
-      
+
       // High-level MLIR Dialects
       {"stablehlo", BT_STABLEHLO},
       {"mhlo", BT_MHLO},
       {"tosa", BT_TOSA},
       {"linalg", BT_LINALG},
       {"tcp", BT_TCP},
-      
+
       // Vendor-specific MLIR
       {"iree", BT_IREE},
       {"tvm", BT_TVM},
       {"xla", BT_XLA},
-      
+
       {"unknown", BT_UNKNOWN},
   };
 
@@ -184,4 +183,3 @@ BackendType string_to_backend_type(std::string const &name) {
 
 } // namespace type
 } // namespace yirage
-

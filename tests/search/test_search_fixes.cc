@@ -8,13 +8,13 @@
  * 4. Typo fix - "Serach" -> "Search"
  */
 
+#include <cstdio>
 #include <gtest/gtest.h>
 #include <memory>
 #include <sstream>
-#include <cstdio>
 
-#include "search/search.h"
 #include "kernel/graph.h"
+#include "search/search.h"
 #include "type.h"
 
 namespace yirage {
@@ -39,10 +39,10 @@ TEST_F(SearchFixesTest, AbstractExprCheckUsesAllOutputExprs) {
   kernel::Graph graph;
   std::vector<int> dims = {64, 64};
   std::vector<size_t> strides = {64, 1};
-  
+
   // Add input
   graph.new_input(dims, strides, type::DataType::FP16, layout::DmemRowMajor);
-  
+
   // The fix ensures subexpr_to_final_expr is called with final_expr
   // If the code compiles and runs without crash, the fix is in place
   EXPECT_EQ(graph.operators.size(), 1);
@@ -58,18 +58,19 @@ TEST_F(SearchFixesTest, InstantiateSymbolicGraphNotAlwaysFalse) {
   config.max_num_threadblock_graph_outputs = 3;
   config.reduction_dimx = 128;
   config.search_thread = 1;
-  
+
   // Create a simple computation graph
   kernel::Graph graph;
   std::vector<int> dims = {64, 64};
   std::vector<size_t> strides = {64, 1};
   graph.new_input(dims, strides, type::DataType::FP16, layout::DmemRowMajor);
   graph.mark_output(graph.operators.back()->output_tensors[0]);
-  
-  // The code should not crash and the unreachable code path should now be reachable
-  // We just verify the generator can be constructed
+
+  // The code should not crash and the unreachable code path should now be
+  // reachable We just verify the generator can be constructed
   EXPECT_NO_THROW({
-    KernelGraphGenerator generator(graph, config, "/tmp/test_checkpoint.json", false);
+    KernelGraphGenerator generator(graph, config, "/tmp/test_checkpoint.json",
+                                   false);
   });
 }
 
@@ -84,18 +85,19 @@ TEST_F(SearchFixesTest, NoMemoryLeakInInstantiateSymbolicGraph) {
   config.max_num_threadblock_graph_outputs = 2;
   config.reduction_dimx = 128;
   config.search_thread = 1;
-  
+
   // Create computation graph
   kernel::Graph graph;
   std::vector<int> dims = {32, 32};
   std::vector<size_t> strides = {32, 1};
   graph.new_input(dims, strides, type::DataType::FP16, layout::DmemRowMajor);
   graph.mark_output(graph.operators.back()->output_tensors[0]);
-  
+
   // Run multiple times to check for accumulating leaks
   for (int i = 0; i < 3; ++i) {
     EXPECT_NO_THROW({
-      KernelGraphGenerator generator(graph, config, "/tmp/test_checkpoint.json", false);
+      KernelGraphGenerator generator(graph, config, "/tmp/test_checkpoint.json",
+                                     false);
       // Generator destructor should clean up properly
     });
   }
@@ -105,7 +107,7 @@ TEST_F(SearchFixesTest, NoMemoryLeakInInstantiateSymbolicGraph) {
 TEST_F(SearchFixesTest, OutputTypoFixed) {
   // Capture stdout to check the typo is fixed
   // The output should say "[Search]" not "[Serach]"
-  
+
   // Create minimal setup
   GeneratorConfig config;
   config.max_num_kernel_graph_op = 2;
@@ -114,26 +116,27 @@ TEST_F(SearchFixesTest, OutputTypoFixed) {
   config.max_num_threadblock_graph_outputs = 1;
   config.reduction_dimx = 128;
   config.search_thread = 1;
-  
+
   kernel::Graph graph;
   std::vector<int> dims = {16, 16};
   std::vector<size_t> strides = {16, 1};
   graph.new_input(dims, strides, type::DataType::FP16, layout::DmemRowMajor);
   graph.mark_output(graph.operators.back()->output_tensors[0]);
-  
+
   // Redirect stdout
   testing::internal::CaptureStdout();
-  
+
   {
-    KernelGraphGenerator generator(graph, config, "/tmp/test_output.json", false);
+    KernelGraphGenerator generator(graph, config, "/tmp/test_output.json",
+                                   false);
     // Don't run search, just test construction
   }
-  
+
   std::string output = testing::internal::GetCapturedStdout();
-  
+
   // Verify no "Serach" typo exists
   EXPECT_EQ(output.find("Serach"), std::string::npos);
-  
+
   // If there's output with "[Search]", verify it's spelled correctly
   if (output.find("Search") != std::string::npos) {
     EXPECT_NE(output.find("Search"), std::string::npos);
@@ -149,14 +152,15 @@ TEST_F(SearchFixesTest, GeneratorHandlesEmptyGraph) {
   config.max_num_threadblock_graph_outputs = 3;
   config.reduction_dimx = 128;
   config.search_thread = 1;
-  
+
   // Empty graph should not crash
   kernel::Graph emptyGraph;
-  
+
   // This might fail at construction, but should not crash
   try {
-    KernelGraphGenerator generator(emptyGraph, config, "/tmp/empty.json", false);
-  } catch (const std::exception& e) {
+    KernelGraphGenerator generator(emptyGraph, config, "/tmp/empty.json",
+                                   false);
+  } catch (const std::exception &e) {
     // Expected for empty graph
   }
 }
@@ -169,16 +173,16 @@ TEST_F(SearchFixesTest, ThreadCountConfiguration) {
   config.max_num_threadblock_graph_op = 10;
   config.max_num_threadblock_graph_outputs = 3;
   config.reduction_dimx = 128;
-  
+
   // Test with very high thread count (should be clamped)
   config.search_thread = 9999;
-  
+
   kernel::Graph graph;
   std::vector<int> dims = {32, 32};
   std::vector<size_t> strides = {32, 1};
   graph.new_input(dims, strides, type::DataType::FP16, layout::DmemRowMajor);
   graph.mark_output(graph.operators.back()->output_tensors[0]);
-  
+
   // Should not crash, thread count should be clamped
   EXPECT_NO_THROW({
     KernelGraphGenerator generator(graph, config, "/tmp/test.json", false);

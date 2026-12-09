@@ -113,8 +113,8 @@ struct ProfilerEntry {
 
 // #define PROFILER_PARAMS_DECL uint64_t *profiler_buffer;
 
-#define PROFILER_INIT(                                                         \
-    profiler_buffer, group_idx, num_groups, write_thread_predicate)            \
+#define PROFILER_INIT(profiler_buffer, group_idx, num_groups,                  \
+                      write_thread_predicate)                                  \
   if (tb::get_block_idx() == 0 && tb::get_thread_idx() == 0) {                 \
     entry.nblocks = tb::get_num_blocks();                                      \
     entry.ngroups = num_groups;                                                \

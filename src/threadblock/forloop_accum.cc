@@ -73,9 +73,9 @@ STensor *Graph::forloop_accum_rescale(STensor const *input,
 }
 
 TBOperator *
-    Graph::create_forloop_accum_rescale_op(STensor const &input,
-                                           STensor const &rescale,
-                                           yirage::type::TBOperatorType type) {
+Graph::create_forloop_accum_rescale_op(STensor const &input,
+                                       STensor const &rescale,
+                                       yirage::type::TBOperatorType type) {
   // Input stensor must be before accumulation (i.e., inside forloop)
   if (input.after_accum) {
     return nullptr;
@@ -124,8 +124,7 @@ TBOperator *Graph::create_forloop_accum_max_op(STensor const &input) {
   return op;
 }
 
-TBForloopAccumOp::TBForloopAccumOp(Graph *_graph,
-                                   STensor const &input,
+TBForloopAccumOp::TBForloopAccumOp(Graph *_graph, STensor const &input,
                                    yirage::type::TBOperatorType type)
     : TBOperator(_graph, type, input) {
   assert(type >= yirage::type::TB_FORLOOP_ACCUM_FIRST_OP);
@@ -133,26 +132,26 @@ TBForloopAccumOp::TBForloopAccumOp(Graph *_graph,
   assert(!input.after_accum);
   STensor output = input;
   switch (type) {
-    case yirage::type::TB_FORLOOP_ACCUM_NO_RED_OP:
-    case yirage::type::TB_FORLOOP_ACCUM_MAX_OP: {
-      // Do nothing
-      break;
-    }
-    case yirage::type::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
-    case yirage::type::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
-    case yirage::type::TB_FORLOOP_ACCUM_RED_LD_RMS_OP: {
-      // Reduce the last dim to 1
-      output.dim[output.num_dims - 1] = 1;
-      break;
-    }
-    case yirage::type::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
-      // Reduce the last dim to reduction_dimx
-      output.dim[output.num_dims - 1] = bgraph->reduction_dimx;
-      break;
-    }
-    default: {
-      assert(false && "Unhandled forloop accum op");
-    }
+  case yirage::type::TB_FORLOOP_ACCUM_NO_RED_OP:
+  case yirage::type::TB_FORLOOP_ACCUM_MAX_OP: {
+    // Do nothing
+    break;
+  }
+  case yirage::type::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
+  case yirage::type::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
+  case yirage::type::TB_FORLOOP_ACCUM_RED_LD_RMS_OP: {
+    // Reduce the last dim to 1
+    output.dim[output.num_dims - 1] = 1;
+    break;
+  }
+  case yirage::type::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
+    // Reduce the last dim to reduction_dimx
+    output.dim[output.num_dims - 1] = bgraph->reduction_dimx;
+    break;
+  }
+  default: {
+    assert(false && "Unhandled forloop accum op");
+  }
   }
   output.owner_op = this;
   output.owner_ts_idx = 0;
@@ -162,8 +161,7 @@ TBForloopAccumOp::TBForloopAccumOp(Graph *_graph,
   output_tensors.push_back(output);
 }
 
-TBForloopAccumOp::TBForloopAccumOp(Graph *_graph,
-                                   STensor const &input,
+TBForloopAccumOp::TBForloopAccumOp(Graph *_graph, STensor const &input,
                                    STensor const &rescale,
                                    yirage::type::TBOperatorType type)
     : TBOperator(_graph, type, input, rescale) {
@@ -172,18 +170,18 @@ TBForloopAccumOp::TBForloopAccumOp(Graph *_graph,
   assert(!input.after_accum);
   STensor output = input;
   switch (type) {
-    case yirage::type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
-      // Do nothing
-      break;
-    }
-    case yirage::type::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
-      // Reduce the last dim to 1
-      output.dim[output.num_dims - 1] = 1;
-      break;
-    }
-    default: {
-      assert(false && "Unhandled forloop accum rescale op");
-    }
+  case yirage::type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
+    // Do nothing
+    break;
+  }
+  case yirage::type::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
+    // Reduce the last dim to 1
+    output.dim[output.num_dims - 1] = 1;
+    break;
+  }
+  default: {
+    assert(false && "Unhandled forloop accum rescale op");
+  }
   }
   output.owner_op = this;
   output.owner_ts_idx = 0;
