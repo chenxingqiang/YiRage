@@ -72,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m pip install --upgrade pip
-          python3 -m pip install pytest numpy --index-url https://pypi.org/simple
+          python3 -m pip install pytest numpy
           python3 -m pip install "sglang==1.0.0"
           python3 -c "import sglang, torch; print('sglang', sglang.__version__, 'torch', torch.__version__)"
           python3 -m pytest -q --tb=short --junitxml=/tmp/sglang-native.xml \
