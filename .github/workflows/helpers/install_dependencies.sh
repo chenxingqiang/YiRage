@@ -1,5 +1,7 @@
 #!/bin/bash
-# Script to install system dependencies required by YiRage
+# Script to install system dependencies required by YiRage.
+# A failed pip install must fail this step. Do not append `|| true`.
+set -euo pipefail
 sudo apt update
 sudo apt install -y software-properties-common lsb-release wget python3-pip g++ make libboost-all-dev
 
@@ -16,16 +18,11 @@ wget -O cmake.sh https://github.com/Kitware/CMake/releases/download/v${CMAKE_VER
 sudo mkdir -p /opt/cmake && sudo sh cmake.sh --skip-license --prefix=/opt/cmake
 sudo ln -sf /opt/cmake/bin/cmake /usr/local/bin/cmake
 
-# Install Python dependencies (including torch)
-pip3 install --upgrade pip build setuptools wheel cython
-
-# Install PyTorch temporarily since it is not included in requirements.txt so far
-pip3 install torch==2.6.0+cu118 torchvision==0.21.0+cu118 torchaudio==2.6.0+cu118 --extra-index-url https://download.pytorch.org/whl/cu118
-
-# Install project requirements
-if [ -f requirements.txt ]; then
-pip3 install -r requirements.txt
-fi
+# Install Python dependencies. requirements.txt already pins torch.
+# Use the interpreter on PATH (Build Test selects Python 3.12) so accelforge's
+# hwcomponents dependency, which requires Python >= 3.12, can resolve.
+python3 -m pip install --upgrade pip build setuptools wheel cython
+python3 -m pip install -r requirements.txt
 
 # Install cuDNN
 UBUNTU_VERSION=$(lsb_release -rs | tr -d '.')
