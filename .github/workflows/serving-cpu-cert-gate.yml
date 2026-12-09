@@ -11,6 +11,11 @@ name: Serving CPU Cert Gate
 # test_serving_version_pin_guard drift guard). This gate closes that hole by
 # running the full cert pytest suite -- including the drift guard and the
 # native vLLM CPU-wheel tiers -- regardless of which files changed.
+#
+# SGLang native MLP execution is a later step on Python 3.12. sglang 1.0
+# requires Python >= 3.11 and torch==2.14.1. The vLLM 0.26 CPU wheel pins
+# torch==2.11.0+cpu, and installing both on one interpreter breaks vllm._C.
+# The three selected tests must execute; a skip is a failed gate.
 
 on:
   pull_request:
@@ -26,7 +31,7 @@ concurrency:
 jobs:
   cert-pytest:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout Repository
@@ -54,3 +59,42 @@ jobs:
         env:
           YIRAGE_BACKEND: cpu
         run: make test-serving-cpu-cert-pytest
+
+      - name: Setup Python 3.12 for SGLang native
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: SGLang native MLP execution (fail if skipped)
+        env:
+          YIRAGE_BACKEND: cpu
+          PYTHONPATH: python:tests/python
+        run: |
+          set -euo pipefail
+          python3 -m pip install --upgrade pip
+          python3 -m pip install pytest numpy --index-url https://pypi.org/simple
+          python3 -m pip install "sglang==1.0.0"
+          python3 -c "import sglang, torch; print('sglang', sglang.__version__, 'torch', torch.__version__)"
+          python3 -m pytest -q --tb=short --junitxml=/tmp/sglang-native.xml \
+            tests/python/test_runtime_fusion_s12_sglang_e2e.py::test_sglang_qwen2_mlp_rf_e2e \
+            tests/python/test_runtime_fusion_s48_sglang_native_generation.py::test_sglang_native_mlp_generation_when_installed \
+            tests/python/test_runtime_fusion_s48_sglang_native_generation.py::test_native_mlp_generation_step_count_matches_decode
+          python3 - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("/tmp/sglang-native.xml").getroot()
+          suites = [root] if root.tag == "testsuite" else list(root.findall("testsuite"))
+          skipped = sum(int(s.attrib.get("skipped", 0)) for s in suites)
+          tests = sum(int(s.attrib.get("tests", 0)) for s in suites)
+          failures = sum(
+              int(s.attrib.get("failures", 0)) + int(s.attrib.get("errors", 0))
+              for s in suites
+          )
+          if tests != 3 or skipped or failures:
+              sys.exit(
+                  "SGLang native gate expected 3 executed tests, "
+                  f"got tests={tests} skipped={skipped} failures={failures}"
+              )
+          print(f"SGLang native gate executed {tests} tests")
+          PY
