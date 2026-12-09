@@ -27,6 +27,11 @@ import time
 import json
 import platform
 from pathlib import Path
+
+from mps_numeric import mps_close_tolerances
+
+# Release certification sets this to 1. PR runs stay on the probabilistic verifier.
+MPS_FORMAL_VERIFY = os.environ.get("YIRAGE_MPS_FORMAL_VERIFY") == "1"
 from dataclasses import dataclass, field
 from typing import List, Dict, Any, Optional, Tuple
 from datetime import datetime
@@ -207,7 +212,7 @@ class MPSTestSuite:
             verbose=True,
             use_ray=True,  # Enable Ray parallel search
             num_workers=num_workers,
-            is_formal_verified=False,
+            is_formal_verified=MPS_FORMAL_VERIFY,
         )
         
         search_time = time.perf_counter() - start_search
@@ -247,9 +252,18 @@ class MPSTestSuite:
         torch.mps.synchronize()
         yirage_time = (time.perf_counter() - start) / 100 * 1000
         
-        # Verify correctness
-        max_diff = (outputs[0].cpu() - ref.cpu()).abs().max().item()
-        correct = max_diff < 0.1
+        # Verify correctness with a dtype tolerance. NaN/Inf never pass.
+        import torch
+
+        got = outputs[0].detach().cpu()
+        ref_cpu = ref.detach().cpu()
+        max_diff = (got - ref_cpu).abs().max().item()
+        rtol, atol = mps_close_tolerances(str(got.dtype))
+        correct = (
+            not torch.isnan(got).any()
+            and not torch.isinf(got).any()
+            and torch.allclose(got, ref_cpu, rtol=rtol, atol=atol, equal_nan=False)
+        )
         
         speedup = pytorch_time / yirage_time
         
@@ -311,7 +325,7 @@ class MPSTestSuite:
             fmaps=fmaps,
             franges=franges,
             verbose=False,
-            is_formal_verified=False,
+            is_formal_verified=MPS_FORMAL_VERIFY,
         )
         
         print(f"  Found {len(cygraphs)} muGraphs")
@@ -329,6 +343,7 @@ class MPSTestSuite:
         # Profile each muGraph
         best_time = float('inf')
         best_diff = float('inf')
+        best_out = None
         
         for idx, cygraph in enumerate(cygraphs[:5]):
             try:
@@ -354,6 +369,7 @@ class MPSTestSuite:
                 if elapsed < best_time:
                     best_time = elapsed
                     best_diff = max_diff
+                    best_out = outputs[0].detach().cpu()
                     
             except Exception as e:
                 print(f"    muGraph[{idx}]: Error - {e}")
@@ -371,7 +387,15 @@ class MPSTestSuite:
         print(f"  Best YiRage: {best_time:.4f} ms")
         print(f"  Speedup: {speedup:.2f}x")
         
-        correct = best_diff < 0.1
+        rtol, atol = mps_close_tolerances("float16")
+        correct = (
+            best_out is not None
+            and not torch.isnan(best_out).any()
+            and not torch.isinf(best_out).any()
+            and torch.allclose(
+                best_out, ref.detach().cpu(), rtol=rtol, atol=atol, equal_nan=False
+            )
+        )
         
         metrics = {
             "pytorch_ms": pytorch_time,
@@ -388,11 +412,12 @@ class MPSTestSuite:
     # =========================================================================
     def test_mugraph_storage(self) -> Tuple[bool, str, Dict]:
         """Test MuGraph persistent storage."""
+        import tempfile
         from yirage.storage.mugraph_store import MuGraphStore
         
         print("  Testing: MuGraph Storage")
         
-        store = MuGraphStore()
+        store = MuGraphStore(root_path=tempfile.mkdtemp(prefix="yirage-mps-store-"))
         stats = store.get_stats()
         
         print(f"  Total entries: {stats.get('total_entries', 0)}")
@@ -411,16 +436,26 @@ class MPSTestSuite:
         except Exception as e:
             print(f"  List entries: {e}")
         
-        mps_count = by_backend.get('mps', {}).get('count', 0)
-        total = stats.get('total_entries', 0)
-        
-        metrics = {
-            "total_entries": total,
-            "mps_entries": mps_count,
+        graph_hash = "mps-audit-roundtrip"
+        store.save(
+            graph_hash,
+            object(),
+            "mps",
+            latency_ms=1.25,
+            device_name="apple-mps-audit",
+        )
+        reloaded = MuGraphStore(root_path=str(store.root_path))
+        found = reloaded.find(graph_hash, "mps")
+        if found is None or found.metadata.graph_hash != graph_hash:
+            return False, "stored MPS muGraph did not reload", {
+                "total_entries": stats.get("total_entries", 0),
+            }
+        if found.metadata.latency_ms != 1.25:
+            return False, "reloaded latency did not match", {}
+        return True, f"roundtrip {graph_hash}", {
+            "total_entries": reloaded.get_stats().get("total_entries", 0),
+            "graph_hash": graph_hash,
         }
-        
-        # Pass if store initialized successfully (even if empty)
-        return True, f"{mps_count} MPS muGraphs, {total} total", metrics
     
     # =========================================================================
     # Test 4: Ray Parallel Task Execution

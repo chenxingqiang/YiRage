@@ -98,6 +98,7 @@ def test_g1_native_exception_stays_off_the_torch_gate(serving, monkeypatch):
     }
     assert all(c.parity_ok for c in report.chains)
     assert g1.validate_serving_engine_g1_regression(report.to_dict()) == []
+    assert g1.validate_serving_native_release(report.to_dict()) != []
 
 
 def test_g1_native_false_parity_is_separate_from_torch_gate(serving, monkeypatch):
@@ -139,6 +140,10 @@ def test_g1_native_false_parity_is_separate_from_torch_gate(serving, monkeypatch
 
     payload = report.to_dict()
     assert g1.validate_serving_engine_g1_regression(payload) == []
+    assert any(
+        "native_parity_ok must be true" in err
+        for err in g1.validate_serving_native_release(payload)
+    )
 
     numeric = dict(payload)
     numeric["parity_ok"] = 1
@@ -169,6 +174,29 @@ def test_g1_native_false_parity_is_separate_from_torch_gate(serving, monkeypatch
         "missing chain_d_sglang_torch"
         in g1.validate_serving_engine_g1_regression(both_ids_missing_sglang)
     )
+
+
+def test_native_release_accepts_only_exact_true(serving):
+    """The release gate is separate from the torch merge gate."""
+    from yirage.serving.engine_g1_regression import validate_serving_native_release
+
+    good = {
+        "serving_engine_g1_regression": True,
+        "parity_ok": True,
+        "native_parity_ok": True,
+        "vllm_native": {"parity_ok": True},
+        "sglang_native": {"parity_ok": True},
+        "chains": [
+            {"chain_id": "chain_c_vllm_torch", "engine": "torch_surrogate", "parity_ok": True},
+            {"chain_id": "chain_c_vllm_native", "engine": "vllm_native", "parity_ok": True},
+        ],
+    }
+    assert validate_serving_native_release(good) == []
+    missing = dict(good)
+    missing["native_parity_ok"] = None
+    assert validate_serving_native_release(missing) == [
+        "native_parity_ok must be true for native certification"
+    ]
 
 
 def test_cpu_cert_manifest_s32_contract():

@@ -77,6 +77,41 @@ class EngineG1RegressionReport:
         }
 
 
+def validate_serving_native_release(payload: Dict[str, Any]) -> List[str]:
+    """Release gate. Torch ``parity_ok`` is not accepted as a native result.
+
+    A missing native tier, a recorded native error, or ``native_parity_ok``
+    other than the boolean True fails certification. The fast CPU torch gate
+    stays in ``validate_serving_engine_g1_regression``.
+    """
+    errors: List[str] = []
+    if payload.get("native_parity_ok") is not True:
+        errors.append("native_parity_ok must be true for native certification")
+    if payload.get("serving_engine_g1_regression") is True:
+        for key in ("vllm_native", "sglang_native"):
+            native = payload.get(key)
+            if not isinstance(native, dict):
+                errors.append(f"{key} must be a native parity report")
+                continue
+            if native.get("parity_ok") is not True:
+                errors.append(f"{key}.parity_ok must be true for native certification")
+            if native.get("error"):
+                errors.append(f"{key} recorded an error")
+    chains = payload.get("chains")
+    if isinstance(chains, list):
+        for chain in chains:
+            if not isinstance(chain, dict):
+                continue
+            engine = str(chain.get("engine", ""))
+            chain_id = str(chain.get("chain_id", ""))
+            if engine.endswith("native") or "native" in chain_id:
+                if chain.get("parity_ok") is not True:
+                    errors.append(
+                        f"{chain_id or engine} parity_ok must be true for native certification"
+                    )
+    return errors
+
+
 def validate_serving_engine_g1_regression(payload: Dict[str, Any]) -> List[str]:
     errors: List[str] = []
     if not payload.get("serving_engine_g1_regression"):

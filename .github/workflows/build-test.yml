@@ -59,7 +59,7 @@ jobs:
           sudo apt-get install -y \
             llvm-17 llvm-17-dev llvm-17-tools \
             libmlir-17-dev mlir-17-tools \
-            clang-17 libclang-17-dev || true
+            clang-17 libclang-17-dev
           
           # Create cache directory structure
           sudo mkdir -p /opt/llvm

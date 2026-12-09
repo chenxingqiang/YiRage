@@ -17,10 +17,23 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "kernel/common/kernel_interface.h"
+
+#include <string>
+
+namespace yirage {
+namespace kernel {
+namespace mps {
+
+// 7 = M1, 8 = M2, 9 = M3, 10 = M4, 0 = unknown. Unknown must not impersonate
+// M2.
+int apple_gpu_family_from_hw_model(std::string const &model);
+
+} // namespace mps
+} // namespace kernel
+} // namespace yirage
 
 #ifdef YIRAGE_BACKEND_MPS_ENABLED
 
@@ -32,9 +45,9 @@ namespace mps {
  * @brief Memory access pattern for MPS kernels
  */
 enum class MemoryPattern {
-  COALESCED,  // Coalesced access
-  STRIDED,    // Strided access
-  TILED       // Tiled access pattern
+  COALESCED, // Coalesced access
+  STRIDED,   // Strided access
+  TILED      // Tiled access pattern
 };
 
 /**
@@ -47,7 +60,7 @@ struct MPSKernelConfig : public KernelConfig {
 
   // Threadgroup memory (similar to CUDA shared memory)
   size_t threadgroup_memory_size = 32 * 1024; // 32 KB typical
-  
+
   // Memory access pattern
   MemoryPattern access_pattern = MemoryPattern::COALESCED;
 
@@ -124,8 +137,8 @@ public:
    * @return Memory bandwidth in GB/s
    */
   static float estimate_memory_bandwidth(MPSKernelConfig const &config,
-                                        size_t bytes_accessed,
-                                        float execution_time_ms);
+                                         size_t bytes_accessed,
+                                         float execution_time_ms);
 
   /**
    * @brief Optimize configuration for Apple Silicon
@@ -159,8 +172,3 @@ inline std::string memory_pattern_to_string(MemoryPattern pattern) {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MPS_ENABLED
-
-
-
-
-

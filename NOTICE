@@ -7,7 +7,7 @@ This product includes software developed at Carnegie Mellon University.
   https://github.com/mirage-project/mirage
 
 YiRage is a derivative work that extends Mirage with:
-- Multi-backend support architecture (7 complete backends: CUDA, CPU, MPS, Triton, NKI, cuDNN, MKL)
+- Multi-backend support architecture. Support tiers are in docs/backend_capabilities.yaml. No backend is release-complete until that manifest marks it complete with device_ci.
 - Hardware-specific kernel optimizers (42+ optimization methods)
 - Backend-specific search strategies (15 candidate dimensions, 13 evaluation metrics)
 - Comprehensive documentation and examples (67 files, 16,900+ lines of code)

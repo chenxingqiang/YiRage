@@ -96,9 +96,30 @@ include_directories(${CMAKE_INCLUDE_PATH})
 include_directories(${CMAKE_BINARY_DIR}) # to include protobuf headeer files
 include_directories("include")
 
-# Add cutlass include directory (required for cmem_tensor.h and other headers)
-# For MACA builds, this uses the MACA SDK's cute/cub libraries via symlinks
-include_directories("deps/cutlass/include")
+# CUTLASS and nlohmann/json are listed in .gitmodules, but this repository does
+# not commit gitlinks, so `actions/checkout` with submodules leaves deps/ empty.
+# Use a local checkout when it exists and otherwise fetch the same pins.
+set(YIRAGE_NLOHMANN_JSON_TAG v3.11.3)
+set(YIRAGE_CUTLASS_TAG v2.11.0)
+include(FetchContent)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass/include/cutlass/cutlass.h")
+  set(YIRAGE_CUTLASS_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass/include")
+else()
+  FetchContent_Declare(
+    yirage_cutlass
+    GIT_REPOSITORY https://github.com/NVIDIA/cutlass.git
+    GIT_TAG ${YIRAGE_CUTLASS_TAG}
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_GetProperties(yirage_cutlass)
+  if(NOT yirage_cutlass_POPULATED)
+    FetchContent_Populate(yirage_cutlass)
+  endif()
+  set(YIRAGE_CUTLASS_INCLUDE "${yirage_cutlass_SOURCE_DIR}/include")
+endif()
+# Required for cmem_tensor.h. MACA builds still overlay the SDK cute/cub headers.
+include_directories("${YIRAGE_CUTLASS_INCLUDE}")
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${CMAKE_CURRENT_LIST_DIR}/cmake)
 
@@ -269,7 +290,13 @@ check_cxx_compiler_flag("-std=c++17" SUPPORT_CXX17)
 
 #set CUDA version
 if ("${USE_CUDA}" STREQUAL "ON")
-  include(deps/cutlass/CUDA.cmake)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass/CUDA.cmake")
+    include(${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass/CUDA.cmake)
+  elseif(DEFINED yirage_cutlass_SOURCE_DIR AND EXISTS "${yirage_cutlass_SOURCE_DIR}/CUDA.cmake")
+    include(${yirage_cutlass_SOURCE_DIR}/CUDA.cmake)
+  else()
+    message(FATAL_ERROR "USE_CUDA=ON requires CUTLASS CUDA.cmake (pin ${YIRAGE_CUTLASS_TAG})")
+  endif()
   string(REPLACE "." ";" CUDA_VERSION_PARTS ${CUDA_VERSION})
   list(GET CUDA_VERSION_PARTS 0 CUDA_VERSION_MAJOR)
   list(GET CUDA_VERSION_PARTS 1 CUDA_VERSION_MINOR)
@@ -313,9 +340,15 @@ if ("${USE_CUDA}" STREQUAL "ON")
 endif()
 
 #set CUTLASS
-set(CUTLASS_DIR ${PROJECT_SOURCE_DIR}/deps/cutlass)
-include_directories(deps/cutlass/include)
-include_directories(deps/cutlass/tools/util/include)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass")
+  set(CUTLASS_DIR ${PROJECT_SOURCE_DIR}/deps/cutlass)
+else()
+  set(CUTLASS_DIR ${yirage_cutlass_SOURCE_DIR})
+endif()
+include_directories("${YIRAGE_CUTLASS_INCLUDE}")
+if(EXISTS "${CUTLASS_DIR}/tools/util/include")
+  include_directories("${CUTLASS_DIR}/tools/util/include")
+endif()
 
 #include_directories(${YIRAGE_INCLUDE_DIRS})
 
@@ -333,7 +366,21 @@ include_directories(${Z3_CXX_INCLUDE_DIRS})
 #target_link_libraries(yirage_runtime PUBLIC ${Z3_LIBRARIES})
 list(APPEND YIRAGE_LINK_LIBS ${Z3_LIBRARIES})
 
-add_subdirectory(deps/json)
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+set(JSON_Install OFF CACHE BOOL "" FORCE)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/json/CMakeLists.txt")
+  set(YIRAGE_JSON_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/deps/json/include")
+  add_subdirectory(deps/json)
+else()
+  FetchContent_Declare(
+    nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG ${YIRAGE_NLOHMANN_JSON_TAG}
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(nlohmann_json)
+  set(YIRAGE_JSON_INCLUDE "${nlohmann_json_SOURCE_DIR}/include")
+endif()
 list(APPEND YIRAGE_LINK_LIBS nlohmann_json::nlohmann_json)
 
 link_directories(${CMAKE_SOURCE_DIR}/build/release)
@@ -380,8 +427,13 @@ if(NOT CARGO_RESULT EQUAL 0)
     "and follow the instructions on the screen.")
 endif()
 
-set(ABSTRACT_SUBEXPR_LIBRARIES ${PROJECT_SOURCE_DIR}/build/abstract_subexpr/release/libabstract_subexpr.so)
-set(FORMAL_VERIFIER_LIBRARIES ${PROJECT_SOURCE_DIR}/build/formal_verifier/release/libformal_verifier.so)
+if(APPLE)
+  set(YIRAGE_RUST_LIB_EXT ".dylib")
+else()
+  set(YIRAGE_RUST_LIB_EXT ".so")
+endif()
+set(ABSTRACT_SUBEXPR_LIBRARIES ${PROJECT_SOURCE_DIR}/build/abstract_subexpr/release/libabstract_subexpr${YIRAGE_RUST_LIB_EXT})
+set(FORMAL_VERIFIER_LIBRARIES ${PROJECT_SOURCE_DIR}/build/formal_verifier/release/libformal_verifier${YIRAGE_RUST_LIB_EXT})
 list(APPEND YIRAGE_LINK_LIBS "-lstdc++fs")
 
 #set RUST
@@ -630,8 +682,8 @@ if (NOT "${USE_ASCEND}" STREQUAL "OFF")
           -I${PROJECT_SOURCE_DIR}/include
           -I${ASCEND_SDK_PATH}/include
           -I${ASCEND_SDK_PATH}/include/acl
-          -I${PROJECT_SOURCE_DIR}/deps/cutlass/include
-          -I${PROJECT_SOURCE_DIR}/deps/json/include
+          -I${YIRAGE_CUTLASS_INCLUDE}
+          -I${YIRAGE_JSON_INCLUDE}
           -DYIRAGE_BACKEND_ASCEND_ENABLED
           -DYIRAGE_FINGERPRINT_USE_ASCEND
           -D__ASCEND__
@@ -732,8 +784,8 @@ if ("${USE_MACA}" STREQUAL "ON")
           -I${PROJECT_SOURCE_DIR}/include
           -I${MACA_SDK_PATH}/include
           -I${MACA_SDK_PATH}/include/mcr
-          -I${PROJECT_SOURCE_DIR}/deps/cutlass/include
-          -I${PROJECT_SOURCE_DIR}/deps/json/include
+          -I${YIRAGE_CUTLASS_INCLUDE}
+          -I${YIRAGE_JSON_INCLUDE}
           -DYIRAGE_BACKEND_MACA_ENABLED
           -DYIRAGE_FINGERPRINT_USE_MACA
           -std=c++17
@@ -835,7 +887,7 @@ if ("${USE_ROCM}" STREQUAL "ON")
           -o ${HIP_OBJ}
           -I${PROJECT_SOURCE_DIR}/include
           -I${ROCM_PATH}/include
-          -I${PROJECT_SOURCE_DIR}/deps/cutlass/include
+          -I${YIRAGE_CUTLASS_INCLUDE}
           -DYIRAGE_BACKEND_ROCM_ENABLED
           -std=c++17
           -fPIC

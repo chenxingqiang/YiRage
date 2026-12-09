@@ -100,6 +100,7 @@ from .engine_g1_regression import (
     EngineG1RegressionReport,
     run_engine_g1_regression,
     validate_serving_engine_g1_regression,
+    validate_serving_native_release,
 )
 from .decode_bench_archive import (
     load_serving_qwen_decode_bench_archive,
@@ -530,6 +531,7 @@ __all__ = [
     "EngineG1RegressionReport",
     "run_engine_g1_regression",
     "validate_serving_engine_g1_regression",
+    "validate_serving_native_release",
     "run_vllm_mlp_rf_e2e_auto",
     "VllmPagedKvBatchSpec",
     "VllmPagedFullLayerE2EReport",
