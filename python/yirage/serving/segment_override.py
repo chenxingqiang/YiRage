@@ -11,7 +11,7 @@ import numpy as np
 
 from .capsule_orchestration import build_split_mlp_runtime_fusion, pipeline_meta_for_layer
 from .engine_stub import EngineAttentionMeta, EngineDecoderLayerStub, EngineModelStub
-from .layer_override import LayerForwardResult
+from .layer_override import LayerForwardResult, engine_mlp_respecting_radix
 from .runtime_fusion import RuntimeFusion, StepMeta, StepResult
 
 
@@ -108,7 +108,7 @@ class RuntimeFusionSplitMlpLayerOverride:
             return LayerForwardResult(
                 hidden=h, rf=result, used_rf_mlp=False, layer_id=self.layer.layer_id
             )
-        out = self.layer.mlp_forward(h)
+        out = engine_mlp_respecting_radix(self.layer, h, meta.radix_hit_mask)
         return LayerForwardResult(
             hidden=out, rf=result, used_rf_mlp=False, layer_id=self.layer.layer_id
         )

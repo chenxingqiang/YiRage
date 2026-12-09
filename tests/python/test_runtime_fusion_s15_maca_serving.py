@@ -32,6 +32,51 @@ def test_attach_maca_serving_to_step_meta(serving):
     assert merged["extras"]["total_sms"] == serving.MACA_SERVING_SM_COUNT_C500
 
 
+def test_maca_block_dim_and_attach_keep_engine_sm_quota(serving):
+    """MACA warp alignment must not clobber an engine SM quota already on the step."""
+    with pytest.raises(ValueError, match="non-empty"):
+        serving.validate_maca_block_dim(())
+    with pytest.raises(ValueError, match="multiple of warp_size"):
+        serving.validate_maca_block_dim((96, 1, 1))
+    with pytest.raises(ValueError, match="multiple of warp_size"):
+        serving.validate_maca_block_dim((63,))
+    serving.validate_maca_block_dim((64,))
+    serving.validate_maca_block_dim((128, 2, 1))
+    with pytest.raises(ValueError, match="multiple of warp_size"):
+        serving.MacaServingRfSpec(block_dim=(32, 1, 1))
+
+    original_extras = {"total_sms": 16, "reserved_aux_sms": 4, "note": "engine"}
+    meta = {"sm_budget": 3, "extras": original_extras}
+    merged = serving.attach_maca_serving_to_step_meta(meta)
+    assert merged is not meta
+    assert merged["sm_budget"] == 3
+    assert merged["extras"]["total_sms"] == 16
+    assert merged["extras"]["reserved_aux_sms"] == 4
+    assert merged["extras"]["note"] == "engine"
+    assert merged["extras"]["maca_serving"]["sm_count"] == serving.MACA_SERVING_SM_COUNT_C500
+    assert original_extras == {"total_sms": 16, "reserved_aux_sms": 4, "note": "engine"}
+
+    partial = serving.attach_maca_serving_to_step_meta({"extras": {"total_sms": 80}})
+    assert partial["extras"]["total_sms"] == 80
+    assert partial["extras"]["reserved_aux_sms"] == serving.MacaServingRfSpec().reserved_aux_sms
+
+    replaced = serving.attach_maca_serving_to_step_meta(
+        {"extras": {"maca_serving": {"warp_size": 32, "block_dim": [32, 1, 1]}}}
+    )
+    assert replaced["extras"]["maca_serving"]["warp_size"] == serving.MACA_SERVING_WARP_SIZE
+    assert replaced["extras"]["maca_serving"]["block_dim"] == list(
+        serving.MACA_SERVING_DEFAULT_BLOCK_DIM
+    )
+
+    payload = serving.inspect_maca_serving_meta(merged)
+    payload["warp_size"] = 32
+    assert merged["extras"]["maca_serving"]["warp_size"] == serving.MACA_SERVING_WARP_SIZE
+    assert serving.inspect_maca_serving_meta(None) is None
+    assert serving.inspect_maca_serving_meta({}) is None
+    assert serving.inspect_maca_serving_meta({"extras": {"maca_serving": [256, 1, 1]}}) is None
+    assert serving.maca_serving_present(None) is False
+
+
 def test_torch_maca_serving_full_layer_e2e(serving):
     report = serving.run_torch_maca_serving_full_layer_e2e(
         num_layers=3,
