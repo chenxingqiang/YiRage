@@ -39,16 +39,16 @@ public:
   bool initialize(SearchConfig const &config) override;
 
   std::vector<CandidateConfig>
-      generate_candidates(kernel::Graph const &graph) override;
+  generate_candidates(kernel::Graph const &graph) override;
 
   float evaluate_candidate(CandidateConfig &candidate,
                            kernel::Graph const &graph) override;
 
   kernel::KernelConfig *
-      select_best_config(std::vector<CandidateConfig> &candidates) override;
+  select_best_config(std::vector<CandidateConfig> &candidates) override;
 
   std::unique_ptr<kernel::KernelConfig>
-      optimize(kernel::Graph const &graph) override;
+  optimize(kernel::Graph const &graph) override;
 
   type::BackendType get_backend_type() const override {
     return type::BT_ASCEND;
@@ -57,7 +57,7 @@ public:
   std::string get_statistics() const override;
 
 private:
-  int device_type_;  // 0=910, 1=910B, 2=310P
+  int device_type_; // 0=910, 1=910B, 2=310P
   int ai_core_count_;
   size_t l1_buffer_size_;
 
@@ -77,8 +77,8 @@ private:
    * @param k K dimension
    * @return Vector of (tile_m, tile_n, tile_k) tuples
    */
-  std::vector<std::tuple<int, int, int>>
-      generate_tile_configs(int m, int n, int k);
+  std::vector<std::tuple<int, int, int>> generate_tile_configs(int m, int n,
+                                                               int k);
 
   // Ascend-specific evaluation metrics
 
@@ -87,21 +87,24 @@ private:
    * @param config Kernel configuration
    * @return Utilization score (0.0 - 1.0)
    */
-  float evaluate_ai_core_utilization(kernel::ascend::AscendKernelConfig const &config);
+  float evaluate_ai_core_utilization(
+      kernel::ascend::AscendKernelConfig const &config);
 
   /**
    * @brief Evaluate L1 buffer efficiency
    * @param config Kernel configuration
    * @return L1 buffer score (0.0 - 1.0)
    */
-  float evaluate_l1_buffer_efficiency(kernel::ascend::AscendKernelConfig const &config);
+  float evaluate_l1_buffer_efficiency(
+      kernel::ascend::AscendKernelConfig const &config);
 
   /**
    * @brief Evaluate Cube operation suitability
    * @param config Kernel configuration
    * @return Cube operation score (0.0 - 1.0)
    */
-  float evaluate_cube_operation_fit(kernel::ascend::AscendKernelConfig const &config);
+  float
+  evaluate_cube_operation_fit(kernel::ascend::AscendKernelConfig const &config);
 
   /**
    * @brief Check if configuration is valid for Ascend NPU
@@ -115,4 +118,3 @@ private:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_ASCEND_ENABLED
-

@@ -27,16 +27,12 @@ namespace warp {
 
 using namespace cutlass;
 
-template <typename WarpShape,
-          typename InstructionShape,
-          typename ElementType,
-          typename SmemLayoutA,
-          typename SmemLayoutB>
+template <typename WarpShape, typename InstructionShape, typename ElementType,
+          typename SmemLayoutA, typename SmemLayoutB>
 class GemmExecutor {
 public:
   using MmaTensorOp = typename gemm::warp::DefaultMmaTensorOp<
-      WarpShape,
-      InstructionShape,
+      WarpShape, InstructionShape,
       ElementType,              // Data type of A elements
       SmemLayoutA,              // Layout of A matrix
       ElementType,              // Data type of B elements
@@ -51,19 +47,14 @@ public:
 
   // Define a 'FragmentIterator' to iterate over slices of accumulators
   using FragmentIteratorAccumulator =
-      epilogue::warp::FragmentIteratorTensorOp<WarpShape,
-                                               InstructionShape,
-                                               ElementType,
-                                               WarpFragmentC,
+      epilogue::warp::FragmentIteratorTensorOp<WarpShape, InstructionShape,
+                                               ElementType, WarpFragmentC,
                                                cutlass::layout::RowMajor>;
   // Create an epilogue
   // Iterator to store to shared-memory
   using SmemAccumulatorLayout = cutlass::layout::RowMajor;
-  using SmemIteratorD =
-      typename epilogue::warp::TileIteratorTensorOp<WarpShape,
-                                                    InstructionShape,
-                                                    ElementType,
-                                                    SmemAccumulatorLayout>;
+  using SmemIteratorD = typename epilogue::warp::TileIteratorTensorOp<
+      WarpShape, InstructionShape, ElementType, SmemAccumulatorLayout>;
   // We need to provide an operation for the epilogue. Let's create an
   // operation that does nothing (ScaleType::Nothing)
   using OutputOpNoOp = epilogue::thread::LinearCombination<
@@ -73,18 +64,12 @@ public:
       typename SmemIteratorD::Element, // ElementCompute
       cutlass::epilogue::thread::ScaleType::Nothing>;
   using Epilogue = epilogue::threadblock::EpilogueSmemAccumulator<
-      SmemIteratorD,
-      FragmentIteratorAccumulator,
-      SmemIteratorD,
-      OutputOpNoOp>;
+      SmemIteratorD, FragmentIteratorAccumulator, SmemIteratorD, OutputOpNoOp>;
 
   // Define an epilogue 'Tile Iteterator' to iterate over slices of elements in
   // Shared Memory
-  using AccumulatorTileIterator =
-      epilogue::warp::TileIteratorTensorOpCanonical<WarpShape,
-                                                    InstructionShape,
-                                                    ElementType,
-                                                    SmemAccumulatorLayout>;
+  using AccumulatorTileIterator = epilogue::warp::TileIteratorTensorOpCanonical<
+      WarpShape, InstructionShape, ElementType, SmemAccumulatorLayout>;
 
   using TensorRefA = typename MmaTensorOp::IteratorA::TensorRef;
   using TensorRefB = typename MmaTensorOp::IteratorB::TensorRef;
@@ -102,15 +87,9 @@ public:
   OutputOpNoOp output_op;
 
   CUTLASS_DEVICE
-  GemmExecutor(TensorRefA const &ref_A,
-               TensorRefB const &ref_B,
-               TensorRefC const &ref_C,
-               int m,
-               int n,
-               int k,
-               int thread_idx,
-               int warp_idx,
-               int lane_idx)
+  GemmExecutor(TensorRefA const &ref_A, TensorRefB const &ref_B,
+               TensorRefC const &ref_C, int m, int n, int k, int thread_idx,
+               int warp_idx, int lane_idx)
       : output_op({}),
         warp_tile_iterator_A(ref_A, {WarpShape::kM, k}, lane_idx),
         warp_tile_iterator_B(ref_B, {k, WarpShape::kN}, lane_idx) {
@@ -125,10 +104,8 @@ public:
 
     int warp_idx_mn = warp_idx % (warp_count_m * warp_count_n);
     int warp_idx_k = warp_idx / (warp_count_m * warp_count_n);
-    printf("warp_idx(%d) warp_count_m(%d) warp_count_n(%d)\n",
-           warp_idx,
-           warp_count_m,
-           warp_count_n);
+    printf("warp_idx(%d) warp_count_m(%d) warp_count_n(%d)\n", warp_idx,
+           warp_count_m, warp_count_n);
     // Currently assume that we don't parittion over k within a threadblock
     // we do it across threadblocks
     assert(warp_idx_k == 0);
@@ -183,9 +160,7 @@ public:
         // reference:
         // cutlass/examples/13/threadblock/b2b_mma_pipelined_smem_accumulators.h:376
       }
-      warp_mma(accum,
-               warp_frag_A[warp_mma_k % 2],
-               warp_frag_B[warp_mma_k % 2],
+      warp_mma(accum, warp_frag_A[warp_mma_k % 2], warp_frag_B[warp_mma_k % 2],
                accum);
     }
     // TODO: enable epilogue

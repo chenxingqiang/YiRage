@@ -16,8 +16,7 @@ public:
   virtual ~TensorDimExpr() = default;
 
   virtual int get_value(DimVarAssignments const &assignments) const = 0;
-  virtual z3::expr to_z3(z3::context &c,
-                         DimVarAssignments const &assign,
+  virtual z3::expr to_z3(z3::context &c, DimVarAssignments const &assign,
                          bool log_scaled = false) const = 0;
   virtual std::string to_string() const = 0;
   virtual bool is_var() const;
@@ -52,8 +51,7 @@ public:
   TensorDimVarType type;
 
   int get_value(DimVarAssignments const &assignments) const override;
-  z3::expr to_z3(z3::context &c,
-                 DimVarAssignments const &assign,
+  z3::expr to_z3(z3::context &c, DimVarAssignments const &assign,
                  bool log_scaled) const override;
   std::string to_string() const override;
   bool is_var() const override;
@@ -64,8 +62,8 @@ public:
 };
 
 std::shared_ptr<TensorDimVar const>
-    dim_expr_make_var(tensor_dim_var_index_t index,
-                      TensorDimVarType type = TensorDimVarType::INT);
+dim_expr_make_var(tensor_dim_var_index_t index,
+                  TensorDimVarType type = TensorDimVarType::INT);
 
 class TensorDimConst : public TensorDimExpr {
 public:
@@ -73,8 +71,7 @@ public:
   int value;
 
   int get_value(DimVarAssignments const &assignments) const override;
-  z3::expr to_z3(z3::context &c,
-                 DimVarAssignments const &assign,
+  z3::expr to_z3(z3::context &c, DimVarAssignments const &assign,
                  bool log_scaled) const override;
   std::string to_string() const override;
   bool is_const() const override;
@@ -93,8 +90,7 @@ public:
   std::shared_ptr<TensorDimExpr const> lhs, rhs;
 
   int get_value(DimVarAssignments const &assignments) const override;
-  z3::expr to_z3(z3::context &c,
-                 DimVarAssignments const &assign,
+  z3::expr to_z3(z3::context &c, DimVarAssignments const &assign,
                  bool log_scaled) const override;
   std::string to_string() const override;
   bool is_add() const override;
@@ -105,8 +101,8 @@ public:
 };
 
 std::shared_ptr<TensorDimAdd const>
-    dim_expr_make_add(std::shared_ptr<TensorDimExpr const> lhs,
-                      std::shared_ptr<TensorDimExpr const> rhs);
+dim_expr_make_add(std::shared_ptr<TensorDimExpr const> lhs,
+                  std::shared_ptr<TensorDimExpr const> rhs);
 
 class TensorDimMul : public TensorDimExpr {
 public:
@@ -115,8 +111,7 @@ public:
   std::shared_ptr<TensorDimExpr const> lhs, rhs;
 
   int get_value(DimVarAssignments const &assignments) const override;
-  z3::expr to_z3(z3::context &c,
-                 DimVarAssignments const &assign,
+  z3::expr to_z3(z3::context &c, DimVarAssignments const &assign,
                  bool log_scaled) const override;
   std::string to_string() const override;
   bool is_mul() const override;
@@ -127,8 +122,8 @@ public:
 };
 
 std::shared_ptr<TensorDimMul const>
-    dim_expr_make_mul(std::shared_ptr<TensorDimExpr const> lhs,
-                      std::shared_ptr<TensorDimExpr const> rhs);
+dim_expr_make_mul(std::shared_ptr<TensorDimExpr const> lhs,
+                  std::shared_ptr<TensorDimExpr const> rhs);
 
 class TensorDimDiv : public TensorDimExpr {
 public:
@@ -137,8 +132,7 @@ public:
   std::shared_ptr<TensorDimExpr const> lhs, rhs;
 
   int get_value(DimVarAssignments const &assignments) const override;
-  z3::expr to_z3(z3::context &c,
-                 DimVarAssignments const &assign,
+  z3::expr to_z3(z3::context &c, DimVarAssignments const &assign,
                  bool log_scaled) const override;
   std::string to_string() const override;
   bool is_div() const override;
@@ -149,8 +143,8 @@ public:
 };
 
 std::shared_ptr<TensorDimDiv const>
-    dim_expr_make_div(std::shared_ptr<TensorDimExpr const> lhs,
-                      std::shared_ptr<TensorDimExpr const> rhs);
+dim_expr_make_div(std::shared_ptr<TensorDimExpr const> lhs,
+                  std::shared_ptr<TensorDimExpr const> rhs);
 
 // NOTE: only supported in log-scaled expr
 class TensorDimPow : public TensorDimExpr {
@@ -160,8 +154,7 @@ public:
   std::shared_ptr<TensorDimExpr const> base, exp;
 
   int get_value(DimVarAssignments const &assignments) const override;
-  z3::expr to_z3(z3::context &c,
-                 DimVarAssignments const &assign,
+  z3::expr to_z3(z3::context &c, DimVarAssignments const &assign,
                  bool log_scaled) const override;
   std::string to_string() const override;
   bool is_pow() const override;
@@ -171,8 +164,8 @@ public:
 };
 
 std::shared_ptr<TensorDimPow const>
-    dim_expr_make_pow(std::shared_ptr<TensorDimExpr const> base,
-                      std::shared_ptr<TensorDimExpr const> exp);
+dim_expr_make_pow(std::shared_ptr<TensorDimExpr const> base,
+                  std::shared_ptr<TensorDimExpr const> exp);
 
 class TensorDimIte : public TensorDimExpr {
 public:
@@ -181,8 +174,7 @@ public:
                std::shared_ptr<TensorDimExpr const> false_case);
   std::shared_ptr<TensorDimExpr const> cond, true_case, false_case;
   int get_value(DimVarAssignments const &assignments) const override;
-  z3::expr to_z3(z3::context &c,
-                 DimVarAssignments const &assign,
+  z3::expr to_z3(z3::context &c, DimVarAssignments const &assign,
                  bool log_scaled) const override;
   std::string to_string() const override;
   bool is_ite() const override;
@@ -192,9 +184,9 @@ public:
 };
 
 std::shared_ptr<TensorDimIte const>
-    dim_expr_make_ite(std::shared_ptr<TensorDimExpr const> cond,
-                      std::shared_ptr<TensorDimExpr const> true_case,
-                      std::shared_ptr<TensorDimExpr const> false_case);
+dim_expr_make_ite(std::shared_ptr<TensorDimExpr const> cond,
+                  std::shared_ptr<TensorDimExpr const> true_case,
+                  std::shared_ptr<TensorDimExpr const> false_case);
 
 } // namespace search
 } // namespace yirage

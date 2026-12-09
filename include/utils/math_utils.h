@@ -2,13 +2,11 @@
 
 namespace yirage {
 
-template <typename T>
-inline T round_up_to_multiple(T value, T multiple) {
+template <typename T> inline T round_up_to_multiple(T value, T multiple) {
   return ((value + multiple - 1) / multiple) * multiple;
 }
 
-template <typename T>
-inline T mod_power(T base, T exponent, T modulus) {
+template <typename T> inline T mod_power(T base, T exponent, T modulus) {
   T result = 1;
   base %= modulus;
   while (exponent > 0) {
@@ -21,8 +19,7 @@ inline T mod_power(T base, T exponent, T modulus) {
   return result;
 }
 
-template <typename T>
-inline T mod_inverse(T a, T modulus) {
+template <typename T> inline T mod_inverse(T a, T modulus) {
   return mod_power(a, static_cast<T>(modulus - 2), modulus);
 }
 

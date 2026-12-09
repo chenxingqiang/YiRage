@@ -43,20 +43,18 @@ public:
   bool initialize(SearchConfig const &config) override;
 
   std::vector<CandidateConfig>
-      generate_candidates(kernel::Graph const &graph) override;
+  generate_candidates(kernel::Graph const &graph) override;
 
   float evaluate_candidate(CandidateConfig &candidate,
                            kernel::Graph const &graph) override;
 
   kernel::KernelConfig *
-      select_best_config(std::vector<CandidateConfig> &candidates) override;
+  select_best_config(std::vector<CandidateConfig> &candidates) override;
 
   std::unique_ptr<kernel::KernelConfig>
-      optimize(kernel::Graph const &graph) override;
+  optimize(kernel::Graph const &graph) override;
 
-  type::BackendType get_backend_type() const override {
-    return type::BT_CUDA;
-  }
+  type::BackendType get_backend_type() const override { return type::BT_CUDA; }
 
   std::string get_statistics() const override;
 
@@ -88,7 +86,7 @@ private:
    * @return Vector of Tensor Core configs
    */
   std::vector<kernel::cuda::CUDAKernelConfig>
-      generate_tensor_core_configs(int m, int n, int k);
+  generate_tensor_core_configs(int m, int n, int k);
 
   /**
    * @brief Generate grid/block dimension candidates
@@ -113,7 +111,7 @@ private:
    * @return Memory efficiency score (0.0 - 1.0)
    */
   float
-      evaluate_memory_efficiency(kernel::cuda::CUDAKernelConfig const &config);
+  evaluate_memory_efficiency(kernel::cuda::CUDAKernelConfig const &config);
 
   /**
    * @brief Evaluate compute throughput potential
@@ -121,7 +119,7 @@ private:
    * @return Compute throughput score (0.0 - 1.0)
    */
   float
-      evaluate_compute_throughput(kernel::cuda::CUDAKernelConfig const &config);
+  evaluate_compute_throughput(kernel::cuda::CUDAKernelConfig const &config);
 
   /**
    * @brief Evaluate shared memory bank conflicts

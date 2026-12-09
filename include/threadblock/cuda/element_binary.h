@@ -35,14 +35,10 @@ public:
   CUTLASS_DEVICE
   TBElementBinaryFingerPrinter(yirage::type::TBOperatorType type,
                                FPType *div_p_lookup_table,
-                               FPType *div_q_lookup_table,
-                               FPType *input1_ptr,
-                               FPType *input2_ptr,
-                               FPType *output_ptr,
-                               int3 input1_shape,
-                               int3 input2_shape,
-                               int thread_id,
-                               int num_threads) {
+                               FPType *div_q_lookup_table, FPType *input1_ptr,
+                               FPType *input2_ptr, FPType *output_ptr,
+                               int3 input1_shape, int3 input2_shape,
+                               int thread_id, int num_threads) {
     // FPType *output_ptr = (FPType *)(smem_buffer + output.smem_offset);
     // FPType *input1_ptr = (FPType *)(smem_buffer + input1.smem_offset);
     // FPType *input2_ptr = (FPType *)(smem_buffer + input2.smem_offset);
@@ -71,8 +67,8 @@ public:
       FPType x = input1_ptr[input1_idx];
       FPType y = input2_ptr[input2_idx];
       if (type == yirage::type::TB_DIV_OP) {
-        output_ptr[i] = compute_div_fingerprint(
-            x, y, div_p_lookup_table, div_q_lookup_table);
+        output_ptr[i] = compute_div_fingerprint(x, y, div_p_lookup_table,
+                                                div_q_lookup_table);
       } else if (type == yirage::type::TB_ADD_OP) {
         output_ptr[i] = compute_add_fingerprint(x, y);
       } else if (type == yirage::type::TB_MUL_OP) {

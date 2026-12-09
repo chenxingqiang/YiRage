@@ -62,7 +62,7 @@ typedef mcError_t cudaError_t;
 
 #ifndef cudaFuncSetAttribute
 // mxcc lacks NVCC kernel-name sugar; take address of __global__ stub.
-#define cudaFuncSetAttribute(kernel, attr, val)                                  \
+#define cudaFuncSetAttribute(kernel, attr, val)                                \
   mcFuncSetAttribute(reinterpret_cast<const void *>(&(kernel)), (attr), (val))
 #endif
 
@@ -71,6 +71,6 @@ typedef mcFuncAttribute cudaFuncAttribute;
 #endif
 
 #ifndef cudaFuncAttributeMaxDynamicSharedMemorySize
-#define cudaFuncAttributeMaxDynamicSharedMemorySize \
+#define cudaFuncAttributeMaxDynamicSharedMemorySize                            \
   mcFuncAttributeMaxDynamicSharedMemorySize
 #endif

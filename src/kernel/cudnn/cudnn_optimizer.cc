@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "kernel/cudnn/cudnn_kernel_config.h"
 
 #ifdef YIRAGE_BACKEND_CUDNN_ENABLED
@@ -53,45 +52,44 @@ int CUDNNOptimizer::get_cudnn_version() {
 }
 
 CUDNNKernelConfig::Algorithm
-CUDNNOptimizer::select_algorithm(int m, int n, int k,
-                                int compute_capability) {
+CUDNNOptimizer::select_algorithm(int m, int n, int k, int compute_capability) {
   // For small problems, use direct convolution
   if (m < 64 && n < 64) {
     return CUDNNKernelConfig::Algorithm::DIRECT;
   }
-  
+
   // For medium problems on newer GPUs, use Winograd
   if (compute_capability >= 70 && m >= 64 && m <= 512) {
     return CUDNNKernelConfig::Algorithm::WINOGRAD;
   }
-  
+
   // For large problems, use implicit GEMM (best on most hardware)
   if (m >= 512 || n >= 512) {
     return CUDNNKernelConfig::Algorithm::IMPLICIT_GEMM;
   }
-  
+
   // Default: let cuDNN auto-select
   return CUDNNKernelConfig::Algorithm::AUTO;
 }
 
 CUDNNKernelConfig::MathType
 CUDNNOptimizer::select_math_type(int compute_capability,
-                                type::DataType data_type) {
+                                 type::DataType data_type) {
   // Tensor Cores available from Volta (SM 7.0+)
   if (compute_capability < 70) {
     return CUDNNKernelConfig::MathType::DEFAULT;
   }
-  
+
   // Select based on data type and hardware
   if (data_type == type::DT_FLOAT16) {
     return CUDNNKernelConfig::MathType::TENSOR_OP_FP16;
   }
-  
+
   // Ampere and later support TF32
   if (compute_capability >= 80 && data_type == type::DT_FLOAT32) {
     return CUDNNKernelConfig::MathType::TENSOR_OP_TF32;
   }
-  
+
   // Default to Tensor Op for other cases
   return CUDNNKernelConfig::MathType::TENSOR_OP;
 }
@@ -100,24 +98,24 @@ size_t CUDNNOptimizer::estimate_workspace_size(
     int m, int n, int k, CUDNNKernelConfig::Algorithm algorithm) {
   // Rough estimates based on algorithm
   size_t base_size = static_cast<size_t>(m) * n * k * sizeof(float);
-  
+
   switch (algorithm) {
   case CUDNNKernelConfig::Algorithm::WINOGRAD:
     // Winograd needs more workspace
     return base_size * 4;
-    
+
   case CUDNNKernelConfig::Algorithm::FFT:
     // FFT needs workspace for transforms
     return base_size * 2;
-    
+
   case CUDNNKernelConfig::Algorithm::IMPLICIT_GEMM:
     // Implicit GEMM moderate workspace
     return base_size;
-    
+
   case CUDNNKernelConfig::Algorithm::DIRECT:
     // Direct needs minimal workspace
     return base_size / 2;
-    
+
   default:
     // AUTO or unknown
     return base_size * 2;
@@ -125,22 +123,21 @@ size_t CUDNNOptimizer::estimate_workspace_size(
 }
 
 void CUDNNOptimizer::optimize_for_cudnn(int m, int n, int k,
-                                       CUDNNKernelConfig &config) {
+                                        CUDNNKernelConfig &config) {
   // Use CUDA optimizer as base
-  cuda::CUDAOptimizer::optimize_grid_block_dims(m, n, k,
-                                                config.compute_capability,
-                                                config);
-  
+  cuda::CUDAOptimizer::optimize_grid_block_dims(
+      m, n, k, config.compute_capability, config);
+
   // Select cuDNN-specific options
   config.algorithm = select_algorithm(m, n, k, config.compute_capability);
-  
+
   // Select math type (Tensor Core usage)
-  config.math_type = select_math_type(config.compute_capability,
-                                     type::DT_FLOAT32);
-  
+  config.math_type =
+      select_math_type(config.compute_capability, type::DT_FLOAT32);
+
   // Estimate and set workspace
   config.workspace_size = estimate_workspace_size(m, n, k, config.algorithm);
-  
+
   // Enable Tensor Cores if available
   if (config.compute_capability >= 70) {
     config.use_tensor_core = true;
@@ -161,8 +158,3 @@ void CUDNNOptimizer::set_mkl_env(CUDNNKernelConfig const &config) {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDNN_ENABLED
-
-
-
-
-

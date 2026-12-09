@@ -10,12 +10,8 @@ using namespace cute;
 
 namespace tb {
 
-template <typename T,
-          typename DstLayout,
-          typename SrcLayout,
-          int REDUCTION_DIM,
-          int NUM_THREADS,
-          class Epilogue>
+template <typename T, typename DstLayout, typename SrcLayout, int REDUCTION_DIM,
+          int NUM_THREADS, class Epilogue>
 class ReductionKernel {
 public:
   static constexpr int NUM_DIMS = rank(SrcLayout{});
@@ -79,11 +75,8 @@ public:
   }
 };
 
-template <typename T,
-          typename UpdatedMaxLayout,
-          typename DiffLayout,
-          typename SrcLayout,
-          int REDUCTION_DIM,
+template <typename T, typename UpdatedMaxLayout, typename DiffLayout,
+          typename SrcLayout, int REDUCTION_DIM,
           int NUM_THREADS> // Should not have epilogue
 class ReductionMaxKernel {
 public:

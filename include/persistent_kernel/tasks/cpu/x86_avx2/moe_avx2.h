@@ -39,7 +39,7 @@
  *   token rows), reducing DRAM bandwidth by up to EXPERT_BATCH_AVX2×.
  */
 
-#include "task_header.h"  // pulls in cpu_common.h and AVX2 constants
+#include "task_header.h" // pulls in cpu_common.h and AVX2 constants
 
 namespace yirage {
 namespace persistent_kernel {
@@ -83,10 +83,10 @@ constexpr int K_UNROLL_AVX2 = 4;
 /// Scalar SiLU: x * sigmoid(x) = x / (1 + exp(-x)).
 /// The AVX2 path vectorises this loop automatically via -O3 + -mavx2.
 inline float silu_f32(float x) noexcept {
-    return x * (1.0f / (1.0f + __builtin_expf(-x)));
+  return x * (1.0f / (1.0f + __builtin_expf(-x)));
 }
 
-}  // namespace x86_avx2
-}  // namespace cpu
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace x86_avx2
+} // namespace cpu
+} // namespace persistent_kernel
+} // namespace yirage

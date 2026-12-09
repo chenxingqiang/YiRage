@@ -17,7 +17,7 @@ constexpr int OPTIMAL_BATCH_SIZE = 256;
 constexpr int MAX_SEQUENCE_LENGTH = 8192;
 constexpr bool ENABLE_SPARSITY = true;
 
-}  // namespace v4
-}  // namespace tpu
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace v4
+} // namespace tpu
+} // namespace persistent_kernel
+} // namespace yirage

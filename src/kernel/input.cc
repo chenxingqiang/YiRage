@@ -59,12 +59,10 @@ KNOperator *Graph::create_input_op(std::vector<int> const &dims,
   return op;
 }
 
-KNInputOp::KNInputOp(Graph *_graph,
-                     std::vector<int> const &dims,
+KNInputOp::KNInputOp(Graph *_graph, std::vector<int> const &dims,
                      std::vector<size_t> const &strides,
                      yirage::type::DataType data_type,
-                     yirage::layout::DmemLayout layout,
-                     int3 _input_map)
+                     yirage::layout::DmemLayout layout, int3 _input_map)
     : KNOperator(_graph, yirage::type::KN_INPUT_OP), input_strides(strides),
       input_map(_input_map) {
   assert(dims.size() == strides.size());
@@ -82,9 +80,7 @@ KNInputOp::KNInputOp(Graph *_graph,
   output_tensors.push_back(tensor);
 }
 
-KNInputOp::~KNInputOp() {
-  kgraph->free(output_tensors[0]);
-}
+KNInputOp::~KNInputOp() { kgraph->free(output_tensors[0]); }
 
 KNInputOp::operator json() const {
   return json{{"op_type", op_type},
@@ -94,7 +90,8 @@ KNInputOp::operator json() const {
               {"output_tensors", output_tensors}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNInputOp::fingerprint(void) {
   DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
   type::FPType value = 0;

@@ -34,8 +34,7 @@ STensor *Graph::concat(STensor const *A, STensor const *B, int concat_dim) {
   return &op->output_tensors[0];
 }
 
-TBOperator *Graph::create_concat_op(STensor const &A,
-                                    STensor const &B,
+TBOperator *Graph::create_concat_op(STensor const &A, STensor const &B,
                                     int concat_dim) {
   if (A.num_dims != B.num_dims) {
     return nullptr;
@@ -63,14 +62,11 @@ TBOperator *Graph::create_concat_op(STensor const &A,
   }
 }
 
-TBConcatOp::TBConcatOp(Graph *bgraph,
-                       STensor const &A,
-                       STensor const &B,
+TBConcatOp::TBConcatOp(Graph *bgraph, STensor const &A, STensor const &B,
                        int dim)
     : TBOperator(
           bgraph,
-          (yirage::type::TBOperatorType)(yirage::type::TB_CONCAT_0_OP + dim),
-          A,
+          (yirage::type::TBOperatorType)(yirage::type::TB_CONCAT_0_OP + dim), A,
           B),
       concat_dim(dim) {
   STensor output = A;
@@ -85,9 +81,7 @@ TBConcatOp::TBConcatOp(Graph *bgraph,
   output_tensors.push_back(output);
 }
 
-TBConcatOp::~TBConcatOp() {
-  bgraph->free_fingerprint(output_tensors[0]);
-}
+TBConcatOp::~TBConcatOp() { bgraph->free_fingerprint(output_tensors[0]); }
 
 TBConcatOp::operator json() const {
   return json{{"op_type", op_type},

@@ -29,12 +29,9 @@ class TBOperator {
 public:
   TBOperator(Graph *graph, yirage::type::TBOperatorType);
   TBOperator(Graph *graph, yirage::type::TBOperatorType, STensor const &input1);
-  TBOperator(Graph *graph,
-             yirage::type::TBOperatorType,
-             STensor const &input1,
+  TBOperator(Graph *graph, yirage::type::TBOperatorType, STensor const &input1,
              STensor const &input2);
-  TBOperator(Graph *graph,
-             yirage::type::TBOperatorType,
+  TBOperator(Graph *graph, yirage::type::TBOperatorType,
              std::vector<STensor> const &inputs);
   int get_input_stensors(STensor **inputs);
   int get_output_stensors(STensor **inputs);
@@ -52,11 +49,8 @@ public:
 
 class TBInputOp : public TBOperator {
 public:
-  TBInputOp(Graph *_graph,
-            yirage::kernel::DTensor const &dtensor,
-            int3 input_map,
-            int forloop_dim,
-            yirage::layout::SmemLayout layout,
+  TBInputOp(Graph *_graph, yirage::kernel::DTensor const &dtensor,
+            int3 input_map, int forloop_dim, yirage::layout::SmemLayout layout,
             bool store_in_dmem);
   ~TBInputOp();
 
@@ -71,11 +65,8 @@ public:
 
 class TBOutputOp : public TBOperator {
 public:
-  TBOutputOp(Graph *_graph,
-             STensor const &stensor,
-             int3 output_map,
-             int forloop_dim,
-             yirage::type::TBEpilogueType allreduce);
+  TBOutputOp(Graph *_graph, STensor const &stensor, int3 output_map,
+             int forloop_dim, yirage::type::TBEpilogueType allreduce);
   ~TBOutputOp();
 
   operator json() const override;

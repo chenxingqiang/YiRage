@@ -43,9 +43,7 @@ bool Range::is_empty() const {
   return false;
 }
 
-bool Range::is_valid() const {
-  return valid;
-}
+bool Range::is_valid() const { return valid; }
 
 Range Range::point_range(std::vector<int> const &point) {
   std::vector<int> upper;
@@ -95,13 +93,9 @@ Range Range::transpose(int dim1, int dim2) const {
   return Range(lower_, upper_, valid);
 }
 
-Range Range::empty_range() {
-  return Range();
-}
+Range Range::empty_range() { return Range(); }
 
-Range Range::invalid_range() {
-  return Range(false);
-}
+Range Range::invalid_range() { return Range(false); }
 
 std::ostream &operator<<(std::ostream &os, Range const &range) {
   os << "[";

@@ -142,10 +142,10 @@ char *create_partitions(int num_partitions, char const *config_json);
  * @param feedback_json Output: feedback data as JSON (if collect_feedback)
  * @return Number of graphs generated
  */
-int search_partition(kernel::Graph const *input_graph, char const *partition_json,
-                     char const *config_json, bool collect_feedback,
-                     int max_num_graphs, kernel::Graph **new_graphs,
-                     char **feedback_json);
+int search_partition(kernel::Graph const *input_graph,
+                     char const *partition_json, char const *config_json,
+                     bool collect_feedback, int max_num_graphs,
+                     kernel::Graph **new_graphs, char **feedback_json);
 
 /**
  * @brief Free JSON string allocated by create_partitions or search_partition

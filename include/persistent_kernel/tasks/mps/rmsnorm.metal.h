@@ -27,7 +27,7 @@ namespace yirage {
 namespace persistent_kernel {
 namespace mps {
 
-constexpr const char* RMSNORM_KERNEL_SOURCE = R"(
+constexpr const char *RMSNORM_KERNEL_SOURCE = R"(
 // RMS Normalization kernel
 // Computes: output = input / rms(input) * weight
 // where rms(x) = sqrt(mean(x^2) + eps)
@@ -125,6 +125,6 @@ kernel void rms_norm_kernel_half(
 }
 )";
 
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

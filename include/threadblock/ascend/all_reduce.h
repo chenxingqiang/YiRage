@@ -40,13 +40,10 @@ using namespace yirage::utils;
 class TBAllReduceFingerprinter {
 public:
   ASCEND_AICORE
-  TBAllReduceFingerprinter(FPType *input_ptr,
-                           FPType *output_ptr,
-                           int smem_offset,
-                           int num_elements,
-                           int reduction_op,  // 0=SUM, 1=MEAN, 2=MAX, 3=MIN
-                           int thread_id,
-                           int num_threads) {
+  TBAllReduceFingerprinter(FPType *input_ptr, FPType *output_ptr,
+                           int smem_offset, int num_elements,
+                           int reduction_op, // 0=SUM, 1=MEAN, 2=MAX, 3=MIN
+                           int thread_id, int num_threads) {
     // For fingerprint, AllReduce behaves like identity (single device)
     // In real execution, HCCL would handle multi-device communication
     for (int i = thread_id; i < num_elements; i += num_threads) {
@@ -59,4 +56,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_ASCEND
-

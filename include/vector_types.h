@@ -24,7 +24,8 @@
 // ============================================================================
 
 #if defined(YIRAGE_BACKEND_MACA_ENABLED)
-// MetaX MACA - CUDA-compatible vector types via mc_runtime_api (before CUDA branch)
+// MetaX MACA - CUDA-compatible vector types via mc_runtime_api (before CUDA
+// branch)
 #include <mcr/mc_runtime_api.h>
 
 #elif defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_BACKEND_CUDA_ENABLED)
@@ -132,25 +133,15 @@ struct float4 {
 };
 
 // Helper functions to create vector types
-inline int2 make_int2(int x, int y) {
-  return int2(x, y);
-}
+inline int2 make_int2(int x, int y) { return int2(x, y); }
 
-inline int3 make_int3(int x, int y, int z) {
-  return int3(x, y, z);
-}
+inline int3 make_int3(int x, int y, int z) { return int3(x, y, z); }
 
-inline float2 make_float2(float x, float y) {
-  return float2(x, y);
-}
+inline float2 make_float2(float x, float y) { return float2(x, y); }
 
-inline float3 make_float3(float x, float y, float z) {
-  return float3(x, y, z);
-}
+inline float3 make_float3(float x, float y, float z) { return float3(x, y, z); }
 
-inline int4 make_int4(int x, int y, int z, int w) {
-  return int4(x, y, z, w);
-}
+inline int4 make_int4(int x, int y, int z, int w) { return int4(x, y, z, w); }
 
 inline float4 make_float4(float x, float y, float z, float w) {
   return float4(x, y, z, w);
@@ -170,21 +161,19 @@ struct uint3 {
 
 struct uint4 {
   unsigned int x, y, z, w;
-  constexpr uint4(unsigned int _x = 0, unsigned int _y = 0, 
-                  unsigned int _z = 0, unsigned int _w = 0)
+  constexpr uint4(unsigned int _x = 0, unsigned int _y = 0, unsigned int _z = 0,
+                  unsigned int _w = 0)
       : x(_x), y(_y), z(_z), w(_w) {}
 };
 
-inline uint2 make_uint2(unsigned int x, unsigned int y) {
-  return uint2(x, y);
-}
+inline uint2 make_uint2(unsigned int x, unsigned int y) { return uint2(x, y); }
 
 inline uint3 make_uint3(unsigned int x, unsigned int y, unsigned int z) {
   return uint3(x, y, z);
 }
 
-inline uint4 make_uint4(unsigned int x, unsigned int y, 
-                        unsigned int z, unsigned int w) {
+inline uint4 make_uint4(unsigned int x, unsigned int y, unsigned int z,
+                        unsigned int w) {
   return uint4(x, y, z, w);
 }
 
@@ -206,9 +195,7 @@ struct double4 {
       : x(_x), y(_y), z(_z), w(_w) {}
 };
 
-inline double2 make_double2(double x, double y) {
-  return double2(x, y);
-}
+inline double2 make_double2(double x, double y) { return double2(x, y); }
 
 inline double3 make_double3(double x, double y, double z) {
   return double3(x, y, z);

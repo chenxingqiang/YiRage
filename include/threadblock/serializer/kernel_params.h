@@ -15,7 +15,9 @@
 
 #pragma once
 
-#if defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_BACKEND_USE_CUDA) ||                                        \
+    defined(YIRAGE_FINGERPRINT_USE_MACA) ||                                    \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 
 #include "kernel/device_tensor.h"
 #include "threadblock/operator.h"

@@ -25,8 +25,7 @@ public:
 
 namespace std {
 
-template <>
-struct hash<yirage::search::SymbolicTensorDim> {
+template <> struct hash<yirage::search::SymbolicTensorDim> {
   size_t operator()(yirage::search::SymbolicTensorDim const &dim) const;
 };
 

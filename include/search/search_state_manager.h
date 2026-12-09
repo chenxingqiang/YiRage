@@ -8,8 +8,7 @@
 namespace yirage {
 namespace search {
 
-template <typename T>
-class SearchStateManager {
+template <typename T> class SearchStateManager {
 public:
   SearchStateManager() = default;
   virtual ~SearchStateManager() = default;
@@ -22,7 +21,8 @@ public:
 template <typename T>
 class GlobalWorkerQueueManager : public SearchStateManager<T> {
 public:
-  GlobalWorkerQueueManager(std::chrono::milliseconds timeout = std::chrono::milliseconds(1000))
+  GlobalWorkerQueueManager(
+      std::chrono::milliseconds timeout = std::chrono::milliseconds(1000))
       : timeout(timeout){};
 
   void add_state(T const &c) override {
@@ -33,8 +33,8 @@ public:
 
   bool pop_state(T &c) override {
     std::unique_lock<std::mutex> lock(queue_mutex);
-    if (!queue_cv.wait_for(
-            lock, timeout, [&] { return !search_queue.empty(); })) {
+    if (!queue_cv.wait_for(lock, timeout,
+                           [&] { return !search_queue.empty(); })) {
       return false;
     }
     c = search_queue.front();
@@ -60,9 +60,7 @@ public:
   LocalConditionalManager(std::function<bool(T const &)> const &stop_condition)
       : stop_condition(stop_condition) {}
 
-  void add_state(T const &c) override {
-    search_queue.push(c);
-  }
+  void add_state(T const &c) override { search_queue.push(c); }
 
   bool pop_state(T &c) override {
     if (search_queue.empty()) {
@@ -85,9 +83,7 @@ public:
     return true;
   }
 
-  size_t size() const override {
-    return search_queue.size();
-  }
+  size_t size() const override { return search_queue.size(); }
 
 private:
   std::queue<T> search_queue;

@@ -170,11 +170,9 @@ struct TrainingSample {
 /**
  * @brief Extract training samples from search feedback
  */
-std::vector<TrainingSample>
-extract_training_samples(SearchFeedback const &feedback,
-                         double validity_reward = 1.0,
-                         double invalid_penalty = -0.5,
-                         double depth_penalty = -0.01);
+std::vector<TrainingSample> extract_training_samples(
+    SearchFeedback const &feedback, double validity_reward = 1.0,
+    double invalid_penalty = -0.5, double depth_penalty = -0.01);
 
 } // namespace search
 } // namespace yirage

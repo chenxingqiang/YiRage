@@ -66,65 +66,64 @@ namespace backend {
 
 // Manual backend registration for static library builds
 void register_all_backends() {
-    auto& registry = BackendRegistry::get_instance();
-    
+  auto &registry = BackendRegistry::get_instance();
+
 #ifdef YIRAGE_BACKEND_CPU_ENABLED
-    registry.register_backend(std::make_unique<CPUBackend>());
+  registry.register_backend(std::make_unique<CPUBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_MPS_ENABLED
-    registry.register_backend(std::make_unique<MPSBackend>());
+  registry.register_backend(std::make_unique<MPSBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
-    registry.register_backend(std::make_unique<CUDABackend>());
+  registry.register_backend(std::make_unique<CUDABackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_TRITON_ENABLED
-    registry.register_backend(std::make_unique<TritonBackend>());
+  registry.register_backend(std::make_unique<TritonBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_NKI_ENABLED
-    registry.register_backend(std::make_unique<NKIBackend>());
+  registry.register_backend(std::make_unique<NKIBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_CUDNN_ENABLED
-    registry.register_backend(std::make_unique<CUDNNBackend>());
+  registry.register_backend(std::make_unique<CUDNNBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_MKL_ENABLED
-    registry.register_backend(std::make_unique<MKLBackend>());
+  registry.register_backend(std::make_unique<MKLBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_ASCEND_ENABLED
-    registry.register_backend(std::make_unique<AscendBackend>());
+  registry.register_backend(std::make_unique<AscendBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_ROCM_ENABLED
-    registry.register_backend(std::make_unique<ROCmBackend>());
+  registry.register_backend(std::make_unique<ROCmBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_MACA_ENABLED
-    registry.register_backend(std::make_unique<MACABackend>());
+  registry.register_backend(std::make_unique<MACABackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    registry.register_backend(std::make_unique<XPUBackend>());
+  registry.register_backend(std::make_unique<XPUBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_TPU_ENABLED
-    registry.register_backend(std::make_unique<TPUBackend>());
+  registry.register_backend(std::make_unique<TPUBackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_FPGA_ENABLED
-    registry.register_backend(std::make_unique<FPGABackend>());
+  registry.register_backend(std::make_unique<FPGABackend>());
 #endif
 
 #ifdef YIRAGE_BACKEND_MLIR_ENABLED
-    registry.register_backend(std::make_unique<MLIRBackend>());
+  registry.register_backend(std::make_unique<MLIRBackend>());
 #endif
 }
 
 } // namespace backend
 } // namespace yirage
-

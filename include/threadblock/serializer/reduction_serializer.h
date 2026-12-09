@@ -15,14 +15,15 @@
 
 #pragma once
 
-#if defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_BACKEND_USE_CUDA) ||                                        \
+    defined(YIRAGE_FINGERPRINT_USE_MACA) ||                                    \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 
 namespace yirage {
 namespace threadblock {
 
 CUTLASS_HOST_DEVICE
-void deserialize_reduction_op_parameters(int const *params,
-                                         int &param_idx,
+void deserialize_reduction_op_parameters(int const *params, int &param_idx,
                                          int &output_num_elements,
                                          int &reduction_degree,
                                          int &inner_range,
@@ -35,13 +36,9 @@ void deserialize_reduction_op_parameters(int const *params,
   output_smem_offset = params[param_idx++];
 }
 
-inline void serialize_reduction_op_parameters(int *params,
-                                              int &param_idx,
-                                              int output_num_elements,
-                                              int reduction_degree,
-                                              int inner_range,
-                                              int input_smem_offset,
-                                              int output_smem_offset) {
+inline void serialize_reduction_op_parameters(
+    int *params, int &param_idx, int output_num_elements, int reduction_degree,
+    int inner_range, int input_smem_offset, int output_smem_offset) {
   params[param_idx++] = output_num_elements;
   params[param_idx++] = reduction_degree;
   params[param_idx++] = inner_range;

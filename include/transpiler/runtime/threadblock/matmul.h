@@ -22,8 +22,7 @@ using namespace cute;
 
 namespace tb {
 
-template <int x, int y>
-C<std::max(x, y)> max(C<x> const &, C<y> const &) {
+template <int x, int y> C<std::max(x, y)> max(C<x> const &, C<y> const &) {
   return {};
 }
 
@@ -32,8 +31,7 @@ C<std::max(x, y)> max(C<x> const &, C<y> const &) {
 // Assume the shape of the input layout $i$ is (A0, A1, A2), then the output
 // layout $o$ has a shape of (A1, A0, A2), and $i(a0, a1, a2) = o(a1, a0, a2)$
 // holds
-template <class InputLayout>
-class Dim01Swapper {
+template <class InputLayout> class Dim01Swapper {
   CUTE_STATIC_ASSERT_V(rank(InputLayout{}) == _2{});
 
   using A0 = decltype(get<0>(shape(InputLayout{})));
@@ -49,19 +47,12 @@ public:
 enum class S2RTiledCopyType { UNIVERSAL, LDMATRIX_N, LDMATRIX_T };
 
 // Select the S2R (shared -> register) copy atom - specialized for no ldmatrix
-template <typename T,
-          bool IS_LDMATRIX_AVAIL,
-          class Layout,
-          int K_DIM,
-          class MMAAtomK,
-          typename Enable = void>
+template <typename T, bool IS_LDMATRIX_AVAIL, class Layout, int K_DIM,
+          class MMAAtomK, typename Enable = void>
 class S2RTiledCopySelector;
 
 // Specialization when ldmatrix is NOT available (V100, etc.)
-template <typename T,
-          class Layout,
-          int K_DIM,
-          class MMAAtomK>
+template <typename T, class Layout, int K_DIM, class MMAAtomK>
 class S2RTiledCopySelector<T, false, Layout, K_DIM, MMAAtomK> {
 public:
   // Use universal copy for architectures without ldmatrix support
@@ -70,40 +61,36 @@ public:
 };
 
 // Specialization when ldmatrix IS available (T4+, A100, etc.)
-template <typename T,
-          class Layout,
-          int K_DIM,
-          class MMAAtomK>
+template <typename T, class Layout, int K_DIM, class MMAAtomK>
 class S2RTiledCopySelector<T, true, Layout, K_DIM, MMAAtomK> {
   static constexpr bool IS_DIM0_INNERMOST = (Layout{})(_1{}, _0{}) == _1{};
   static constexpr bool IS_DIM1_INNERMOST = (Layout{})(_0{}, _1{}) == _1{};
   static constexpr int CONSECUTIVE_DIM = IS_DIM0_INNERMOST ? 0 : 1;
 
   // Fallback to universal copy when neither dim is innermost
-  static constexpr bool USE_UNIVERSAL = !(IS_DIM0_INNERMOST || IS_DIM1_INNERMOST);
+  static constexpr bool USE_UNIVERSAL =
+      !(IS_DIM0_INNERMOST || IS_DIM1_INNERMOST);
 
 public:
   // Since we want to pipeline S->R copy and MMA, we would like the MMAAtom and
   // the CopyAtom to have the same shape on the K dim
   using CandidateLdMatrixN = std::conditional_t<
-      MMAAtomK{} == _16{},
-      SM75_U32x4_LDSM_N,
+      MMAAtomK{} == _16{}, SM75_U32x4_LDSM_N,
       std::conditional_t<MMAAtomK{} == _8{}, SM75_U32x2_LDSM_N, void>>;
   using CandidateLdMatrixT = std::conditional_t<
-      MMAAtomK{} == _16{},
-      SM75_U16x8_LDSM_T,
+      MMAAtomK{} == _16{}, SM75_U16x8_LDSM_T,
       std::conditional_t<MMAAtomK{} == _8{}, SM75_U16x4_LDSM_T, void>>;
 
   // If `ldmatrix` is available and the innermost dim is among the first two
   // dims, use `ldmatrix` or `ldmatrix.trans`. Otherwise, use the universal copy
   // atom
   using Result = std::conditional_t<
-      USE_UNIVERSAL,
-      Copy_Atom<UniversalCopy<uint16_t>, T>,
+      USE_UNIVERSAL, Copy_Atom<UniversalCopy<uint16_t>, T>,
       std::conditional_t<
           CONSECUTIVE_DIM == K_DIM && !std::is_same_v<T, float>,
           Copy_Atom<CandidateLdMatrixN, T>,
-          std::conditional_t<CONSECUTIVE_DIM != K_DIM && !std::is_same_v<T, float>,
+          std::conditional_t<CONSECUTIVE_DIM != K_DIM &&
+                                 !std::is_same_v<T, float>,
                              Copy_Atom<CandidateLdMatrixT, T>,
                              Copy_Atom<UniversalCopy<uint32_t>, T>>>>;
   static constexpr S2RTiledCopyType TYPE =
@@ -129,22 +116,15 @@ public:
   static constexpr R2STiledCopyType TYPE = R2STiledCopyType::UNIVERSAL;
 };
 
-template <class T,
-          class M,
-          class K,
-          class TiledCopy,
-          class SrcEngine,
-          class SrcLayout,
-          class DstEngine,
-          class DstLayout>
+template <class T, class M, class K, class TiledCopy, class SrcEngine,
+          class SrcLayout, class DstEngine, class DstLayout>
 CUTE_HOST_DEVICE void s2r_copy_with_oob_protection(
     TiledCopy const &tiled_copy,
     Tensor<SrcEngine, SrcLayout> const &src, // [S2R, S2R_M] or [S2R, S2R_N]
     Tensor<DstEngine, DstLayout> &&dst,      // The same as src
     char const *smem_allzero_ptr, // Points to somewhere on the shared memory
                                   // with at least 16 bytes of zeros
-    int s2r_k,
-    int thread_idx) {
+    int s2r_k, int thread_idx) {
   static_assert(SrcLayout::rank == 2);
   static_assert(DstLayout::rank == 2);
 
@@ -155,12 +135,14 @@ CUTE_HOST_DEVICE void s2r_copy_with_oob_protection(
                 (K::value % TileK::value == 0)) {
     copy(tiled_copy, src, dst);
   } else {
-    // Check if this is a simple UniversalCopy (V100 path) or ldmatrix (T4+ path)
+    // Check if this is a simple UniversalCopy (V100 path) or ldmatrix (T4+
+    // path)
     constexpr bool is_simple_copy = cosize(SrcLayout{}(_, _0{})) > 16;
-    
+
     if constexpr (is_simple_copy) {
       // Simple element-wise copy for architectures without ldmatrix (V100)
-      // Just do a direct copy - OOB elements will be handled by the matmul tiling
+      // Just do a direct copy - OOB elements will be handled by the matmul
+      // tiling
       copy(tiled_copy, src, dst);
     } else {
       // ldmatrix path with OOB protection
@@ -195,16 +177,9 @@ CUTE_HOST_DEVICE void s2r_copy_with_oob_protection(
   }
 }
 
-template <class T,
-          class M,
-          class N,
-          int NUM_EXPS_BEFORE_STORE,
-          bool IS_STORE_ACCUM,
-          class TiledCopy,
-          class SrcEngine,
-          class SrcLayout,
-          class DstEngine,
-          class DstLayout>
+template <class T, class M, class N, int NUM_EXPS_BEFORE_STORE,
+          bool IS_STORE_ACCUM, class TiledCopy, class SrcEngine,
+          class SrcLayout, class DstEngine, class DstLayout>
 CUTE_HOST_DEVICE void r2s_copy_with_oob_protection(
     TiledCopy const &tiled_copy,
     Tensor<SrcEngine, SrcLayout> const &src, // [R2S, R2S_M, R2S_N]
@@ -278,17 +253,12 @@ CUTE_HOST_DEVICE void r2s_copy_with_oob_protection(
   }
 }
 
-template <typename T,
-          class MMAAtom,
-          class TiledMMAThrLayout,
-          bool IS_LDMATRIX_AVAIL,
-          bool IS_STMATRIX_AVAIL,
+template <typename T, class MMAAtom, class TiledMMAThrLayout,
+          bool IS_LDMATRIX_AVAIL, bool IS_STMATRIX_AVAIL,
           class SmemLayoutA_, // [K, M]
           class SmemLayoutB_, // [N, K]
           class SmemLayoutC_, // [N, M]
-          class SmemLayoutAAligned_,
-          class SmemLayoutBAligned_,
-          int NUM_THREADS,
+          class SmemLayoutAAligned_, class SmemLayoutBAligned_, int NUM_THREADS,
           int NUM_EXPS_BEFORE_STORE, // Since matmul may use some advanced
                                      // instructions (like stmatrix) to store
                                      // data, it does not use the standard
@@ -370,8 +340,9 @@ public:
   }
 
   template <class AccumRegFrag>
-  static __device__ __forceinline__ void write_back_mma_rC(
-      T *__restrict__ c_ptr, AccumRegFrag const &mma_rC, int thread_idx) {
+  static __device__ __forceinline__ void
+  write_back_mma_rC(T *__restrict__ c_ptr, AccumRegFrag const &mma_rC,
+                    int thread_idx) {
     if (thread_idx >= TILED_MMA_NUM_THREADS) {
       return;
     }
@@ -381,23 +352,19 @@ public:
     Tensor r2s_rC =
         r2s_tiled_copy_C_thr.retile_S(mma_rC);            // (R2S, R2S_M, R2S_N)
     Tensor r2s_sC = r2s_tiled_copy_C_thr.partition_D(sC); // (R2S, R2S_M, R2S_N)
-    r2s_copy_with_oob_protection<T,
-                                 M,
-                                 N,
-                                 NUM_EXPS_BEFORE_STORE,
-                                 IS_STORE_ACCUM>(
-        r2s_tiled_copy_C, r2s_rC, r2s_sC, thread_idx);
+    r2s_copy_with_oob_protection<T, M, N, NUM_EXPS_BEFORE_STORE,
+                                 IS_STORE_ACCUM>(r2s_tiled_copy_C, r2s_rC,
+                                                 r2s_sC, thread_idx);
   }
 
   template <typename MMARc>
   static __device__ __forceinline__ void
-      run(MMARc &mma_rC,
-          T *__restrict__ a_ptr, // Do not define a_ptr and b_ptr as const here,
-                                 // since we may pad remaining part on the
-                                 // k-axis with 0
-          T *__restrict__ b_ptr,
-          char const *__restrict__ smem_allzero_ptr,
-          int thread_idx) {
+  run(MMARc &mma_rC,
+      T *__restrict__ a_ptr, // Do not define a_ptr and b_ptr as const here,
+                             // since we may pad remaining part on the
+                             // k-axis with 0
+      T *__restrict__ b_ptr, char const *__restrict__ smem_allzero_ptr,
+      int thread_idx) {
 
     if (thread_idx < TILED_MMA_NUM_THREADS) {
 
@@ -460,18 +427,12 @@ public:
         static constexpr int NUM_MMA_K_STAGES = size(shape<2>(s2r_sA));
 
 #define S2RCOPY_LDMATRIX(k_idx)                                                \
-  s2r_copy_with_oob_protection<T, M, K>(s2r_tiled_copy_A,                      \
-                                        s2r_sA(_, _, k_idx),                   \
-                                        s2r_rA(_, _, k_idx),                   \
-                                        smem_allzero_ptr,                      \
-                                        k_idx,                                 \
-                                        thread_idx);                           \
-  s2r_copy_with_oob_protection<T, N, K>(s2r_tiled_copy_B,                      \
-                                        s2r_sB(_, _, k_idx),                   \
-                                        s2r_rB(_, _, k_idx),                   \
-                                        smem_allzero_ptr,                      \
-                                        k_idx,                                 \
-                                        thread_idx);
+  s2r_copy_with_oob_protection<T, M, K>(s2r_tiled_copy_A, s2r_sA(_, _, k_idx), \
+                                        s2r_rA(_, _, k_idx), smem_allzero_ptr, \
+                                        k_idx, thread_idx);                    \
+  s2r_copy_with_oob_protection<T, N, K>(s2r_tiled_copy_B, s2r_sB(_, _, k_idx), \
+                                        s2r_rB(_, _, k_idx), smem_allzero_ptr, \
+                                        k_idx, thread_idx);
 
         // Pipeline S->R copy and MMA
         S2RCOPY_LDMATRIX(_0{});
@@ -490,17 +451,17 @@ public:
         using S2RCopyAtom = Copy_Atom<AutoVectorizingCopy, T>;
         auto s2r_copy = make_tiled_copy_A(S2RCopyAtom{}, tiled_mma);
         auto s2r_copy_B = make_tiled_copy_B(S2RCopyAtom{}, tiled_mma);
-        
+
         auto thr_copy_A = s2r_copy.get_slice(thread_idx);
         auto thr_copy_B = s2r_copy_B.get_slice(thread_idx);
-        
+
         Tensor thr_sA = thr_copy_A.partition_S(sA);
         Tensor thr_rA = thr_copy_A.retile_D(mma_rA);
         Tensor thr_sB = thr_copy_B.partition_S(sB);
         Tensor thr_rB = thr_copy_B.retile_D(mma_rB);
-        
+
         static constexpr int NUM_MMA_K = size<2>(thr_rA);
-        
+
         CUTE_UNROLL
         for (int i_k = 0; i_k < NUM_MMA_K; ++i_k) {
           copy(s2r_copy, thr_sA(_, _, i_k), thr_rA(_, _, i_k));

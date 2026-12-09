@@ -52,7 +52,7 @@ public:
 
   // TODO(intlsy) Use half2
   static __device__ __forceinline__ void
-      run(T *__restrict__ accum, T const *__restrict__ src, int thread_idx) {
+  run(T *__restrict__ accum, T const *__restrict__ src, int thread_idx) {
     constexpr auto numel = Numel{};
     auto accum_layout = AccumLayout{};
     auto src_layout = SrcLayout{};
@@ -62,10 +62,7 @@ public:
   }
 };
 
-template <typename T,
-          class AccumLayout,
-          class SrcLayout,
-          class RescaleLayout,
+template <typename T, class AccumLayout, class SrcLayout, class RescaleLayout,
           int NUM_THREADS>
 class ForloopAccumRescaleKernel {
 public:
@@ -102,7 +99,7 @@ public:
   CUTE_STATIC_ASSERT_V(Numel{} == size(SrcLayout{}));
 
   static __device__ __forceinline__ void
-      run(T *__restrict__ accum, T const *__restrict__ src, int thread_idx) {
+  run(T *__restrict__ accum, T const *__restrict__ src, int thread_idx) {
     constexpr auto numel = Numel{};
     auto accum_layout = AccumLayout{};
     auto src_layout = SrcLayout{};

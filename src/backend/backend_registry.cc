@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/backend_registry.h"
 #include <algorithm>
 #include <iostream>
@@ -44,7 +43,7 @@ bool BackendRegistry::register_backend(
 
   // Check if already registered - silently skip
   if (backends_.find(type) != backends_.end()) {
-    return false;  // Already registered, not an error
+    return false; // Already registered, not an error
   }
 
   // Register name to type mapping
@@ -93,8 +92,7 @@ BackendRegistry::get_registered_backends() const {
   return types;
 }
 
-std::vector<type::BackendType>
-BackendRegistry::get_available_backends() const {
+std::vector<type::BackendType> BackendRegistry::get_available_backends() const {
   std::lock_guard<std::mutex> lock(mutex_);
 
   std::vector<type::BackendType> types;
@@ -198,4 +196,3 @@ void BackendRegistry::clear() {
 
 } // namespace backend
 } // namespace yirage
-

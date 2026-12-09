@@ -13,9 +13,9 @@
  * limitations under the License.
  *
  * This file is part of YiRage (Yi Revolutionary AGile Engine)
- * 
+ *
  * MACA Search Strategy
- * 
+ *
  * Search strategy optimized for MetaX MACA GPU hardware.
  * Key differences from CUDA:
  * - warpSize = 64 (vs NVIDIA's 32)
@@ -25,8 +25,8 @@
 
 #pragma once
 
-#include "search/common/search_strategy.h"
 #include "kernel/maca/maca_kernel_config.h"
+#include "search/common/search_strategy.h"
 #include "type.h"
 
 #ifdef YIRAGE_BACKEND_MACA_ENABLED
@@ -36,7 +36,7 @@ namespace search {
 
 /**
  * @brief MACA-specific kernel configuration
- * 
+ *
  * Extends base KernelConfig with MACA-specific parameters
  */
 struct MACAKernelConfig : public kernel::KernelConfig {
@@ -46,13 +46,13 @@ struct MACAKernelConfig : public kernel::KernelConfig {
 
   // Shared memory configuration
   kernel::maca::MACAMatmulConfig matmul_config;
-  
+
   // Optimization flags
   bool use_tensor_cores = false;
   bool use_vectorized_load = true;
-  
+
   MACAKernelConfig() { backend_type = type::BT_MACA; }
-  
+
   // Get number of warps (with 64-thread warp size)
   int get_num_warps() const {
     return (get_total_threads() + warp_size - 1) / warp_size;
@@ -61,7 +61,7 @@ struct MACAKernelConfig : public kernel::KernelConfig {
 
 /**
  * @brief Search strategy for MetaX MACA backend
- * 
+ *
  * This strategy considers MACA hardware characteristics when
  * searching for optimal kernel configurations:
  * - 64-thread warps (vs NVIDIA's 32)
@@ -73,37 +73,35 @@ class MACASearchStrategy : public SearchStrategy {
 public:
   MACASearchStrategy();
   explicit MACASearchStrategy(int compute_capability);
-  
+
   virtual ~MACASearchStrategy() = default;
 
   // ============================================================
   // SearchStrategy interface implementation
   // ============================================================
-  
+
   bool initialize(SearchConfig const &config) override;
 
   std::vector<CandidateConfig>
-      generate_candidates(kernel::Graph const &graph) override;
+  generate_candidates(kernel::Graph const &graph) override;
 
   float evaluate_candidate(CandidateConfig &candidate,
                            kernel::Graph const &graph) override;
 
   kernel::KernelConfig *
-      select_best_config(std::vector<CandidateConfig> &candidates) override;
+  select_best_config(std::vector<CandidateConfig> &candidates) override;
 
   std::unique_ptr<kernel::KernelConfig>
-      optimize(kernel::Graph const &graph) override;
+  optimize(kernel::Graph const &graph) override;
 
-  type::BackendType get_backend_type() const override {
-    return type::BT_MACA;
-  }
+  type::BackendType get_backend_type() const override { return type::BT_MACA; }
 
   std::string get_statistics() const override;
 
   // ============================================================
   // MACA-specific methods
   // ============================================================
-  
+
   /**
    * @brief Get architecture configuration
    */
@@ -121,8 +119,7 @@ public:
   /**
    * @brief Check if tensor cores should be used
    */
-  bool should_use_tensor_cores(int M, int N, int K, 
-                               type::DataType dtype) const;
+  bool should_use_tensor_cores(int M, int N, int K, type::DataType dtype) const;
 
 private:
   kernel::maca::MACAArchConfig arch_config_;
@@ -130,7 +127,7 @@ private:
   bool has_tensor_cores_;
 
   // MACA-specific candidate generation
-  
+
   /**
    * @brief Generate warp configuration candidates
    * @note MACA uses 64-thread warps, so valid warp counts differ from NVIDIA
@@ -152,7 +149,7 @@ private:
    * @brief Generate matmul tile configurations
    */
   std::vector<kernel::maca::MACAMatmulConfig>
-      generate_matmul_configs(int m, int n, int k);
+  generate_matmul_configs(int m, int n, int k);
 
   // MACA-specific evaluation metrics
 

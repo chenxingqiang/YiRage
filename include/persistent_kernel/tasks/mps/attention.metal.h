@@ -27,7 +27,7 @@ namespace yirage {
 namespace persistent_kernel {
 namespace mps {
 
-constexpr const char* ATTENTION_KERNEL_SOURCE = R"(
+constexpr const char *ATTENTION_KERNEL_SOURCE = R"(
 // Attention score kernel: scores = Q @ K^T * scale
 // Q, K: [batch, num_heads, seq_len, head_dim]
 kernel void attention_score_kernel(
@@ -242,6 +242,6 @@ kernel void flash_attention_kernel(
 }
 )";
 
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

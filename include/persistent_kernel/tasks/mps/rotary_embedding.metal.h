@@ -27,7 +27,7 @@ namespace yirage {
 namespace persistent_kernel {
 namespace mps {
 
-constexpr const char* ROTARY_EMBEDDING_KERNEL_SOURCE = R"(
+constexpr const char *ROTARY_EMBEDDING_KERNEL_SOURCE = R"(
 // Rotary Position Embedding (RoPE)
 // Applies rotation to each pair of dimensions based on position
 kernel void rotary_embedding_kernel(
@@ -176,6 +176,6 @@ kernel void compute_rope_freqs_kernel(
 }
 )";
 
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

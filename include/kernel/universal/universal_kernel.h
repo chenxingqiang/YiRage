@@ -13,7 +13,7 @@
  * limitations under the License.
  *
  * Universal Kernel Template System
- * 
+ *
  * Provides unified kernel generation for all hardware backends:
  * - CUDA (NVIDIA)
  * - ROCm (AMD)
@@ -55,8 +55,8 @@ enum class HardwareTarget {
   NEURON,
   FPGA,
   CPU,
-  TRITON,   // Cross-platform via Triton
-  AUTO      // Auto-detect best target
+  TRITON, // Cross-platform via Triton
+  AUTO    // Auto-detect best target
 };
 
 /**
@@ -68,7 +68,7 @@ enum class KernelOp {
   BATCHED_MATMUL,
   GEMM,
   GEMV,
-  
+
   // Elementwise unary
   EXP,
   LOG,
@@ -80,32 +80,32 @@ enum class KernelOp {
   RELU,
   TANH,
   SOFTMAX,
-  
+
   // Elementwise binary
   ADD,
   SUB,
   MUL,
   DIV,
   POW,
-  
+
   // Reductions
   SUM,
   MEAN,
   MAX,
   MIN,
-  
+
   // Normalization
   RMS_NORM,
   LAYER_NORM,
   BATCH_NORM,
-  
+
   // Attention
   ATTENTION,
   FLASH_ATTENTION,
   MULTI_HEAD_ATTENTION,
   GROUPED_QUERY_ATTENTION,
   PAGED_ATTENTION,
-  
+
   // Memory
   CONCAT,
   SPLIT,
@@ -113,17 +113,17 @@ enum class KernelOp {
   RESHAPE,
   GATHER,
   SCATTER,
-  
+
   // Quantization
   QUANTIZE,
   DEQUANTIZE,
-  
+
   // Communication
   ALL_REDUCE,
   ALL_GATHER,
   REDUCE_SCATTER,
   ALL_TO_ALL,
-  
+
   // Custom
   CUSTOM
 };
@@ -131,16 +131,7 @@ enum class KernelOp {
 /**
  * @brief Data type for kernel operations
  */
-enum class KernelDataType {
-  FP32,
-  FP16,
-  BF16,
-  FP8,
-  INT8,
-  INT4,
-  UINT8,
-  UINT4
-};
+enum class KernelDataType { FP32, FP16, BF16, FP8, INT8, INT4, UINT8, UINT4 };
 
 /**
  * @brief Tensor shape descriptor
@@ -150,24 +141,33 @@ struct TensorShape {
   KernelDataType dtype = KernelDataType::FP16;
   bool is_contiguous = true;
   int64_t offset = 0;
-  
+
   int64_t numel() const {
     int64_t n = 1;
-    for (auto d : dims) n *= d;
+    for (auto d : dims)
+      n *= d;
     return n;
   }
-  
+
   size_t size_bytes() const {
-    size_t dtype_size = 2;  // Default FP16
+    size_t dtype_size = 2; // Default FP16
     switch (dtype) {
-      case KernelDataType::FP32: dtype_size = 4; break;
-      case KernelDataType::FP16:
-      case KernelDataType::BF16: dtype_size = 2; break;
-      case KernelDataType::FP8:
-      case KernelDataType::INT8:
-      case KernelDataType::UINT8: dtype_size = 1; break;
-      case KernelDataType::INT4:
-      case KernelDataType::UINT4: dtype_size = 1; break;  // Packed
+    case KernelDataType::FP32:
+      dtype_size = 4;
+      break;
+    case KernelDataType::FP16:
+    case KernelDataType::BF16:
+      dtype_size = 2;
+      break;
+    case KernelDataType::FP8:
+    case KernelDataType::INT8:
+    case KernelDataType::UINT8:
+      dtype_size = 1;
+      break;
+    case KernelDataType::INT4:
+    case KernelDataType::UINT4:
+      dtype_size = 1;
+      break; // Packed
     }
     return numel() * dtype_size;
   }
@@ -180,12 +180,12 @@ struct KernelSpec {
   KernelOp op;
   std::vector<TensorShape> inputs;
   std::vector<TensorShape> outputs;
-  std::unordered_map<std::string, float> params;  // Op-specific parameters
-  
+  std::unordered_map<std::string, float> params; // Op-specific parameters
+
   // Optional constraints
   bool require_tensor_core = false;
   bool require_flash_attention = false;
-  int max_shared_memory = 0;  // 0 = no limit
+  int max_shared_memory = 0; // 0 = no limit
 };
 
 /**
@@ -197,7 +197,7 @@ struct GeneratedKernel {
   std::string kernel_name;
   std::vector<std::string> compile_flags;
   std::unique_ptr<KernelConfig> config;
-  
+
   // Performance estimates
   float estimated_latency_us = 0;
   float estimated_throughput_tflops = 0;
@@ -214,28 +214,28 @@ public:
    */
   static GeneratedKernel generate(KernelSpec const &spec,
                                   HardwareTarget target);
-  
+
   /**
    * @brief Generate kernels for all available targets
    */
   static std::vector<GeneratedKernel> generate_all(KernelSpec const &spec);
-  
+
   /**
    * @brief Get best target for given operation
    */
   static HardwareTarget get_best_target(KernelSpec const &spec,
                                         std::vector<HardwareTarget> available);
-  
+
   /**
    * @brief Check if operation is supported on target
    */
   static bool is_supported(KernelOp op, HardwareTarget target);
-  
+
   /**
    * @brief Get support level (native, triton, fallback, unsupported)
    */
   static std::string get_support_level(KernelOp op, HardwareTarget target);
-  
+
 private:
   // Backend-specific generators
   static GeneratedKernel generate_cuda(KernelSpec const &spec);
@@ -257,28 +257,28 @@ private:
 class KernelTemplateRegistry {
 public:
   using TemplateFunc = std::function<std::string(KernelSpec const &)>;
-  
+
   /**
    * @brief Register a kernel template
    */
   static void register_template(KernelOp op, HardwareTarget target,
                                 TemplateFunc func);
-  
+
   /**
    * @brief Get kernel template
    */
   static TemplateFunc get_template(KernelOp op, HardwareTarget target);
-  
+
   /**
    * @brief Check if template exists
    */
   static bool has_template(KernelOp op, HardwareTarget target);
-  
+
   /**
    * @brief List all registered templates
    */
   static std::vector<std::pair<KernelOp, HardwareTarget>> list_templates();
-  
+
 private:
   static std::unordered_map<int, TemplateFunc> &get_registry();
   static int make_key(KernelOp op, HardwareTarget target);
@@ -295,15 +295,14 @@ public:
   static void estimate(KernelSpec const &spec, HardwareTarget target,
                        float &latency_us, float &throughput_tflops,
                        float &memory_bw_gbps);
-  
+
   /**
    * @brief Get roofline model bounds
    */
-  static void get_roofline_bounds(KernelSpec const &spec,
-                                  HardwareTarget target,
+  static void get_roofline_bounds(KernelSpec const &spec, HardwareTarget target,
                                   float &compute_bound_tflops,
                                   float &memory_bound_tflops);
-  
+
   /**
    * @brief Estimate arithmetic intensity
    */
@@ -313,16 +312,15 @@ public:
 /**
  * @brief Macro for registering kernel templates
  */
-#define REGISTER_KERNEL_TEMPLATE(op, target, func) \
-  namespace { \
-    struct KernelTemplateRegistrar_##op##_##target { \
-      KernelTemplateRegistrar_##op##_##target() { \
-        KernelTemplateRegistry::register_template( \
-          KernelOp::op, HardwareTarget::target, func); \
-      } \
-    }; \
-    static KernelTemplateRegistrar_##op##_##target \
-      g_registrar_##op##_##target; \
+#define REGISTER_KERNEL_TEMPLATE(op, target, func)                             \
+  namespace {                                                                  \
+  struct KernelTemplateRegistrar_##op##_##target {                             \
+    KernelTemplateRegistrar_##op##_##target() {                                \
+      KernelTemplateRegistry::register_template(KernelOp::op,                  \
+                                                HardwareTarget::target, func); \
+    }                                                                          \
+  };                                                                           \
+  static KernelTemplateRegistrar_##op##_##target g_registrar_##op##_##target;  \
   }
 
 } // namespace universal

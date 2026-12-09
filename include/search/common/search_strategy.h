@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "kernel/common/kernel_interface.h"
@@ -84,7 +83,7 @@ struct CandidateConfig {
 
 /**
  * @brief Abstract search strategy interface
- * 
+ *
  * Each backend implements this to provide hardware-specific
  * optimization strategies.
  */
@@ -114,7 +113,7 @@ public:
    * @return Score (higher is better)
    */
   virtual float evaluate_candidate(CandidateConfig &candidate,
-                                  kernel::Graph const &graph) = 0;
+                                   kernel::Graph const &graph) = 0;
 
   /**
    * @brief Select the best configuration from candidates
@@ -153,7 +152,7 @@ protected:
 
 /**
  * @brief Factory for creating backend-specific search strategies
- * 
+ *
  * Supports automatic fallback from software backends to hardware backends:
  *   - CUDNN, CUSPARSELT, MHA, TRITON, NKI → CUDA
  *   - MKL, MKLDNN, OPENMP, XEON, NNPACK, OPT_EINSUM → CPU
@@ -162,10 +161,10 @@ class SearchStrategyFactory {
 public:
   /**
    * @brief Create a search strategy for a specific backend
-   * 
+   *
    * For software backends (CUDNN, MKL, etc.), automatically falls back
    * to the underlying hardware backend strategy.
-   * 
+   *
    * @param backend Backend type (hardware or software)
    * @param config Search configuration
    * @return Unique pointer to search strategy
@@ -175,26 +174,26 @@ public:
 
   /**
    * @brief Check if a backend has a search strategy implemented
-   * 
+   *
    * Returns true for software backends if their fallback hardware
    * backend has a strategy available.
-   * 
+   *
    * @param backend Backend type
    * @return true if strategy exists (directly or via fallback)
    */
   static bool has_strategy(type::BackendType backend);
-  
+
   /**
    * @brief Get the effective hardware backend after fallback resolution
-   * 
+   *
    * For software backends, returns the underlying hardware backend.
    * For hardware backends, returns the same backend.
-   * 
+   *
    * @param backend Backend type
    * @return Effective hardware backend
    */
   static type::BackendType get_effective_backend(type::BackendType backend);
-  
+
   /**
    * @brief Get all supported backends (including software via fallback)
    * @return Vector of all supported backend types
@@ -204,8 +203,3 @@ public:
 
 } // namespace search
 } // namespace yirage
-
-
-
-
-

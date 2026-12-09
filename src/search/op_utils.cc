@@ -129,91 +129,86 @@ int get_input_number(type::TBOperatorType op) {
   assert(false && "Unsupported operator");
 }
 
-KNOperator *create_op(kernel::Graph &g,
-                      type::KNOperatorType type,
+KNOperator *create_op(kernel::Graph &g, type::KNOperatorType type,
                       DTensor const &input) {
   switch (type) {
-    case type::KNOperatorType::KN_REDUCTION_0_OP:
-      return g.create_reduction_op(input, 0, 1);
-    case type::KNOperatorType::KN_REDUCTION_1_OP:
-      return g.create_reduction_op(input, 1, 1);
-    case type::KNOperatorType::KN_REDUCTION_2_OP:
-      return g.create_reduction_op(input, 2, 1);
-    case type::KNOperatorType::KN_EXP_OP:
-    case type::KNOperatorType::KN_SQUARE_OP:
-    case type::KNOperatorType::KN_SQRT_OP:
-    case type::KNOperatorType::KN_SILU_OP:
-    case type::KNOperatorType::KN_GELU_OP:
-    case type::KNOperatorType::KN_RELU_OP:
-    case type::KNOperatorType::KN_SIGMOID_OP:
-    case type::KNOperatorType::KN_LOG_OP:
-      return g.create_elementunary_op(input, type);
-    case type::KNOperatorType::KN_CLAMP_OP:
-      assert((!type::CLAMP_MIN_MAX.empty()) && "CLAMP_MIN_MAX not assigned");
-      return g.create_elementunary_clamp_op(input,
-                                            type::CLAMP_MIN_MAX["min_val"],
-                                            type::CLAMP_MIN_MAX["max_val"]);
-    case type::KNOperatorType::KN_MUL_SCALAR_OP:
-      return g.create_elementunary_op(input, type, 0.5f);
-    case type::KNOperatorType::KN_SPLIT_0_OP:
-    case type::KNOperatorType::KN_SPLIT_1_OP:
-    case type::KNOperatorType::KN_SPLIT_2_OP: {
-      int dim = (int)type - (int)type::KNOperatorType::KN_SPLIT_0_OP;
-      if (input.num_dims <= dim || input.dim[dim] < 2) {
-        return nullptr;
-      }
-      int split_size = input.dim[dim] / 2;
-      return g.create_split_op(input, split_size, dim);
+  case type::KNOperatorType::KN_REDUCTION_0_OP:
+    return g.create_reduction_op(input, 0, 1);
+  case type::KNOperatorType::KN_REDUCTION_1_OP:
+    return g.create_reduction_op(input, 1, 1);
+  case type::KNOperatorType::KN_REDUCTION_2_OP:
+    return g.create_reduction_op(input, 2, 1);
+  case type::KNOperatorType::KN_EXP_OP:
+  case type::KNOperatorType::KN_SQUARE_OP:
+  case type::KNOperatorType::KN_SQRT_OP:
+  case type::KNOperatorType::KN_SILU_OP:
+  case type::KNOperatorType::KN_GELU_OP:
+  case type::KNOperatorType::KN_RELU_OP:
+  case type::KNOperatorType::KN_SIGMOID_OP:
+  case type::KNOperatorType::KN_LOG_OP:
+    return g.create_elementunary_op(input, type);
+  case type::KNOperatorType::KN_CLAMP_OP:
+    assert((!type::CLAMP_MIN_MAX.empty()) && "CLAMP_MIN_MAX not assigned");
+    return g.create_elementunary_clamp_op(input, type::CLAMP_MIN_MAX["min_val"],
+                                          type::CLAMP_MIN_MAX["max_val"]);
+  case type::KNOperatorType::KN_MUL_SCALAR_OP:
+    return g.create_elementunary_op(input, type, 0.5f);
+  case type::KNOperatorType::KN_SPLIT_0_OP:
+  case type::KNOperatorType::KN_SPLIT_1_OP:
+  case type::KNOperatorType::KN_SPLIT_2_OP: {
+    int dim = (int)type - (int)type::KNOperatorType::KN_SPLIT_0_OP;
+    if (input.num_dims <= dim || input.dim[dim] < 2) {
+      return nullptr;
     }
-    case type::KNOperatorType::KN_CHUNK_0_OP:
-    case type::KNOperatorType::KN_CHUNK_1_OP:
-    case type::KNOperatorType::KN_CHUNK_2_OP: {
-      int dim = (int)type - (int)type::KNOperatorType::KN_CHUNK_0_OP;
-      if (input.num_dims <= dim || input.dim[dim] < 2 ||
-          input.dim[dim] % 2 != 0) {
-        return nullptr;
-      }
-      return g.create_chunk_op(input, 2, dim);
+    int split_size = input.dim[dim] / 2;
+    return g.create_split_op(input, split_size, dim);
+  }
+  case type::KNOperatorType::KN_CHUNK_0_OP:
+  case type::KNOperatorType::KN_CHUNK_1_OP:
+  case type::KNOperatorType::KN_CHUNK_2_OP: {
+    int dim = (int)type - (int)type::KNOperatorType::KN_CHUNK_0_OP;
+    if (input.num_dims <= dim || input.dim[dim] < 2 ||
+        input.dim[dim] % 2 != 0) {
+      return nullptr;
     }
-    case type::KNOperatorType::KN_TRANSPOSE_01_OP:
-      return g.create_transpose01_op(input);
-    default:
-      assert(false && "Unsupported operator");
+    return g.create_chunk_op(input, 2, dim);
+  }
+  case type::KNOperatorType::KN_TRANSPOSE_01_OP:
+    return g.create_transpose01_op(input);
+  default:
+    assert(false && "Unsupported operator");
   }
 }
 
-KNOperator *create_op(kernel::Graph &g,
-                      type::KNOperatorType type,
-                      DTensor const &input1,
-                      DTensor const &input2) {
+KNOperator *create_op(kernel::Graph &g, type::KNOperatorType type,
+                      DTensor const &input1, DTensor const &input2) {
   switch (type) {
-    case type::KNOperatorType::KN_MATMUL_OP:
-      return g.create_matmul_op(input1, input2);
-    case type::KNOperatorType::KN_DIV_OP:
-    case type::KNOperatorType::KN_ADD_OP:
-    case type::KNOperatorType::KN_SUB_OP:
-    case type::KNOperatorType::KN_MUL_OP:
-    case type::KNOperatorType::KN_POW_OP:
-      return g.create_elementbinary_op(input1, input2, type);
-    case type::KNOperatorType::KN_CONCAT_0_OP:
-    case type::KNOperatorType::KN_CONCAT_1_OP:
-    case type::KNOperatorType::KN_CONCAT_2_OP: {
-      int dim = (int)type - (int)type::KNOperatorType::KN_CONCAT_0_OP;
-      return g.create_concat_op(input1, input2, dim);
+  case type::KNOperatorType::KN_MATMUL_OP:
+    return g.create_matmul_op(input1, input2);
+  case type::KNOperatorType::KN_DIV_OP:
+  case type::KNOperatorType::KN_ADD_OP:
+  case type::KNOperatorType::KN_SUB_OP:
+  case type::KNOperatorType::KN_MUL_OP:
+  case type::KNOperatorType::KN_POW_OP:
+    return g.create_elementbinary_op(input1, input2, type);
+  case type::KNOperatorType::KN_CONCAT_0_OP:
+  case type::KNOperatorType::KN_CONCAT_1_OP:
+  case type::KNOperatorType::KN_CONCAT_2_OP: {
+    int dim = (int)type - (int)type::KNOperatorType::KN_CONCAT_0_OP;
+    return g.create_concat_op(input1, input2, dim);
+  }
+  case type::KNOperatorType::KN_CONV2D_OP: {
+    if (input1.num_dims != 4 || input2.num_dims != 4) {
+      return nullptr;
     }
-    case type::KNOperatorType::KN_CONV2D_OP: {
-      if (input1.num_dims != 4 || input2.num_dims != 4) {
-        return nullptr;
-      }
-      return g.create_conv2d_op(input1, input2, 1, 1, 0, 0, 1, 1);
-    }
-    default:
-      assert(false && "Unsupported operator");
+    return g.create_conv2d_op(input1, input2, 1, 1, 0, 0, 1, 1);
+  }
+  default:
+    assert(false && "Unsupported operator");
   }
 }
 
-KNOperator *create_op(kernel::Graph &g,
-                      type::KNOperatorType type,
+KNOperator *create_op(kernel::Graph &g, type::KNOperatorType type,
                       std::vector<DTensor> const &inputs) {
   if (inputs.size() == 1) {
     return create_op(g, type, inputs[0]);
@@ -251,129 +246,123 @@ KNOperator *create_op(kernel::Graph &g,
   return nullptr;
 }
 
-TBOperator *create_op(threadblock::Graph &g,
-                      type::TBOperatorType type,
+TBOperator *create_op(threadblock::Graph &g, type::TBOperatorType type,
                       STensor const &input) {
   switch (type) {
-    case type::TBOperatorType::TB_EXP_OP:
-    case type::TBOperatorType::TB_SQUARE_OP:
-    case type::TBOperatorType::TB_SQRT_OP:
-    case type::TBOperatorType::TB_SILU_OP:
-    case type::TBOperatorType::TB_GELU_OP:
-    case type::TBOperatorType::TB_RELU_OP:
-    case type::TBOperatorType::TB_SIGMOID_OP:
-    case type::TBOperatorType::TB_LOG_OP:
-      return g.create_elementunary_op(input, type);
-    case type::TBOperatorType::TB_CLAMP_OP:
-      assert((!type::CLAMP_MIN_MAX.empty()) && "CLAMP_MIN_MAX not assigned");
-      return g.create_elementunary_clamp_op(input,
-                                            type::CLAMP_MIN_MAX["min_val"],
-                                            type::CLAMP_MIN_MAX["max_val"]);
-    case type::TBOperatorType::TB_MUL_SCALAR_OP:
-      return g.create_elementunary_op(input, type, 0.5f);
-    case type::TBOperatorType::TB_RMS_NORM_OP:
-      return g.create_rms_norm_op(input);
-    case type::TBOperatorType::TB_REDUCTION_0_OP:
-    case type::TBOperatorType::TB_REDUCTION_1_OP:
-    case type::TBOperatorType::TB_REDUCTION_2_OP: {
-      int dim = (int)type - (int)type::TBOperatorType::TB_REDUCTION_0_OP;
-      if (input.num_dims <= dim ||
-          (input.num_dims > dim && input.dim[dim] == 1)) {
-        return nullptr;
-      }
-      return g.create_reduction_op(input, dim);
+  case type::TBOperatorType::TB_EXP_OP:
+  case type::TBOperatorType::TB_SQUARE_OP:
+  case type::TBOperatorType::TB_SQRT_OP:
+  case type::TBOperatorType::TB_SILU_OP:
+  case type::TBOperatorType::TB_GELU_OP:
+  case type::TBOperatorType::TB_RELU_OP:
+  case type::TBOperatorType::TB_SIGMOID_OP:
+  case type::TBOperatorType::TB_LOG_OP:
+    return g.create_elementunary_op(input, type);
+  case type::TBOperatorType::TB_CLAMP_OP:
+    assert((!type::CLAMP_MIN_MAX.empty()) && "CLAMP_MIN_MAX not assigned");
+    return g.create_elementunary_clamp_op(input, type::CLAMP_MIN_MAX["min_val"],
+                                          type::CLAMP_MIN_MAX["max_val"]);
+  case type::TBOperatorType::TB_MUL_SCALAR_OP:
+    return g.create_elementunary_op(input, type, 0.5f);
+  case type::TBOperatorType::TB_RMS_NORM_OP:
+    return g.create_rms_norm_op(input);
+  case type::TBOperatorType::TB_REDUCTION_0_OP:
+  case type::TBOperatorType::TB_REDUCTION_1_OP:
+  case type::TBOperatorType::TB_REDUCTION_2_OP: {
+    int dim = (int)type - (int)type::TBOperatorType::TB_REDUCTION_0_OP;
+    if (input.num_dims <= dim ||
+        (input.num_dims > dim && input.dim[dim] == 1)) {
+      return nullptr;
     }
-    case type::TBOperatorType::TB_REDUCTION_0_TO_DIMX_OP:
-    case type::TBOperatorType::TB_REDUCTION_1_TO_DIMX_OP:
-    case type::TBOperatorType::TB_REDUCTION_2_TO_DIMX_OP: {
-      int dim =
-          (int)type - (int)type::TBOperatorType::TB_REDUCTION_0_TO_DIMX_OP;
-      if (input.num_dims <= dim) {
-        return nullptr;
-      }
-      if ((input.dim[dim] <= g.reduction_dimx) ||
-          (input.dim[dim] % g.reduction_dimx != 0)) {
-        return nullptr;
-      }
-      return g.create_reduction_to_dimx_op(input, dim);
+    return g.create_reduction_op(input, dim);
+  }
+  case type::TBOperatorType::TB_REDUCTION_0_TO_DIMX_OP:
+  case type::TBOperatorType::TB_REDUCTION_1_TO_DIMX_OP:
+  case type::TBOperatorType::TB_REDUCTION_2_TO_DIMX_OP: {
+    int dim = (int)type - (int)type::TBOperatorType::TB_REDUCTION_0_TO_DIMX_OP;
+    if (input.num_dims <= dim) {
+      return nullptr;
     }
-    case type::TBOperatorType::TB_REDUCTION_0_MAX_OP:
-    case type::TBOperatorType::TB_REDUCTION_1_MAX_OP:
-    case type::TBOperatorType::TB_REDUCTION_2_MAX_OP: {
-      int dim = (int)type - (int)type::TBOperatorType::TB_REDUCTION_0_MAX_OP;
-      if (input.num_dims <= dim ||
-          (input.num_dims > dim && input.dim[dim] == 1)) {
-        return nullptr;
-      }
-      return g.create_reduction_max_op(input, dim);
+    if ((input.dim[dim] <= g.reduction_dimx) ||
+        (input.dim[dim] % g.reduction_dimx != 0)) {
+      return nullptr;
     }
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_NO_RED_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_RMS_OP: {
-      return g.create_forloop_accum_op(input, type);
+    return g.create_reduction_to_dimx_op(input, dim);
+  }
+  case type::TBOperatorType::TB_REDUCTION_0_MAX_OP:
+  case type::TBOperatorType::TB_REDUCTION_1_MAX_OP:
+  case type::TBOperatorType::TB_REDUCTION_2_MAX_OP: {
+    int dim = (int)type - (int)type::TBOperatorType::TB_REDUCTION_0_MAX_OP;
+    if (input.num_dims <= dim ||
+        (input.num_dims > dim && input.dim[dim] == 1)) {
+      return nullptr;
     }
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_MAX_OP:
-      return g.create_forloop_accum_max_op(input);
-    case type::TBOperatorType::TB_SPLIT_0_OP:
-    case type::TBOperatorType::TB_SPLIT_1_OP:
-    case type::TBOperatorType::TB_SPLIT_2_OP: {
-      int dim = (int)type - (int)type::TBOperatorType::TB_SPLIT_0_OP;
-      if (input.num_dims <= dim || input.dim[dim] < 2) {
-        return nullptr;
-      }
-      int split_size = input.dim[dim] / 2;
-      return g.create_split_op(input, split_size, dim);
+    return g.create_reduction_max_op(input, dim);
+  }
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_NO_RED_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_RMS_OP: {
+    return g.create_forloop_accum_op(input, type);
+  }
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_MAX_OP:
+    return g.create_forloop_accum_max_op(input);
+  case type::TBOperatorType::TB_SPLIT_0_OP:
+  case type::TBOperatorType::TB_SPLIT_1_OP:
+  case type::TBOperatorType::TB_SPLIT_2_OP: {
+    int dim = (int)type - (int)type::TBOperatorType::TB_SPLIT_0_OP;
+    if (input.num_dims <= dim || input.dim[dim] < 2) {
+      return nullptr;
     }
-    case type::TBOperatorType::TB_CHUNK_0_OP:
-    case type::TBOperatorType::TB_CHUNK_1_OP:
-    case type::TBOperatorType::TB_CHUNK_2_OP: {
-      int dim = (int)type - (int)type::TBOperatorType::TB_CHUNK_0_OP;
-      if (input.num_dims <= dim || input.dim[dim] < 2 ||
-          input.dim[dim] % 2 != 0) {
-        return nullptr;
-      }
-      return g.create_chunk_op(input, 2, dim);
+    int split_size = input.dim[dim] / 2;
+    return g.create_split_op(input, split_size, dim);
+  }
+  case type::TBOperatorType::TB_CHUNK_0_OP:
+  case type::TBOperatorType::TB_CHUNK_1_OP:
+  case type::TBOperatorType::TB_CHUNK_2_OP: {
+    int dim = (int)type - (int)type::TBOperatorType::TB_CHUNK_0_OP;
+    if (input.num_dims <= dim || input.dim[dim] < 2 ||
+        input.dim[dim] % 2 != 0) {
+      return nullptr;
     }
-    default:
-      assert(false && "Unsupported operator");
+    return g.create_chunk_op(input, 2, dim);
+  }
+  default:
+    assert(false && "Unsupported operator");
   }
 }
 
-TBOperator *create_op(threadblock::Graph &g,
-                      type::TBOperatorType type,
-                      STensor const &input1,
-                      STensor const &input2) {
+TBOperator *create_op(threadblock::Graph &g, type::TBOperatorType type,
+                      STensor const &input1, STensor const &input2) {
   switch (type) {
-    case type::TBOperatorType::TB_MATMUL_OP:
-      return g.create_matmul_op(input1, input2);
-    case type::TBOperatorType::TB_DIV_OP:
-    case type::TBOperatorType::TB_ADD_OP:
-    case type::TBOperatorType::TB_SUB_OP:
-    case type::TBOperatorType::TB_MUL_OP:
-    case type::TBOperatorType::TB_POW_OP:
-      return g.create_elementbinary_op(input1, input2, type);
-    case type::TBOperatorType::TB_CONCAT_0_OP:
-    case type::TBOperatorType::TB_CONCAT_1_OP:
-    case type::TBOperatorType::TB_CONCAT_2_OP: {
-      int dim = (int)type - (int)type::TBOperatorType::TB_CONCAT_0_OP;
-      return g.create_concat_op(input1, input2, dim);
+  case type::TBOperatorType::TB_MATMUL_OP:
+    return g.create_matmul_op(input1, input2);
+  case type::TBOperatorType::TB_DIV_OP:
+  case type::TBOperatorType::TB_ADD_OP:
+  case type::TBOperatorType::TB_SUB_OP:
+  case type::TBOperatorType::TB_MUL_OP:
+  case type::TBOperatorType::TB_POW_OP:
+    return g.create_elementbinary_op(input1, input2, type);
+  case type::TBOperatorType::TB_CONCAT_0_OP:
+  case type::TBOperatorType::TB_CONCAT_1_OP:
+  case type::TBOperatorType::TB_CONCAT_2_OP: {
+    int dim = (int)type - (int)type::TBOperatorType::TB_CONCAT_0_OP;
+    return g.create_concat_op(input1, input2, dim);
+  }
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
+    if (input1.after_accum) {
+      return nullptr;
     }
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
-      if (input1.after_accum) {
-        return nullptr;
-      }
-      return g.create_forloop_accum_rescale_op(input1, input2, type);
-    }
-    default:
-      assert(false && "Unsupported operator");
+    return g.create_forloop_accum_rescale_op(input1, input2, type);
+  }
+  default:
+    assert(false && "Unsupported operator");
   }
 }
 
-TBOperator *create_op(threadblock::Graph &g,
-                      type::TBOperatorType type,
+TBOperator *create_op(threadblock::Graph &g, type::TBOperatorType type,
                       std::vector<STensor> const &inputs) {
   if (inputs.size() == 1) {
     return create_op(g, type, inputs[0]);

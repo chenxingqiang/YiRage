@@ -22,10 +22,8 @@ namespace kernel {
 
 class KNElementUnaryOp : public yirage::kernel::KNOperator {
 public:
-  KNElementUnaryOp(Graph *_graph,
-                   DTensor const &input,
-                   yirage::type::KNOperatorType type,
-                   float scalar = 0.0f);
+  KNElementUnaryOp(Graph *_graph, DTensor const &input,
+                   yirage::type::KNOperatorType type, float scalar = 0.0f);
   ~KNElementUnaryOp();
   bool fingerprint(void) override;
 
@@ -37,9 +35,7 @@ public:
 
 class KNClampUnaryOp : public KNElementUnaryOp {
 public:
-  KNClampUnaryOp(Graph *_graph,
-                 DTensor const &input,
-                 float min_val,
+  KNClampUnaryOp(Graph *_graph, DTensor const &input, float min_val,
                  float max_val);
 
   operator json() const override;
@@ -49,7 +45,8 @@ public:
   float max_val;
 };
 
-bool kn_operator_clamp_bounds(KNOperator const *op, float *min_val, float *max_val);
+bool kn_operator_clamp_bounds(KNOperator const *op, float *min_val,
+                              float *max_val);
 bool kn_operator_mul_scalar_value(KNOperator const *op, float *scalar);
 
 } // namespace kernel

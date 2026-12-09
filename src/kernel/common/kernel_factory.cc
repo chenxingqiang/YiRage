@@ -18,8 +18,8 @@
  */
 
 #include "kernel/common/kernel_interface.h"
-#include <iostream>
 #include <chrono>
+#include <iostream>
 
 namespace yirage {
 namespace kernel {
@@ -30,7 +30,7 @@ namespace kernel {
 
 /**
  * @brief Generic kernel executor that works with transpiled code
- * 
+ *
  * This executor uses the transpiler-generated code path rather than
  * hand-written kernels. The actual execution happens through:
  * 1. Transpiler generates optimized kernel code
@@ -39,8 +39,8 @@ namespace kernel {
  */
 class GenericKernelExecutor : public KernelExecutor {
 public:
-  explicit GenericKernelExecutor(type::BackendType backend, 
-                                  type::KNOperatorType op_type)
+  explicit GenericKernelExecutor(type::BackendType backend,
+                                 type::KNOperatorType op_type)
       : backend_(backend), op_type_(op_type) {}
 
   bool compile(std::string const &source, KernelConfig const &config) override {
@@ -62,12 +62,13 @@ public:
     // The actual execution path goes through:
     // 1. kernel::Graph::run() which uses transpiled kernels
     // 2. This executor provides a uniform interface for profiling
-    
+
     // For now, record timing (actual execution is delegated to runtime)
     execution_count_++;
 
     auto end = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::microseconds>(end - start);
+    auto duration =
+        std::chrono::duration_cast<std::chrono::microseconds>(end - start);
     last_execution_time_ = duration.count() / 1000.0f;
 
     return true;
@@ -143,8 +144,10 @@ KernelExecutorFactory::create_matmul_executor(type::BackendType backend) {
 
   default:
     // For other backends, return generic executor if available
-    if (type::is_hardware_backend(backend) || type::is_library_backend(backend)) {
-      return std::make_unique<GenericKernelExecutor>(backend, type::KN_MATMUL_OP);
+    if (type::is_hardware_backend(backend) ||
+        type::is_library_backend(backend)) {
+      return std::make_unique<GenericKernelExecutor>(backend,
+                                                     type::KN_MATMUL_OP);
     }
     std::cerr << "Backend not supported for MatMul: "
               << type::backend_type_to_string(backend) << std::endl;
@@ -157,22 +160,26 @@ KernelExecutorFactory::create_rmsnorm_executor(type::BackendType backend) {
   switch (backend) {
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
   case type::BT_CUDA:
-    return std::make_unique<GenericKernelExecutor>(backend, type::KN_RMS_NORM_OP);
+    return std::make_unique<GenericKernelExecutor>(backend,
+                                                   type::KN_RMS_NORM_OP);
 #endif
 
 #ifdef YIRAGE_BACKEND_CPU_ENABLED
   case type::BT_CPU:
-    return std::make_unique<GenericKernelExecutor>(backend, type::KN_RMS_NORM_OP);
+    return std::make_unique<GenericKernelExecutor>(backend,
+                                                   type::KN_RMS_NORM_OP);
 #endif
 
 #ifdef YIRAGE_BACKEND_MPS_ENABLED
   case type::BT_MPS:
-    return std::make_unique<GenericKernelExecutor>(backend, type::KN_RMS_NORM_OP);
+    return std::make_unique<GenericKernelExecutor>(backend,
+                                                   type::KN_RMS_NORM_OP);
 #endif
 
   default:
     if (type::is_hardware_backend(backend)) {
-      return std::make_unique<GenericKernelExecutor>(backend, type::KN_RMS_NORM_OP);
+      return std::make_unique<GenericKernelExecutor>(backend,
+                                                     type::KN_RMS_NORM_OP);
     }
     std::cerr << "Backend not supported for RMSNorm: "
               << type::backend_type_to_string(backend) << std::endl;

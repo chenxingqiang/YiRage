@@ -6,7 +6,7 @@ namespace yirage {
 namespace nki_transpiler {
 
 std::string
-    HelperFunction::get_invocation(std::vector<std::string> const &args) const {
+HelperFunction::get_invocation(std::vector<std::string> const &args) const {
   assert(args.size() == params.size());
   std::string invocation = name + "(";
   for (size_t i = 0; i < args.size(); ++i) {
@@ -54,8 +54,8 @@ HelperFunction tiled_matmul_function() {
   HelperFunction tiled_matmul;
   tiled_matmul.deps = {"tiled_transpose", "tiled_matmul_accum"};
   tiled_matmul.name = "tiled_matmul";
-  tiled_matmul.params = {
-      "_lhs", "_rhs", "lhs_transposed", "rhs_transposed", "dtype"};
+  tiled_matmul.params = {"_lhs", "_rhs", "lhs_transposed", "rhs_transposed",
+                         "dtype"};
   tiled_matmul.body = "\
   rhs = tiled_transpose(_rhs) if rhs_transposed else _rhs\n\
   if lhs_transposed:\n\

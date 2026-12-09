@@ -22,9 +22,7 @@ namespace kernel {
 
 class KNConcatOp : public yirage::kernel::KNOperator {
 public:
-  KNConcatOp(Graph *_graph,
-             DTensor const &input1,
-             DTensor const &input2,
+  KNConcatOp(Graph *_graph, DTensor const &input1, DTensor const &input2,
              int concat_dim);
   ~KNConcatOp();
   bool fingerprint(void) override;

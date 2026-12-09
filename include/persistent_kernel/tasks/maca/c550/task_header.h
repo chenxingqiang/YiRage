@@ -42,7 +42,7 @@ constexpr int C550_BLOCK_SIZE = 256;
 constexpr int C550_WARP_SIZE = 64;
 constexpr int C550_SHARED_MEM_KB = 96;
 
-constexpr const char* C550_KERNEL_SOURCE = R"(
+constexpr const char *C550_KERNEL_SOURCE = R"(
 // =============================================================================
 // MetaX C550 Optimized Kernels
 // Enhanced shared memory (96KB) and improved tensor cores
@@ -348,7 +348,7 @@ __global__ void rms_norm_c550_half(
 }
 )";
 
-}  // namespace c550
-}  // namespace maca
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace c550
+} // namespace maca
+} // namespace persistent_kernel
+} // namespace yirage

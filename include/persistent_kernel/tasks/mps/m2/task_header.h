@@ -43,10 +43,10 @@ namespace m2 {
 constexpr int M2_THREADGROUP_SIZE = 256;
 constexpr int M2_SIMD_WIDTH = 32;
 constexpr int M2_TILE_SIZE_M = 32;
-constexpr int M2_TILE_SIZE_N = 64;  // Wider tiles for better BW util
+constexpr int M2_TILE_SIZE_N = 64; // Wider tiles for better BW util
 constexpr int M2_SHARED_MEM_KB = 32;
 
-constexpr const char* M2_KERNEL_SOURCE = R"(
+constexpr const char *M2_KERNEL_SOURCE = R"(
 #include <metal_stdlib>
 using namespace metal;
 
@@ -279,7 +279,7 @@ kernel void rms_norm_m2_half(
 }
 )";
 
-}  // namespace m2
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace m2
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

@@ -60,29 +60,29 @@ namespace rocm {
  * @param arch AMD GPU architecture
  * @return Pointer to kernel source string
  */
-inline const char* get_optimized_kernel_source(AMDArch arch) {
-    switch (arch) {
-        case AMDArch::MI350:
-        case AMDArch::MI325X:
-        case AMDArch::MI300X:
-        case AMDArch::MI300A:
-            return mi300::MI300_KERNEL_SOURCE;
-        case AMDArch::MI250:
-            return mi250::MI250_KERNEL_SOURCE;
-        case AMDArch::MI200:
-            return mi200::MI200_KERNEL_SOURCE;
-        case AMDArch::MI100:
-        default:
-            return mi100::MI100_KERNEL_SOURCE;
-    }
+inline const char *get_optimized_kernel_source(AMDArch arch) {
+  switch (arch) {
+  case AMDArch::MI350:
+  case AMDArch::MI325X:
+  case AMDArch::MI300X:
+  case AMDArch::MI300A:
+    return mi300::MI300_KERNEL_SOURCE;
+  case AMDArch::MI250:
+    return mi250::MI250_KERNEL_SOURCE;
+  case AMDArch::MI200:
+    return mi200::MI200_KERNEL_SOURCE;
+  case AMDArch::MI100:
+  default:
+    return mi100::MI100_KERNEL_SOURCE;
+  }
 }
 
 /**
  * @brief Get optimized kernel source for current device
  * @return Pointer to kernel source string
  */
-inline const char* get_optimized_kernel_source() {
-    return get_optimized_kernel_source(detect_amd_arch());
+inline const char *get_optimized_kernel_source() {
+  return get_optimized_kernel_source(detect_amd_arch());
 }
 
 // =============================================================================
@@ -95,20 +95,20 @@ inline const char* get_optimized_kernel_source() {
  * @return Kernel configuration
  */
 inline ROCmKernelConfig get_kernel_config_for_arch(AMDArch arch) {
-    switch (arch) {
-        case AMDArch::MI350:
-            return MI350_KERNEL_CONFIG;
-        case AMDArch::MI325X:
-        case AMDArch::MI300X:
-        case AMDArch::MI300A:
-            return MI300X_KERNEL_CONFIG;
-        case AMDArch::MI250:
-            return MI250_KERNEL_CONFIG;
-        case AMDArch::MI200:
-        case AMDArch::MI100:
-        default:
-            return MI100_KERNEL_CONFIG;
-    }
+  switch (arch) {
+  case AMDArch::MI350:
+    return MI350_KERNEL_CONFIG;
+  case AMDArch::MI325X:
+  case AMDArch::MI300X:
+  case AMDArch::MI300A:
+    return MI300X_KERNEL_CONFIG;
+  case AMDArch::MI250:
+    return MI250_KERNEL_CONFIG;
+  case AMDArch::MI200:
+  case AMDArch::MI100:
+  default:
+    return MI100_KERNEL_CONFIG;
+  }
 }
 
 /**
@@ -116,7 +116,7 @@ inline ROCmKernelConfig get_kernel_config_for_arch(AMDArch arch) {
  * @return Kernel configuration
  */
 inline ROCmKernelConfig get_kernel_config() {
-    return get_kernel_config_for_arch(detect_amd_arch());
+  return get_kernel_config_for_arch(detect_amd_arch());
 }
 
 // =============================================================================
@@ -129,23 +129,23 @@ inline ROCmKernelConfig get_kernel_config() {
  * @return Hardware specifications
  */
 inline AMDSpecs get_specs_for_arch(AMDArch arch) {
-    switch (arch) {
-        case AMDArch::MI350:
-            return MI350_SPECS;
-        case AMDArch::MI325X:
-            return MI325X_SPECS;
-        case AMDArch::MI300X:
-            return MI300X_SPECS;
-        case AMDArch::MI300A:
-            return MI300A_SPECS;
-        case AMDArch::MI250:
-            return MI250X_SPECS;
-        case AMDArch::MI200:
-            return MI200_SPECS;
-        case AMDArch::MI100:
-        default:
-            return MI100_SPECS;
-    }
+  switch (arch) {
+  case AMDArch::MI350:
+    return MI350_SPECS;
+  case AMDArch::MI325X:
+    return MI325X_SPECS;
+  case AMDArch::MI300X:
+    return MI300X_SPECS;
+  case AMDArch::MI300A:
+    return MI300A_SPECS;
+  case AMDArch::MI250:
+    return MI250X_SPECS;
+  case AMDArch::MI200:
+    return MI200_SPECS;
+  case AMDArch::MI100:
+  default:
+    return MI100_SPECS;
+  }
 }
 
 /**
@@ -153,7 +153,7 @@ inline AMDSpecs get_specs_for_arch(AMDArch arch) {
  * @return Hardware specifications
  */
 inline AMDSpecs get_device_specs() {
-    return get_specs_for_arch(detect_amd_arch());
+  return get_specs_for_arch(detect_amd_arch());
 }
 
 // =============================================================================
@@ -165,16 +165,12 @@ inline AMDSpecs get_device_specs() {
  * @param arch AMD GPU architecture
  * @return true if MFMA is supported
  */
-inline bool has_mfma(AMDArch arch) {
-    return is_cdna(arch);
-}
+inline bool has_mfma(AMDArch arch) { return is_cdna(arch); }
 
 /**
  * @brief Check MFMA support for current device
  */
-inline bool has_mfma() {
-    return has_mfma(detect_amd_arch());
-}
+inline bool has_mfma() { return has_mfma(detect_amd_arch()); }
 
 /**
  * @brief Get MFMA tile dimensions
@@ -183,11 +179,11 @@ inline bool has_mfma() {
  * @param[out] n N dimension
  * @param[out] k K dimension
  */
-inline void get_mfma_dims(AMDArch arch, int& m, int& n, int& k) {
-    AMDSpecs specs = get_specs_for_arch(arch);
-    m = specs.mfma_m;
-    n = specs.mfma_n;
-    k = specs.mfma_k;
+inline void get_mfma_dims(AMDArch arch, int &m, int &n, int &k) {
+  AMDSpecs specs = get_specs_for_arch(arch);
+  m = specs.mfma_m;
+  n = specs.mfma_n;
+  k = specs.mfma_k;
 }
 
 /**
@@ -196,28 +192,24 @@ inline void get_mfma_dims(AMDArch arch, int& m, int& n, int& k) {
  * @return LDS size in KB per CU
  */
 inline int get_lds_kb(AMDArch arch) {
-    switch (arch) {
-        case AMDArch::MI350:
-            return 128;
-        default:
-            return 64;
-    }
+  switch (arch) {
+  case AMDArch::MI350:
+    return 128;
+  default:
+    return 64;
+  }
 }
 
 /**
  * @brief Get LDS size for current device
  */
-inline int get_lds_kb() {
-    return get_lds_kb(detect_amd_arch());
-}
+inline int get_lds_kb() { return get_lds_kb(detect_amd_arch()); }
 
 /**
  * @brief Get wavefront size (always 64 for CDNA)
  * @return Wavefront size
  */
-constexpr int get_wavefront_size() {
-    return ROCM_WAVEFRONT_SIZE;
-}
+constexpr int get_wavefront_size() { return ROCM_WAVEFRONT_SIZE; }
 
 /**
  * @brief Get optimal block size
@@ -225,15 +217,15 @@ constexpr int get_wavefront_size() {
  * @return Optimal block size (threads)
  */
 inline int get_optimal_block_size(AMDArch arch) {
-    ROCmKernelConfig config = get_kernel_config_for_arch(arch);
-    return config.block_size;
+  ROCmKernelConfig config = get_kernel_config_for_arch(arch);
+  return config.block_size;
 }
 
 /**
  * @brief Get optimal block size for current device
  */
 inline int get_optimal_block_size() {
-    return get_optimal_block_size(detect_amd_arch());
+  return get_optimal_block_size(detect_amd_arch());
 }
 
 // =============================================================================
@@ -245,21 +237,21 @@ inline int get_optimal_block_size() {
  * @param arch AMD GPU architecture
  * @return Kernel function name
  */
-inline const char* select_gemm_kernel(AMDArch arch) {
-    switch (arch) {
-        case AMDArch::MI350:
-        case AMDArch::MI325X:
-        case AMDArch::MI300X:
-        case AMDArch::MI300A:
-            return "gemm_mi300";
-        case AMDArch::MI250:
-            return "gemm_mi250";
-        case AMDArch::MI200:
-            return "gemm_mi200";
-        case AMDArch::MI100:
-        default:
-            return "gemm_mi100";
-    }
+inline const char *select_gemm_kernel(AMDArch arch) {
+  switch (arch) {
+  case AMDArch::MI350:
+  case AMDArch::MI325X:
+  case AMDArch::MI300X:
+  case AMDArch::MI300A:
+    return "gemm_mi300";
+  case AMDArch::MI250:
+    return "gemm_mi250";
+  case AMDArch::MI200:
+    return "gemm_mi200";
+  case AMDArch::MI100:
+  default:
+    return "gemm_mi100";
+  }
 }
 
 /**
@@ -267,11 +259,11 @@ inline const char* select_gemm_kernel(AMDArch arch) {
  * @param arch AMD GPU architecture
  * @return Kernel name or nullptr if not supported
  */
-inline const char* select_sparse_gemm_kernel(AMDArch arch) {
-    if (has_sparsity(arch)) {
-        return "sparse_gemm_mi300";
-    }
-    return nullptr;
+inline const char *select_sparse_gemm_kernel(AMDArch arch) {
+  if (has_sparsity(arch)) {
+    return "sparse_gemm_mi300";
+  }
+  return nullptr;
 }
 
 /**
@@ -279,11 +271,11 @@ inline const char* select_sparse_gemm_kernel(AMDArch arch) {
  * @param arch AMD GPU architecture
  * @return Kernel name or nullptr if not supported
  */
-inline const char* select_fp8_gemm_kernel(AMDArch arch) {
-    if (has_fp8(arch)) {
-        return "gemm_fp8_mi300";
-    }
-    return nullptr;
+inline const char *select_fp8_gemm_kernel(AMDArch arch) {
+  if (has_fp8(arch)) {
+    return "gemm_fp8_mi300";
+  }
+  return nullptr;
 }
 
 /**
@@ -292,21 +284,21 @@ inline const char* select_fp8_gemm_kernel(AMDArch arch) {
  * @param batched Use batched version
  * @return Kernel function name
  */
-inline const char* select_rmsnorm_kernel(AMDArch arch, bool batched = false) {
-    if (batched && (arch == AMDArch::MI300X || arch == AMDArch::MI300A ||
-                    arch == AMDArch::MI325X || arch == AMDArch::MI350)) {
-        return "rms_norm_batched_mi300";
-    }
-    
-    switch (arch) {
-        case AMDArch::MI250:
-            return "rms_norm_mi250";
-        case AMDArch::MI200:
-            return "rms_norm_mi200";
-        case AMDArch::MI100:
-        default:
-            return "rms_norm_mi100";
-    }
+inline const char *select_rmsnorm_kernel(AMDArch arch, bool batched = false) {
+  if (batched && (arch == AMDArch::MI300X || arch == AMDArch::MI300A ||
+                  arch == AMDArch::MI325X || arch == AMDArch::MI350)) {
+    return "rms_norm_batched_mi300";
+  }
+
+  switch (arch) {
+  case AMDArch::MI250:
+    return "rms_norm_mi250";
+  case AMDArch::MI200:
+    return "rms_norm_mi200";
+  case AMDArch::MI100:
+  default:
+    return "rms_norm_mi100";
+  }
 }
 
 /**
@@ -314,18 +306,18 @@ inline const char* select_rmsnorm_kernel(AMDArch arch, bool batched = false) {
  * @param arch AMD GPU architecture
  * @return Kernel name or nullptr if not optimized
  */
-inline const char* select_flash_attention_kernel(AMDArch arch) {
-    switch (arch) {
-        case AMDArch::MI350:
-        case AMDArch::MI325X:
-        case AMDArch::MI300X:
-        case AMDArch::MI300A:
-            return "flash_attention_mi300";
-        case AMDArch::MI250:
-            return "flash_attention_mi250";
-        default:
-            return nullptr;  // Use generic attention
-    }
+inline const char *select_flash_attention_kernel(AMDArch arch) {
+  switch (arch) {
+  case AMDArch::MI350:
+  case AMDArch::MI325X:
+  case AMDArch::MI300X:
+  case AMDArch::MI300A:
+    return "flash_attention_mi300";
+  case AMDArch::MI250:
+    return "flash_attention_mi250";
+  default:
+    return nullptr; // Use generic attention
+  }
 }
 
 /**
@@ -333,10 +325,8 @@ inline const char* select_flash_attention_kernel(AMDArch arch) {
  * @param arch AMD GPU architecture
  * @return GFX target string
  */
-inline const char* get_gfx_target(AMDArch arch) {
-    return arch_to_gfx(arch);
-}
+inline const char *get_gfx_target(AMDArch arch) { return arch_to_gfx(arch); }
 
-}  // namespace rocm
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace rocm
+} // namespace persistent_kernel
+} // namespace yirage

@@ -17,7 +17,8 @@
 
 /**
  * @file moe_neon.h
- * @brief ARM NEON-specific MoE kernel micro-kernel constants and inline helpers.
+ * @brief ARM NEON-specific MoE kernel micro-kernel constants and inline
+ * helpers.
  *
  * These constants guide the tile sizes used in cpu_moe_linear and
  * cpu_moe_silu_linear when the host is an ARM core with NEON support
@@ -38,7 +39,7 @@
  *   throughput; however, the conservative value of 8 is safe everywhere.
  */
 
-#include "../task_header.h"  // pulls in cpu_common.h and NEON constants
+#include "../task_header.h" // pulls in cpu_common.h and NEON constants
 
 namespace yirage {
 namespace persistent_kernel {
@@ -74,10 +75,10 @@ constexpr int K_UNROLL_NEON = 4;
 /// Scalar SiLU: x * sigmoid(x).
 /// The NEON back-end auto-vectorises the SiLU loop via -O3 -mfpu=neon.
 inline float silu_f32(float x) noexcept {
-    return x * (1.0f / (1.0f + __builtin_expf(-x)));
+  return x * (1.0f / (1.0f + __builtin_expf(-x)));
 }
 
-}  // namespace arm_neon
-}  // namespace cpu
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace arm_neon
+} // namespace cpu
+} // namespace persistent_kernel
+} // namespace yirage

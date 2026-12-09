@@ -30,25 +30,17 @@ bool is_unary(type::KNOperatorType op);
 int get_input_number(type::KNOperatorType);
 int get_input_number(type::TBOperatorType);
 
-KNOperator *create_op(kernel::Graph &g,
-                      type::KNOperatorType type,
+KNOperator *create_op(kernel::Graph &g, type::KNOperatorType type,
                       DTensor const &input);
-KNOperator *create_op(kernel::Graph &g,
-                      type::KNOperatorType type,
-                      DTensor const &input1,
-                      DTensor const &input2);
-KNOperator *create_op(kernel::Graph &g,
-                      type::KNOperatorType type,
+KNOperator *create_op(kernel::Graph &g, type::KNOperatorType type,
+                      DTensor const &input1, DTensor const &input2);
+KNOperator *create_op(kernel::Graph &g, type::KNOperatorType type,
                       std::vector<DTensor> const &inputs);
-TBOperator *create_op(threadblock::Graph &g,
-                      type::TBOperatorType type,
+TBOperator *create_op(threadblock::Graph &g, type::TBOperatorType type,
                       STensor const &input);
-TBOperator *create_op(threadblock::Graph &g,
-                      type::TBOperatorType type,
-                      STensor const &input1,
-                      STensor const &input2);
-TBOperator *create_op(threadblock::Graph &g,
-                      type::TBOperatorType type,
+TBOperator *create_op(threadblock::Graph &g, type::TBOperatorType type,
+                      STensor const &input1, STensor const &input2);
+TBOperator *create_op(threadblock::Graph &g, type::TBOperatorType type,
                       std::vector<STensor> const &inputs);
 size_t count_op_of_type(type::KNOperatorType op_type, kernel::Graph const &g);
 size_t count_op_of_type(type::TBOperatorType op_type,

@@ -43,20 +43,18 @@ public:
   bool initialize(SearchConfig const &config) override;
 
   std::vector<CandidateConfig>
-      generate_candidates(kernel::Graph const &graph) override;
+  generate_candidates(kernel::Graph const &graph) override;
 
   float evaluate_candidate(CandidateConfig &candidate,
                            kernel::Graph const &graph) override;
 
   kernel::KernelConfig *
-      select_best_config(std::vector<CandidateConfig> &candidates) override;
+  select_best_config(std::vector<CandidateConfig> &candidates) override;
 
   std::unique_ptr<kernel::KernelConfig>
-      optimize(kernel::Graph const &graph) override;
+  optimize(kernel::Graph const &graph) override;
 
-  type::BackendType get_backend_type() const override {
-    return type::BT_CPU;
-  }
+  type::BackendType get_backend_type() const override { return type::BT_CPU; }
 
   std::string get_statistics() const override;
 
@@ -73,8 +71,8 @@ private:
    * @param k K dimension
    * @return Vector of (tile_m, tile_n, tile_k) tuples
    */
-  std::vector<std::tuple<int, int, int>>
-      generate_tile_configs(int m, int n, int k);
+  std::vector<std::tuple<int, int, int>> generate_tile_configs(int m, int n,
+                                                               int k);
 
   /**
    * @brief Generate thread count candidates
@@ -100,9 +98,7 @@ private:
    * @return Cache efficiency score (0.0 - 1.0)
    */
   float evaluate_cache_efficiency(kernel::cpu::CPUKernelConfig const &config,
-                                  int m,
-                                  int n,
-                                  int k);
+                                  int m, int n, int k);
 
   /**
    * @brief Evaluate vectorization efficiency
@@ -110,8 +106,9 @@ private:
    * @param problem_size Problem size
    * @return Vectorization efficiency score (0.0 - 1.0)
    */
-  float evaluate_vectorization_efficiency(
-      kernel::cpu::CPUKernelConfig const &config, size_t problem_size);
+  float
+  evaluate_vectorization_efficiency(kernel::cpu::CPUKernelConfig const &config,
+                                    size_t problem_size);
 
   /**
    * @brief Evaluate load balance across threads

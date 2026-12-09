@@ -22,17 +22,14 @@ namespace threadblock {
 TBOperator::TBOperator(Graph *_graph, yirage::type::TBOperatorType _type)
     : bgraph(_graph), op_type(_type) {}
 
-TBOperator::TBOperator(Graph *_graph,
-                       yirage::type::TBOperatorType _type,
+TBOperator::TBOperator(Graph *_graph, yirage::type::TBOperatorType _type,
                        STensor const &input1)
     : bgraph(_graph), op_type(_type) {
   input_tensors.push_back(input1);
 }
 
-TBOperator::TBOperator(Graph *_graph,
-                       yirage::type::TBOperatorType _type,
-                       STensor const &input1,
-                       STensor const &input2)
+TBOperator::TBOperator(Graph *_graph, yirage::type::TBOperatorType _type,
+                       STensor const &input1, STensor const &input2)
     : bgraph(_graph), op_type(_type) {
   input_tensors.push_back(input1);
   input_tensors.push_back(input2);

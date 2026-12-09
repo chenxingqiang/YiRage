@@ -18,8 +18,7 @@ public:
       map_mat;
 
   SymbolicMap(std::vector<SymbolicTensorDim> const &device_dims,
-              size_t num_tensor_dims,
-              tensor_dim_var_index_t &index_counter);
+              size_t num_tensor_dims, tensor_dim_var_index_t &index_counter);
   SymbolicMap(std::vector<SymbolicTensorDim> const &device_dims,
               size_t num_tensor_dims,
               std::unordered_map<SymbolicTensorDim, int> const &mapped_dims);

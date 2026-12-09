@@ -94,13 +94,9 @@ struct TiledMMA {
       : A_type("half_t"), B_type("half_t"), C_type("half_t"), M_tile_size(256),
         N_tile_size(256), K_tile_size(16), guid(0) {}
 
-  TiledMMA(std::string const &A_type,
-           std::string const &B_type,
-           std::string const &C_type,
-           int M_tile_size,
-           int N_tile_size,
-           int K_tile_size,
-           size_t guid)
+  TiledMMA(std::string const &A_type, std::string const &B_type,
+           std::string const &C_type, int M_tile_size, int N_tile_size,
+           int K_tile_size, size_t guid)
       : A_type(A_type), B_type(B_type), C_type(C_type),
         M_tile_size(M_tile_size), N_tile_size(N_tile_size),
         K_tile_size(K_tile_size), guid(guid) {}
@@ -124,22 +120,17 @@ struct TMAParams {
   TiledMMA tiled_mma;
 
   // Constructor for convenience
-  TMAParams(size_t input_id,
-            size_t guid,
-            size_t sguid,
-            std::string const &srcLayout,
-            std::string const &dstLayout,
-            bool const m_input,
-            std::string const &tile_size,
+  TMAParams(size_t input_id, size_t guid, size_t sguid,
+            std::string const &srcLayout, std::string const &dstLayout,
+            bool const m_input, std::string const &tile_size,
             std::tuple<int, int, int> const &clusterSize,
             std::vector<int> const &original_shape,
             std::vector<size_t> const &original_stride,
-            std::vector<int> const &partition_logic,
-            int forloop_range,
+            std::vector<int> const &partition_logic, int forloop_range,
             int forloop_dim,
             std::string const &multicast_direction = "NOT_MULTICAST",
-            TiledMMA const &tiled_mma =
-                TiledMMA("half_t", "half_t", "half_t", 256, 256, 16, 0))
+            TiledMMA const &tiled_mma = TiledMMA("half_t", "half_t", "half_t",
+                                                 256, 256, 16, 0))
       : input_id(input_id), guid(guid), sguid(sguid), srcLayout(srcLayout),
         dstLayout(dstLayout), m_input(m_input), tile_size(tile_size),
         clusterSize(clusterSize), original_shape(original_shape),

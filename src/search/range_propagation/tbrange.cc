@@ -19,10 +19,8 @@ bool TBRange::is_valid() const {
          forloop_range.is_valid();
 }
 
-bool TBRange::is_all(threadblock::STensor const &tensor,
-                     int dim,
-                     int forloop_dim,
-                     int forlooop_range) const {
+bool TBRange::is_all(threadblock::STensor const &tensor, int dim,
+                     int forloop_dim, int forlooop_range) const {
   if (forloop_dim == dim) {
     return tensor_range.is_all(tensor, dim) &&
            forloop_range.is_all(0, forlooop_range, 0);
@@ -48,8 +46,8 @@ TBRange TBRange::offset(std::vector<int> const &offset) const {
 }
 
 TBRange TBRange::transpose(int dim1, int dim2) const {
-  return TBRange(
-      tensor_range.transpose(dim1, dim2), block_range, forloop_range);
+  return TBRange(tensor_range.transpose(dim1, dim2), block_range,
+                 forloop_range);
 }
 
 bool TBRange::is_subrange(TBRange const &range) const {

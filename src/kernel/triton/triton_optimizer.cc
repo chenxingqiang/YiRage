@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "kernel/triton/triton_kernel_config.h"
 
 #ifdef YIRAGE_BACKEND_TRITON_ENABLED
@@ -29,8 +28,8 @@ namespace kernel {
 namespace triton {
 
 void TritonOptimizer::compute_optimal_blocks(int m, int n, int k,
-                                            int compute_capability,
-                                            TritonKernelConfig &config) {
+                                             int compute_capability,
+                                             TritonKernelConfig &config) {
   // Triton block sizes typically range from 16 to 256
   // Larger blocks for larger problems
 
@@ -52,9 +51,8 @@ void TritonOptimizer::compute_optimal_blocks(int m, int n, int k,
   }
 
   // Select number of warps
-  config.num_warps = select_num_warps(config.block_size_m,
-                                     config.block_size_n,
-                                     compute_capability);
+  config.num_warps = select_num_warps(config.block_size_m, config.block_size_n,
+                                      compute_capability);
 
   // Select number of stages
   config.num_stages = select_num_stages(compute_capability);
@@ -72,7 +70,7 @@ void TritonOptimizer::compute_optimal_blocks(int m, int n, int k,
 }
 
 int TritonOptimizer::select_num_warps(int block_size_m, int block_size_n,
-                                     int compute_capability) {
+                                      int compute_capability) {
   // Triton typically uses 2, 4, or 8 warps
   int block_elements = block_size_m * block_size_n;
 
@@ -99,7 +97,7 @@ bool TritonOptimizer::should_use_split_k(int m, int n, int k) {
   // Split-K is beneficial when:
   // 1. K dimension is large relative to M and N
   // 2. Problem is reduction-heavy
-  
+
   if (k >= 1024 && (k > m || k > n)) {
     return true;
   }
@@ -112,4 +110,3 @@ bool TritonOptimizer::should_use_split_k(int m, int n, int k) {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_TRITON_ENABLED
-

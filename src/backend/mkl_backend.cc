@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/mkl_backend.h"
 
 #ifdef YIRAGE_BACKEND_MKL_ENABLED
@@ -36,7 +35,7 @@
 namespace yirage {
 namespace backend {
 
-MKLBackend::MKLBackend() 
+MKLBackend::MKLBackend()
     : CPUBackend(), mkl_available_(false), mkl_version_("") {
   mkl_available_ = check_mkl_availability();
 }
@@ -52,17 +51,11 @@ bool MKLBackend::check_mkl_availability() {
 #endif
 }
 
-type::BackendType MKLBackend::get_type() const {
-  return type::BT_MKL;
-}
+type::BackendType MKLBackend::get_type() const { return type::BT_MKL; }
 
-std::string MKLBackend::get_name() const {
-  return "mkl";
-}
+std::string MKLBackend::get_name() const { return "mkl"; }
 
-std::string MKLBackend::get_display_name() const {
-  return "Intel MKL";
-}
+std::string MKLBackend::get_display_name() const { return "Intel MKL"; }
 
 bool MKLBackend::is_available() const {
   return CPUBackend::is_available() && mkl_available_;
@@ -100,4 +93,3 @@ REGISTER_BACKEND(MKLBackend);
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MKL_ENABLED
-

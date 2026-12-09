@@ -27,7 +27,7 @@ namespace yirage {
 namespace persistent_kernel {
 namespace mps {
 
-constexpr const char* EMBEDDING_KERNEL_SOURCE = R"(
+constexpr const char *EMBEDDING_KERNEL_SOURCE = R"(
 // Embedding lookup kernel
 // Maps token IDs to embedding vectors
 kernel void embedding_kernel(
@@ -66,6 +66,6 @@ kernel void embedding_kernel_half(
 }
 )";
 
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

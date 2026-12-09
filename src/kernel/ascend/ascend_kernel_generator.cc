@@ -32,10 +32,10 @@ namespace yirage {
 namespace kernel {
 namespace ascend {
 
-std::string AscendKernelGenerator::generate_includes(
-    AscendKernelConfig const &config) {
+std::string
+AscendKernelGenerator::generate_includes(AscendKernelConfig const &config) {
   std::ostringstream code;
-  
+
   // TBE (Tensor Boost Engine) headers for Ascend 910
   // AscendC headers for newer chips
   code << "#include \"tbe/tbe_api.h\"\n";
@@ -44,54 +44,57 @@ std::string AscendKernelGenerator::generate_includes(
   code << "\n";
   code << "using namespace tbe;\n";
   code << "\n";
-  
+
   return code.str();
 }
 
-std::string AscendKernelGenerator::generate_cube_matmul(
-    int m, int n, int k, AscendKernelConfig const &config) {
+std::string
+AscendKernelGenerator::generate_cube_matmul(int m, int n, int k,
+                                            AscendKernelConfig const &config) {
   std::ostringstream code;
-  
-  code << "// Cube matmul kernel: C[" << m << "x" << n << "] = A[" 
-       << m << "x" << k << "] * B[" << k << "x" << n << "]\n";
+
+  code << "// Cube matmul kernel: C[" << m << "x" << n << "] = A[" << m << "x"
+       << k << "] * B[" << k << "x" << n << "]\n";
   code << "extern \"C\" __global__ __aicore__ void ascend_matmul_kernel(\n";
   code << "    GM_ADDR float16* A,\n";
   code << "    GM_ADDR float16* B,\n";
   code << "    GM_ADDR float* C,\n";
   code << "    GM_ADDR uint8_t* workspace) {\n";
   code << "\n";
-  
+
   // L1 buffer allocation
   code << "  // L1 buffer allocation\n";
   code << "  LocalTensor<float16> A_local;\n";
   code << "  LocalTensor<float16> B_local;\n";
   code << "  LocalTensor<float> C_local;\n";
   code << "\n";
-  
+
   // Tile configuration
   code << "  const int TILE_M = " << config.tile_m << ";\n";
   code << "  const int TILE_N = " << config.tile_n << ";\n";
   code << "  const int TILE_K = " << config.tile_k << ";\n";
   code << "\n";
-  
+
   // Cube matmul operation
   code << "  // Cube matmul operation\n";
   code << "  CubeMatmul(C_local, A_local, B_local, TILE_M, TILE_N, TILE_K);\n";
   code << "\n";
-  
+
   code << "  // Copy result back to global memory\n";
   code << "  DataCopy(C, C_local, TILE_M * TILE_N);\n";
   code << "}\n";
-  
+
   return code.str();
 }
 
-std::string AscendKernelGenerator::generate_vector_ops(
-    std::string const &op_type, AscendKernelConfig const &config) {
+std::string
+AscendKernelGenerator::generate_vector_ops(std::string const &op_type,
+                                           AscendKernelConfig const &config) {
   std::ostringstream code;
-  
+
   code << "// Vector " << op_type << " kernel\n";
-  code << "extern \"C\" __global__ __aicore__ void ascend_" << op_type << "_kernel(\n";
+  code << "extern \"C\" __global__ __aicore__ void ascend_" << op_type
+       << "_kernel(\n";
   code << "    GM_ADDR float16* input,\n";
   code << "    GM_ADDR float16* output,\n";
   code << "    int size) {\n";
@@ -100,7 +103,7 @@ std::string AscendKernelGenerator::generate_vector_ops(
   code << "  LocalTensor<float16> local_out;\n";
   code << "\n";
   code << "  // Vector operation\n";
-  
+
   if (op_type == "silu") {
     code << "  // SiLU: x * sigmoid(x)\n";
     code << "  LocalTensor<float16> sigmoid_out;\n";
@@ -111,114 +114,119 @@ std::string AscendKernelGenerator::generate_vector_ops(
   } else if (op_type == "exp") {
     code << "  Exp(local_out, local_in, size);\n";
   }
-  
+
   code << "\n";
   code << "  DataCopy(output, local_out, size);\n";
   code << "}\n";
-  
+
   return code.str();
 }
 
 std::string AscendKernelGenerator::generate_l1_buffer_alloc(
     AscendKernelConfig const &config) {
   std::ostringstream code;
-  
+
   size_t tile_a = config.tile_m * config.tile_k * 2;
   size_t tile_b = config.tile_k * config.tile_n * 2;
   size_t tile_c = config.tile_m * config.tile_n * 4;
-  
-  code << "  // L1 Buffer allocation (" << (config.l1_buffer_size / 1024) << " KB total)\n";
+
+  code << "  // L1 Buffer allocation (" << (config.l1_buffer_size / 1024)
+       << " KB total)\n";
   code << "  pipe_barrier(PIPE_ALL);\n";
   code << "  AllocTensor(A_local, " << tile_a << ");\n";
   code << "  AllocTensor(B_local, " << tile_b << ");\n";
   code << "  AllocTensor(C_local, " << tile_c << ");\n";
   code << "  // Total: " << ((tile_a + tile_b + tile_c) / 1024) << " KB\n";
-  
+
   return code.str();
 }
 
-std::string AscendKernelGenerator::generate_kernel_code(
-    Graph const &graph, AscendKernelConfig const &config) {
+std::string
+AscendKernelGenerator::generate_kernel_code(Graph const &graph,
+                                            AscendKernelConfig const &config) {
   std::ostringstream code;
-  
+
   // Generate includes
   code << generate_includes(config);
   code << "\n";
-  
+
   // Analyze graph operators
   bool has_matmul = false;
   bool has_elementwise = false;
   bool has_rms_norm = false;
   int matmul_m = 0, matmul_n = 0, matmul_k = 0;
   std::vector<std::string> elementwise_ops;
-  
+
   for (const auto &op : graph.operators) {
     switch (op->op_type) {
-      case type::KN_MATMUL_OP:
-        has_matmul = true;
-        // Extract dimensions from input tensors
-        if (op->input_tensors.size() >= 2) {
-          auto const &A = op->input_tensors[0];
-          auto const &B = op->input_tensors[1];
-          if (A.num_dims >= 2 && B.num_dims >= 2) {
-            matmul_m = A.dim[A.num_dims - 2];
-            matmul_k = A.dim[A.num_dims - 1];
-            matmul_n = B.dim[B.num_dims - 1];
-          }
+    case type::KN_MATMUL_OP:
+      has_matmul = true;
+      // Extract dimensions from input tensors
+      if (op->input_tensors.size() >= 2) {
+        auto const &A = op->input_tensors[0];
+        auto const &B = op->input_tensors[1];
+        if (A.num_dims >= 2 && B.num_dims >= 2) {
+          matmul_m = A.dim[A.num_dims - 2];
+          matmul_k = A.dim[A.num_dims - 1];
+          matmul_n = B.dim[B.num_dims - 1];
         }
-        break;
-        
-      case type::KN_SILU_OP:
-        has_elementwise = true;
-        elementwise_ops.push_back("silu");
-        break;
-        
-      case type::KN_RELU_OP:
-        has_elementwise = true;
-        elementwise_ops.push_back("relu");
-        break;
-        
-      case type::KN_EXP_OP:
-        has_elementwise = true;
-        elementwise_ops.push_back("exp");
-        break;
-        
-      case type::KN_RMS_NORM_OP:
-        has_rms_norm = true;
-        break;
-        
-      case type::KN_ADD_OP:
-      case type::KN_MUL_OP:
-      case type::KN_DIV_OP:
-        has_elementwise = true;
-        break;
-        
-      default:
-        break;
+      }
+      break;
+
+    case type::KN_SILU_OP:
+      has_elementwise = true;
+      elementwise_ops.push_back("silu");
+      break;
+
+    case type::KN_RELU_OP:
+      has_elementwise = true;
+      elementwise_ops.push_back("relu");
+      break;
+
+    case type::KN_EXP_OP:
+      has_elementwise = true;
+      elementwise_ops.push_back("exp");
+      break;
+
+    case type::KN_RMS_NORM_OP:
+      has_rms_norm = true;
+      break;
+
+    case type::KN_ADD_OP:
+    case type::KN_MUL_OP:
+    case type::KN_DIV_OP:
+      has_elementwise = true;
+      break;
+
+    default:
+      break;
     }
   }
-  
+
   // Generate kernels based on graph analysis
   if (has_matmul) {
-    if (matmul_m == 0) matmul_m = 1024;
-    if (matmul_n == 0) matmul_n = 1024;
-    if (matmul_k == 0) matmul_k = 1024;
+    if (matmul_m == 0)
+      matmul_m = 1024;
+    if (matmul_n == 0)
+      matmul_n = 1024;
+    if (matmul_k == 0)
+      matmul_k = 1024;
     code << generate_cube_matmul(matmul_m, matmul_n, matmul_k, config);
     code << "\n";
   }
-  
+
   if (has_elementwise) {
     for (const auto &op_type : elementwise_ops) {
       code << generate_vector_ops(op_type, config);
       code << "\n";
     }
   }
-  
+
   if (has_rms_norm) {
     code << generate_rms_norm_kernel(config);
     code << "\n";
   }
-  
+
   // Generate combined kernel entry point
   code << "// Main kernel dispatcher\n";
   code << "extern \"C\" __global__ __aicore__ void yirage_ascend_main(\n";
@@ -230,14 +238,14 @@ std::string AscendKernelGenerator::generate_kernel_code(
   code << "  // AI Cores: " << config.ai_cores_per_block << " per block\n";
   code << "  // L1 Buffer: " << (config.l1_buffer_size / 1024) << " KB\n";
   code << "}\n";
-  
+
   return code.str();
 }
 
 std::string AscendKernelGenerator::generate_rms_norm_kernel(
     AscendKernelConfig const &config) {
   std::ostringstream code;
-  
+
   code << "// RMS Normalization kernel (Vector Unit)\n";
   code << "extern \"C\" __global__ __aicore__ void ascend_rms_norm_kernel(\n";
   code << "    GM_ADDR float16* input,\n";
@@ -278,7 +286,7 @@ std::string AscendKernelGenerator::generate_rms_norm_kernel(
   code << "  // Store result\n";
   code << "  DataCopy(output + row_idx * row_size, local_out, row_size);\n";
   code << "}\n";
-  
+
   return code.str();
 }
 
@@ -295,11 +303,12 @@ bool AscendKernelCompiler::compile_kernel(std::string const &code,
     std::cerr << "Ascend compiler not found" << std::endl;
     return false;
   }
-  
+
   // Write source to temp file
-  std::string source_path = "/tmp/yirage_ascend_kernel_" + 
-      std::to_string(std::hash<std::string>{}(code)) + ".cpp";
-  
+  std::string source_path = "/tmp/yirage_ascend_kernel_" +
+                            std::to_string(std::hash<std::string>{}(code)) +
+                            ".cpp";
+
   std::ofstream source_file(source_path);
   if (!source_file.good()) {
     std::cerr << "Failed to create temp source file" << std::endl;
@@ -307,33 +316,33 @@ bool AscendKernelCompiler::compile_kernel(std::string const &code,
   }
   source_file << code;
   source_file.close();
-  
+
   // Build compilation command
   std::ostringstream cmd;
   cmd << compiler_cmd << " -c " << source_path << " -o " << output_path;
-  
+
   // Add flags
   for (const auto &flag : get_compiler_flags(config)) {
     cmd << " " << flag;
   }
-  
+
   // Execute
   int result = std::system(cmd.str().c_str());
-  
+
   // Cleanup temp file
   std::remove(source_path.c_str());
-  
+
   if (result != 0) {
     std::cerr << "Ascend kernel compilation failed" << std::endl;
     return false;
   }
-  
+
   return true;
 }
 
-std::string AscendKernelCompiler::get_compiler_command(
-    AscendKernelConfig const &config) {
-  
+std::string
+AscendKernelCompiler::get_compiler_command(AscendKernelConfig const &config) {
+
   // Check CANN installation paths
   const char *cann_home = std::getenv("CANN_HOME");
   if (!cann_home) {
@@ -342,52 +351,59 @@ std::string AscendKernelCompiler::get_compiler_command(
   if (!cann_home) {
     cann_home = "/usr/local/Ascend/ascend-toolkit/latest";
   }
-  
+
   // AscendC compiler for 910B+
   std::string ascendc_path = std::string(cann_home) + "/compiler/bin/ascendc";
   std::ifstream check_ascendc(ascendc_path);
   if (check_ascendc.good()) {
     return ascendc_path;
   }
-  
+
   // Fall back to TBE compiler for 910
   std::string tbe_path = std::string(cann_home) + "/tools/te/bin/te_compile";
   std::ifstream check_tbe(tbe_path);
   if (check_tbe.good()) {
     return tbe_path;
   }
-  
+
   return "";
 }
 
-std::vector<std::string> AscendKernelCompiler::get_compiler_flags(
-    AscendKernelConfig const &config) {
-  
+std::vector<std::string>
+AscendKernelCompiler::get_compiler_flags(AscendKernelConfig const &config) {
+
   std::vector<std::string> flags;
-  
+
   // SOC version
   std::string soc;
   switch (config.device_type) {
-    case 0: soc = "Ascend910"; break;
-    case 1: soc = "Ascend910B"; break;
-    case 2: soc = "Ascend310P"; break;
-    default: soc = "Ascend910B";
+  case 0:
+    soc = "Ascend910";
+    break;
+  case 1:
+    soc = "Ascend910B";
+    break;
+  case 2:
+    soc = "Ascend310P";
+    break;
+  default:
+    soc = "Ascend910B";
   }
   flags.push_back("--soc_version=" + soc);
-  
+
   // Optimization level
   flags.push_back("-O3");
-  
+
   // Enable Cube operations if configured
   if (config.use_cube_ops) {
     flags.push_back("--enable-cube");
   }
-  
+
   // Enable operator fusion
   if (config.enable_fusion) {
     flags.push_back("--enable-fusion");
   }
-  
+
   return flags;
 }
 
@@ -395,11 +411,11 @@ std::vector<std::string> AscendKernelCompiler::get_compiler_flags(
 // AscendKernelExecutor Implementation
 // =============================================================================
 
-AscendKernelExecutor::AscendKernelExecutor() 
+AscendKernelExecutor::AscendKernelExecutor()
     : stream_(nullptr), kernel_handle_(nullptr), last_exec_time_(0.0f) {
 #ifdef __ASCEND__
   // Initialize ACL stream
-  aclError err = aclrtCreateStream(reinterpret_cast<aclrtStream*>(&stream_));
+  aclError err = aclrtCreateStream(reinterpret_cast<aclrtStream *>(&stream_));
   if (err != ACL_SUCCESS) {
     std::cerr << "Failed to create ACL stream: " << err << std::endl;
   }
@@ -427,16 +443,16 @@ bool AscendKernelExecutor::load_kernel(std::string const &kernel_path) {
     std::cerr << "Failed to open kernel file: " << kernel_path << std::endl;
     return false;
   }
-  
+
   // Read kernel binary
   kernel_file.seekg(0, std::ios::end);
   size_t kernel_size = kernel_file.tellg();
   kernel_file.seekg(0, std::ios::beg);
-  
+
   std::vector<char> kernel_data(kernel_size);
   kernel_file.read(kernel_data.data(), kernel_size);
   kernel_file.close();
-  
+
   // Register kernel with ACL runtime
   // Note: Actual implementation depends on CANN version
   // This is a simplified placeholder
@@ -445,7 +461,7 @@ bool AscendKernelExecutor::load_kernel(std::string const &kernel_path) {
     memcpy(kernel_handle_, kernel_data.data(), kernel_size);
     return true;
   }
-  
+
   return false;
 #else
   std::cerr << "Ascend runtime not available" << std::endl;
@@ -453,44 +469,44 @@ bool AscendKernelExecutor::load_kernel(std::string const &kernel_path) {
 #endif
 }
 
-bool AscendKernelExecutor::execute(std::vector<void*> const &inputs,
-                                    std::vector<void*> &outputs) {
+bool AscendKernelExecutor::execute(std::vector<void *> const &inputs,
+                                   std::vector<void *> &outputs) {
 #ifdef __ASCEND__
   if (!kernel_handle_ || !stream_) {
     std::cerr << "Kernel not loaded or stream not initialized" << std::endl;
     return false;
   }
-  
+
   // Create timing events
   aclrtEvent start_event, end_event;
   aclrtCreateEvent(&start_event);
   aclrtCreateEvent(&end_event);
-  
+
   // Record start time
   aclrtRecordEvent(start_event, reinterpret_cast<aclrtStream>(stream_));
-  
+
   // Launch kernel
   // Note: Actual launch API depends on kernel registration method
   // This is a conceptual implementation
-  
+
   // aclrtLaunchKernel(kernel_handle_, grid_dim, block_dim,
   //                   args, arg_sizes, stream_);
-  
+
   // Record end time
   aclrtRecordEvent(end_event, reinterpret_cast<aclrtStream>(stream_));
-  
+
   // Synchronize
   aclrtSynchronizeStream(reinterpret_cast<aclrtStream>(stream_));
-  
+
   // Calculate execution time
   float elapsed_ms = 0.0f;
   aclrtEventElapsedTime(&elapsed_ms, start_event, end_event);
   last_exec_time_ = elapsed_ms;
-  
+
   // Cleanup events
   aclrtDestroyEvent(start_event);
   aclrtDestroyEvent(end_event);
-  
+
   return true;
 #else
   std::cerr << "Ascend runtime not available" << std::endl;
@@ -507,4 +523,3 @@ float AscendKernelExecutor::get_execution_time() const {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_ASCEND_ENABLED
-

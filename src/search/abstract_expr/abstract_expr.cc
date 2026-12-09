@@ -50,13 +50,9 @@ std::vector<bool> subexpr_to_final_expr(
 
 Var::Var(std::string const &name) : name(name) {}
 
-std::string Var::to_string() const {
-  return name;
-}
+std::string Var::to_string() const { return name; }
 
-std::string Var::to_egg() const {
-  return name;
-}
+std::string Var::to_egg() const { return name; }
 
 Add::Add(std::shared_ptr<AbstractExpr const> lhs,
          std::shared_ptr<AbstractExpr const> rhs)
@@ -122,97 +118,55 @@ Exp::Exp(std::shared_ptr<AbstractExpr const> exponent) : exponent(exponent) {
   assert(exponent);
 }
 
-std::string Exp::to_string() const {
-  return "e^" + exponent->to_string();
-}
+std::string Exp::to_string() const { return "e^" + exponent->to_string(); }
 
-std::string Exp::to_egg() const {
-  return "(exp " + exponent->to_egg() + ")";
-}
+std::string Exp::to_egg() const { return "(exp " + exponent->to_egg() + ")"; }
 
-Square::Square(std::shared_ptr<AbstractExpr const> a) : a(a) {
-  assert(a);
-}
+Square::Square(std::shared_ptr<AbstractExpr const> a) : a(a) { assert(a); }
 
 std::string Square::to_string() const {
   return "square(" + a->to_string() + ")";
 }
 
-std::string Square::to_egg() const {
-  return "(square " + a->to_egg() + ")";
-}
+std::string Square::to_egg() const { return "(square " + a->to_egg() + ")"; }
 
-Sqrt::Sqrt(std::shared_ptr<AbstractExpr const> a) : a(a) {
-  assert(a);
-}
+Sqrt::Sqrt(std::shared_ptr<AbstractExpr const> a) : a(a) { assert(a); }
 
-std::string Sqrt::to_string() const {
-  return "sqrt(" + a->to_string() + ")";
-}
+std::string Sqrt::to_string() const { return "sqrt(" + a->to_string() + ")"; }
 
-std::string Sqrt::to_egg() const {
-  return "(sqrt " + a->to_egg() + ")";
-}
+std::string Sqrt::to_egg() const { return "(sqrt " + a->to_egg() + ")"; }
 
-Silu::Silu(std::shared_ptr<AbstractExpr const> a) : a(a) {
-  assert(a);
-}
+Silu::Silu(std::shared_ptr<AbstractExpr const> a) : a(a) { assert(a); }
 
-std::string Silu::to_string() const {
-  return "silu(" + a->to_string() + ")";
-}
+std::string Silu::to_string() const { return "silu(" + a->to_string() + ")"; }
 
-std::string Silu::to_egg() const {
-  return "(silu " + a->to_egg() + ")";
-}
+std::string Silu::to_egg() const { return "(silu " + a->to_egg() + ")"; }
 
-Gelu::Gelu(std::shared_ptr<AbstractExpr const> a) : a(a) {
-  assert(a);
-}
+Gelu::Gelu(std::shared_ptr<AbstractExpr const> a) : a(a) { assert(a); }
 
-std::string Gelu::to_string() const {
-  return "gelu(" + a->to_string() + ")";
-}
+std::string Gelu::to_string() const { return "gelu(" + a->to_string() + ")"; }
 
-std::string Gelu::to_egg() const {
-  return "(gelu " + a->to_egg() + ")";
-}
+std::string Gelu::to_egg() const { return "(gelu " + a->to_egg() + ")"; }
 
-Relu::Relu(std::shared_ptr<AbstractExpr const> a) : a(a) {
-  assert(a);
-}
+Relu::Relu(std::shared_ptr<AbstractExpr const> a) : a(a) { assert(a); }
 
-std::string Relu::to_string() const {
-  return "relu(" + a->to_string() + ")";
-}
+std::string Relu::to_string() const { return "relu(" + a->to_string() + ")"; }
 
-std::string Relu::to_egg() const {
-  return "(relu " + a->to_egg() + ")";
-}
+std::string Relu::to_egg() const { return "(relu " + a->to_egg() + ")"; }
 
-Sigmoid::Sigmoid(std::shared_ptr<AbstractExpr const> a) : a(a) {
-  assert(a);
-}
+Sigmoid::Sigmoid(std::shared_ptr<AbstractExpr const> a) : a(a) { assert(a); }
 
 std::string Sigmoid::to_string() const {
   return "sigmoid(" + a->to_string() + ")";
 }
 
-std::string Sigmoid::to_egg() const {
-  return "(sigmoid " + a->to_egg() + ")";
-}
+std::string Sigmoid::to_egg() const { return "(sigmoid " + a->to_egg() + ")"; }
 
-Log::Log(std::shared_ptr<AbstractExpr const> a) : a(a) {
-  assert(a);
-}
+Log::Log(std::shared_ptr<AbstractExpr const> a) : a(a) { assert(a); }
 
-std::string Log::to_string() const {
-  return "log(" + a->to_string() + ")";
-}
+std::string Log::to_string() const { return "log(" + a->to_string() + ")"; }
 
-std::string Log::to_egg() const {
-  return "(log " + a->to_egg() + ")";
-}
+std::string Log::to_egg() const { return "(log " + a->to_egg() + ")"; }
 
 Sub::Sub(std::shared_ptr<AbstractExpr const> lhs,
          std::shared_ptr<AbstractExpr const> rhs)
@@ -229,8 +183,7 @@ std::string Sub::to_egg() const {
   return "(- " + lhs->to_egg() + " " + rhs->to_egg() + ")";
 }
 
-Clamp::Clamp(float min_val,
-             float max_val,
+Clamp::Clamp(float min_val, float max_val,
              std::shared_ptr<AbstractExpr const> elems)
     : min_val(min_val), max_val(max_val), elems(elems) {
   assert(elems);
@@ -280,125 +233,125 @@ std::string Red::to_egg() const {
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_var(std::string const &name) {
+abstract_expr_make_var(std::string const &name) {
   return std::make_shared<Var>(name);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_add(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs) {
+abstract_expr_make_add(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs) {
   return std::make_shared<Add>(lhs, rhs);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_mul(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs) {
+abstract_expr_make_mul(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs) {
   return std::make_shared<Mul>(lhs, rhs);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_div(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs) {
+abstract_expr_make_div(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs) {
   return std::make_shared<Div>(lhs, rhs);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_pow(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs) {
+abstract_expr_make_pow(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs) {
   return std::make_shared<Pow>(lhs, rhs);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_exp(std::shared_ptr<AbstractExpr const> exponent) {
+abstract_expr_make_exp(std::shared_ptr<AbstractExpr const> exponent) {
   return std::make_shared<Exp>(exponent);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_square(std::shared_ptr<AbstractExpr const> a) {
+abstract_expr_make_square(std::shared_ptr<AbstractExpr const> a) {
   return std::make_shared<Square>(a);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_sqrt(std::shared_ptr<AbstractExpr const> a) {
+abstract_expr_make_sqrt(std::shared_ptr<AbstractExpr const> a) {
   return std::make_shared<Sqrt>(a);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_silu(std::shared_ptr<AbstractExpr const> a) {
+abstract_expr_make_silu(std::shared_ptr<AbstractExpr const> a) {
   return std::make_shared<Silu>(a);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_gelu(std::shared_ptr<AbstractExpr const> a) {
+abstract_expr_make_gelu(std::shared_ptr<AbstractExpr const> a) {
   return std::make_shared<Gelu>(a);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_relu(std::shared_ptr<AbstractExpr const> a) {
+abstract_expr_make_relu(std::shared_ptr<AbstractExpr const> a) {
   return std::make_shared<Relu>(a);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_sigmoid(std::shared_ptr<AbstractExpr const> a) {
+abstract_expr_make_sigmoid(std::shared_ptr<AbstractExpr const> a) {
   return std::make_shared<Sigmoid>(a);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_log(std::shared_ptr<AbstractExpr const> a) {
+abstract_expr_make_log(std::shared_ptr<AbstractExpr const> a) {
   return std::make_shared<Log>(a);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_sub(std::shared_ptr<AbstractExpr const> lhs,
-                           std::shared_ptr<AbstractExpr const> rhs) {
+abstract_expr_make_sub(std::shared_ptr<AbstractExpr const> lhs,
+                       std::shared_ptr<AbstractExpr const> rhs) {
   return std::make_shared<Sub>(lhs, rhs);
 }
 
-std::shared_ptr<AbstractExpr const> abstract_expr_make_clamp(
-    float min_val, float max_val, std::shared_ptr<AbstractExpr const> elems) {
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_clamp(float min_val, float max_val,
+                         std::shared_ptr<AbstractExpr const> elems) {
   return std::make_shared<Clamp>(min_val, max_val, elems);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_rms(int reduction_degree,
-                           std::shared_ptr<AbstractExpr const> elems) {
+abstract_expr_make_rms(int reduction_degree,
+                       std::shared_ptr<AbstractExpr const> elems) {
   return abstract_expr_make_rms(dim_expr_make_const(reduction_degree), elems);
 }
 
-std::shared_ptr<AbstractExpr const> abstract_expr_make_rms(
-    std::shared_ptr<TensorDimExpr const> reduction_degree,
-    std::shared_ptr<AbstractExpr const> elems) {
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_rms(std::shared_ptr<TensorDimExpr const> reduction_degree,
+                       std::shared_ptr<AbstractExpr const> elems) {
   return std::make_shared<RMS>(reduction_degree, elems);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_rms(SymbolicTensorDim const &reduction_dim,
-                           std::shared_ptr<AbstractExpr const> elems) {
+abstract_expr_make_rms(SymbolicTensorDim const &reduction_dim,
+                       std::shared_ptr<AbstractExpr const> elems) {
   return abstract_expr_make_rms(reduction_dim.dim_expr, elems);
 }
 
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_red(int reduction_degree,
-                           std::shared_ptr<AbstractExpr const> summand) {
+abstract_expr_make_red(int reduction_degree,
+                       std::shared_ptr<AbstractExpr const> summand) {
   if (reduction_degree == 1) {
     return summand;
   }
   return abstract_expr_make_red(dim_expr_make_const(reduction_degree), summand);
 }
 
-std::shared_ptr<AbstractExpr const> abstract_expr_make_red(
-    std::shared_ptr<TensorDimExpr const> reduction_degree,
-    std::shared_ptr<AbstractExpr const> summand) {
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_red(std::shared_ptr<TensorDimExpr const> reduction_degree,
+                       std::shared_ptr<AbstractExpr const> summand) {
   return std::make_shared<Red>(reduction_degree, summand);
 }
 std::shared_ptr<AbstractExpr const>
-    abstract_expr_make_red(SymbolicTensorDim const &reduction_dim,
-                           std::shared_ptr<AbstractExpr const> summand) {
+abstract_expr_make_red(SymbolicTensorDim const &reduction_dim,
+                       std::shared_ptr<AbstractExpr const> summand) {
   return abstract_expr_make_red(reduction_dim.dim_expr, summand);
 }
 
-Concat::Concat(int concat_dim,
-               std::shared_ptr<AbstractExpr const> lhs,
+Concat::Concat(int concat_dim, std::shared_ptr<AbstractExpr const> lhs,
                std::shared_ptr<AbstractExpr const> rhs)
     : concat_dim(concat_dim), lhs(lhs), rhs(rhs) {
   assert(lhs);
@@ -415,16 +368,14 @@ std::string Concat::to_egg() const {
          std::to_string(concat_dim) + ")";
 }
 
-std::shared_ptr<AbstractExpr const> abstract_expr_make_concat(
-    int concat_dim,
-    std::shared_ptr<AbstractExpr const> lhs,
-    std::shared_ptr<AbstractExpr const> rhs) {
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_concat(int concat_dim,
+                          std::shared_ptr<AbstractExpr const> lhs,
+                          std::shared_ptr<AbstractExpr const> rhs) {
   return std::make_shared<Concat>(concat_dim, lhs, rhs);
 }
 
-Split::Split(int split_dim,
-             int split_size,
-             int output_part,
+Split::Split(int split_dim, int split_size, int output_part,
              std::shared_ptr<AbstractExpr const> input)
     : split_dim(split_dim), split_size(split_size), output_part(output_part),
       input(input) {
@@ -434,21 +385,18 @@ Split::Split(int split_dim,
 
 std::string Split::to_string() const {
   return "(split[" + std::to_string(split_dim) + "," +
-         std::to_string(split_size) + ",part" +
-         std::to_string(output_part) + "] " + input->to_string() + ")";
+         std::to_string(split_size) + ",part" + std::to_string(output_part) +
+         "] " + input->to_string() + ")";
 }
 
 std::string Split::to_egg() const {
-  return "(split " + input->to_egg() + " " + std::to_string(output_part) +
-         " " + std::to_string(split_dim) + " " + std::to_string(split_size) +
-         ")";
+  return "(split " + input->to_egg() + " " + std::to_string(output_part) + " " +
+         std::to_string(split_dim) + " " + std::to_string(split_size) + ")";
 }
 
-std::shared_ptr<AbstractExpr const> abstract_expr_make_split(
-    int split_dim,
-    int split_size,
-    int output_part,
-    std::shared_ptr<AbstractExpr const> input) {
+std::shared_ptr<AbstractExpr const>
+abstract_expr_make_split(int split_dim, int split_size, int output_part,
+                         std::shared_ptr<AbstractExpr const> input) {
   return std::make_shared<Split>(split_dim, split_size, output_part, input);
 }
 

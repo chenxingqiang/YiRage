@@ -20,8 +20,7 @@
 namespace yirage {
 namespace threadblock {
 
-std::vector<STensor> Graph::split(STensor const &input,
-                                  int split_size,
+std::vector<STensor> Graph::split(STensor const &input, int split_size,
                                   int split_dim) {
   TBOperator *op = create_split_op(input, split_size, split_dim);
   assert(op != nullptr);
@@ -29,8 +28,7 @@ std::vector<STensor> Graph::split(STensor const &input,
   return op->output_tensors;
 }
 
-std::vector<STensor *> Graph::split(STensor const *input,
-                                    int split_size,
+std::vector<STensor *> Graph::split(STensor const *input, int split_size,
                                     int split_dim) {
   TBOperator *op = create_split_op(*input, split_size, split_dim);
   assert(op != nullptr);
@@ -38,8 +36,7 @@ std::vector<STensor *> Graph::split(STensor const *input,
   return std::vector<STensor *>{&op->output_tensors[0], &op->output_tensors[1]};
 }
 
-TBOperator *Graph::create_split_op(STensor const &input,
-                                   int split_size,
+TBOperator *Graph::create_split_op(STensor const &input, int split_size,
                                    int split_dim) {
   if (input.num_dims <= split_dim || split_dim < 0) {
     return nullptr;
@@ -58,10 +55,7 @@ TBOperator *Graph::create_split_op(STensor const &input,
   return op;
 }
 
-TBSplitOp::TBSplitOp(Graph *bgraph,
-                     STensor const &input,
-                     int size,
-                     int dim)
+TBSplitOp::TBSplitOp(Graph *bgraph, STensor const &input, int size, int dim)
     : TBOperator(
           bgraph,
           (yirage::type::TBOperatorType)(yirage::type::TB_SPLIT_0_OP + dim),
@@ -84,9 +78,7 @@ TBSplitOp::TBSplitOp(Graph *bgraph,
   }
 }
 
-TBSplitOp::~TBSplitOp() {
-  bgraph->free_fingerprint(output_tensors);
-}
+TBSplitOp::~TBSplitOp() { bgraph->free_fingerprint(output_tensors); }
 
 TBSplitOp::operator json() const {
   return json{{"op_type", op_type},

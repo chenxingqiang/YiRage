@@ -44,10 +44,10 @@ namespace m5 {
 constexpr int M5_THREADGROUP_SIZE = 512;
 constexpr int M5_SIMD_WIDTH = 32;
 constexpr int M5_TILE_SIZE = 128;
-constexpr int M5_SHARED_MEM_KB = 64;      // Projected increase
+constexpr int M5_SHARED_MEM_KB = 64; // Projected increase
 constexpr int M5_ATTENTION_TILE = 256;
 
-constexpr const char* M5_KERNEL_SOURCE = R"(
+constexpr const char *M5_KERNEL_SOURCE = R"(
 #include <metal_stdlib>
 #include <simd/simd.h>
 using namespace metal;
@@ -416,7 +416,7 @@ kernel void fused_mlp_m5(
 }
 )";
 
-}  // namespace m5
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace m5
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

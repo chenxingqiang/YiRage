@@ -45,8 +45,7 @@ KNOperator *Graph::create_all_reduce_op(DTensor const &input, bool inplace) {
   return op;
 }
 
-KNAllReduceOp::KNAllReduceOp(Graph *_kgraph,
-                             DTensor const &input,
+KNAllReduceOp::KNAllReduceOp(Graph *_kgraph, DTensor const &input,
                              bool _inplace)
     : KNOperator(_kgraph, yirage::type::KN_ALLREDUCE_OP, input),
       inplace(_inplace) {
@@ -79,7 +78,8 @@ KNAllReduceOp::operator json() const {
               {"inplace", inplace}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNAllReduceOp::fingerprint(void) {
   // Simplified fingerprint for CPU/Ascend (host-side verification)
   // The actual kernel execution will be verified at runtime

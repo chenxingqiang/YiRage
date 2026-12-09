@@ -4,34 +4,30 @@
 #include "search/dim_strategy.h"
 #include "search/op_utils.h"
 #include "search/search.h"
-#include "utils/containers.h"
 #include "type.h"
+#include "utils/containers.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
-#include <string>
 #include <fstream>
 #include <iostream>
+#include <string>
 #include <thread>
 
 namespace yirage {
 namespace search_c {
 
-int cython_search(yirage::kernel::Graph const *input_graph,
-                  char const *backend,
-                  int max_num_graphs,
-                  yirage::kernel::Graph **new_graphs,
+int cython_search(yirage::kernel::Graph const *input_graph, char const *backend,
+                  int max_num_graphs, yirage::kernel::Graph **new_graphs,
                   std::vector<MInt3> imap_to_explore,
                   std::vector<MInt3> omap_to_explore,
                   std::vector<MDim3> grid_dim_to_explore,
                   std::vector<MDim3> block_dim_to_explore,
                   std::vector<int> fmap_to_explore,
-                  std::vector<int> frange_to_explore,
-                  char const *filename,
-                  bool verbose,
-                  char const *default_config,
+                  std::vector<int> frange_to_explore, char const *filename,
+                  bool verbose, char const *default_config,
                   bool is_formal_verified) {
   if (filename) {
     std::ifstream generated_graphs_file(filename, std::ifstream::binary);
@@ -51,15 +47,15 @@ int cython_search(yirage::kernel::Graph const *input_graph,
   {
     search::GeneratorConfig config =
         search::GeneratorConfig::get_default_config();
-    
+
     // Set backend type from parameter
     if (backend != nullptr) {
       std::string backend_str(backend);
       config.backend_type = type::string_to_backend_type(backend_str);
-      
+
       // Set backend-specific configurations
       if (config.backend_type == type::BT_MACA) {
-        config.warp_size = 64;  // MetaX MACA uses 64-thread warps
+        config.warp_size = 64; // MetaX MACA uses 64-thread warps
         std::cout << "[Search] Using MACA backend (warpSize=64)" << std::endl;
         bool maca_quick = true;
         if (const char *qs = std::getenv("YIRAGE_MACA_SEARCH_QUICK")) {
@@ -92,15 +88,17 @@ int cython_search(yirage::kernel::Graph const *input_graph,
           };
         }
       } else if (config.backend_type == type::BT_ROCM) {
-        config.warp_size = 64;  // AMD ROCm uses 64-thread wavefronts
-        std::cout << "[Search] Using ROCm backend (wavefrontSize=64)" << std::endl;
-        std::cout << "  - LDS (Local Data Share) for shared memory" << std::endl;
+        config.warp_size = 64; // AMD ROCm uses 64-thread wavefronts
+        std::cout << "[Search] Using ROCm backend (wavefrontSize=64)"
+                  << std::endl;
+        std::cout << "  - LDS (Local Data Share) for shared memory"
+                  << std::endl;
         std::cout << "  - MFMA instructions for matrix ops" << std::endl;
       } else if (config.backend_type == type::BT_CUDA) {
-        config.warp_size = 32;  // NVIDIA CUDA uses 32-thread warps
+        config.warp_size = 32; // NVIDIA CUDA uses 32-thread warps
         std::cout << "[Search] Using CUDA backend (warpSize=32)" << std::endl;
       } else if (config.backend_type == type::BT_MPS) {
-        config.warp_size = 32;  // Apple Metal SIMD width is 32 threads
+        config.warp_size = 32; // Apple Metal SIMD width is 32 threads
         std::cout << "[Search] Using MPS backend (simd_width=32)" << std::endl;
         std::cout << "  - Apple Silicon unified memory" << std::endl;
         std::cout << "  - 32KB threadgroup memory" << std::endl;
@@ -108,22 +106,25 @@ int cython_search(yirage::kernel::Graph const *input_graph,
       } else if (config.backend_type == type::BT_ASCEND) {
         // Ascend NPU uses AI Cores, not warps
         config.warp_size = 1;
-        std::cout << "[Search] Using Ascend NPU backend (AI Core based)" << std::endl;
-        std::cout << "  - No warp concept, using AI Core parallelism" << std::endl;
+        std::cout << "[Search] Using Ascend NPU backend (AI Core based)"
+                  << std::endl;
+        std::cout << "  - No warp concept, using AI Core parallelism"
+                  << std::endl;
         std::cout << "  - Cube operations: 16x16 matrix tiles" << std::endl;
       } else if (config.backend_type == type::BT_TPU) {
-        config.warp_size = 1;  // TPU uses MXU, no warp concept
+        config.warp_size = 1; // TPU uses MXU, no warp concept
         std::cout << "[Search] Using TPU backend (MXU 128x128)" << std::endl;
         std::cout << "  - VMEM-based memory model" << std::endl;
         std::cout << "  - XLA/Pallas kernel generation" << std::endl;
       } else if (config.backend_type == type::BT_FPGA) {
-        config.warp_size = 1;  // FPGA is configurable
+        config.warp_size = 1; // FPGA is configurable
         std::cout << "[Search] Using FPGA backend (HLS-based)" << std::endl;
         std::cout << "  - DSP slices for compute" << std::endl;
         std::cout << "  - BRAM/URAM for on-chip memory" << std::endl;
       } else if (config.backend_type == type::BT_XPU) {
-        config.warp_size = 16;  // XPU sub-group is 16
-        std::cout << "[Search] Using Intel XPU backend (simd_width=16)" << std::endl;
+        config.warp_size = 16; // XPU sub-group is 16
+        std::cout << "[Search] Using Intel XPU backend (simd_width=16)"
+                  << std::endl;
         std::cout << "  - XMX (Xe Matrix eXtensions)" << std::endl;
         std::cout << "  - DPAS (Dot Product Accumulate Systolic)" << std::endl;
       } else if (config.backend_type == type::BT_CPU) {
@@ -134,12 +135,14 @@ int cython_search(yirage::kernel::Graph const *input_graph,
           config.tbop_to_explore = cpu_cfg.tbop_to_explore;
         }
         config.warp_size = 1;
-        std::cout << "[Search] Using CPU backend (SIMD + OpenMP tiling)" << std::endl;
+        std::cout << "[Search] Using CPU backend (SIMD + OpenMP tiling)"
+                  << std::endl;
         if (const char *st = std::getenv("YIRAGE_CPU_SEARCH_THREADS")) {
-          config.search_thread = static_cast<size_t>(std::max(1, std::atoi(st)));
+          config.search_thread =
+              static_cast<size_t>(std::max(1, std::atoi(st)));
         } else {
-          config.search_thread = std::max<size_t>(
-              1, std::thread::hardware_concurrency());
+          config.search_thread =
+              std::max<size_t>(1, std::thread::hardware_concurrency());
         }
         if (const char *tb = std::getenv("YIRAGE_CPU_MAX_TB_GRAPH_OP")) {
           config.max_num_threadblock_graph_op =
@@ -163,7 +166,8 @@ int cython_search(yirage::kernel::Graph const *input_graph,
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
           }
           if (s == "1" || s == "true" || s == "yes" || s == "on") {
-            // Fusion bench: GEMM + rms_matmul patterns only (skip layout explore).
+            // Fusion bench: GEMM + rms_matmul patterns only (skip layout
+            // explore).
             config.knop_to_explore = {
                 type::KN_MATMUL_OP,
                 type::KN_CUSTOMIZED_OP,
@@ -185,7 +189,8 @@ int cython_search(yirage::kernel::Graph const *input_graph,
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
           }
           if (s == "1" || s == "true" || s == "yes" || s == "on") {
-            // Serving down-proj: plain KN matmul only (no TB customized — LLM K dims explode).
+            // Serving down-proj: plain KN matmul only (no TB customized — LLM K
+            // dims explode).
             config.max_num_threadblock_graphs = 0;
             if (std::getenv("YIRAGE_CPU_MAX_KN_GRAPH_OP") == nullptr) {
               config.max_num_kernel_graph_op = 4;
@@ -200,7 +205,8 @@ int cython_search(yirage::kernel::Graph const *input_graph,
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
           }
           if (s == "1" || s == "true" || s == "yes" || s == "on") {
-            // Tractable TB-customized matmul search (no KN-only seed-verify shortcut).
+            // Tractable TB-customized matmul search (no KN-only seed-verify
+            // shortcut).
             config.max_num_threadblock_graphs = 1;
             if (std::getenv("YIRAGE_CPU_MAX_TB_GRAPH_OP") == nullptr) {
               config.max_num_threadblock_graph_op = 3;
@@ -208,15 +214,16 @@ int cython_search(yirage::kernel::Graph const *input_graph,
             if (std::getenv("YIRAGE_CPU_MAX_KN_GRAPH_OP") == nullptr) {
               config.max_num_kernel_graph_op = 4;
             }
-            config.knop_to_explore = {type::KN_MATMUL_OP, type::KN_CUSTOMIZED_OP};
+            config.knop_to_explore = {type::KN_MATMUL_OP,
+                                      type::KN_CUSTOMIZED_OP};
             config.tbop_to_explore = {type::TB_MATMUL_OP};
           }
         }
       } else {
-        config.warp_size = 1;  // other backends
+        config.warp_size = 1; // other backends
       }
     }
-    
+
     if (default_config != nullptr) {
       if (!strcmp(default_config, "attention")) {
         config.enable_attention_specific_optimization();
@@ -237,7 +244,8 @@ int cython_search(yirage::kernel::Graph const *input_graph,
     }
     if (use_formal) {
       config.verifier_type = search::VerifierType::FORMAL_VERIFIER;
-      std::cout << "[Search] Verifier: formal (YIRAGE_FORMAL_VERIFY)" << std::endl;
+      std::cout << "[Search] Verifier: formal (YIRAGE_FORMAL_VERIFY)"
+                << std::endl;
     } else {
       std::cout << "[Search] Verifier: probabilistic fingerprint (default)"
                 << std::endl;
@@ -287,8 +295,8 @@ int cython_search(yirage::kernel::Graph const *input_graph,
     }
     char const *result_filename =
         filename ? filename : "yirage_search_checkpoint.json";
-    search::KernelGraphGenerator gen(
-        *input_graph, config, result_filename, verbose);
+    search::KernelGraphGenerator gen(*input_graph, config, result_filename,
+                                     verbose);
     gen.config.show();
     gen.generate_kernel_graphs();
     int num = 0;

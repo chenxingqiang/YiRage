@@ -113,9 +113,9 @@ public:
   NKITranspileResult generate_code();
   std::optional<NKIErrorInfo> resolve_tensor_layout();
   NKICustomOPTranspileResult
-      transpile_kn_custom_op(kn::KNCustomizedOp const *op);
+  transpile_kn_custom_op(kn::KNCustomizedOp const *op);
   std::optional<NKICustomOPTranspileResult>
-      transpile_kn_op(kn::KNOperator const *op);
+  transpile_kn_op(kn::KNOperator const *op);
   NKITranspileResult transpile_ugraph();
 };
 

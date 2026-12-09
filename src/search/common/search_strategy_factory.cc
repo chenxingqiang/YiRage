@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "search/common/search_strategy.h"
 #include "type.h"
 #include <iostream>
@@ -73,8 +72,8 @@
 #endif
 
 // StableHLO/TOSA/Linalg can also use MLIR strategy when MLIR is enabled
-#if defined(YIRAGE_BACKEND_STABLEHLO_ENABLED) || \
-    defined(YIRAGE_BACKEND_TVM_ENABLED) || \
+#if defined(YIRAGE_BACKEND_STABLEHLO_ENABLED) ||                               \
+    defined(YIRAGE_BACKEND_TVM_ENABLED) ||                                     \
     defined(YIRAGE_BACKEND_IREE_ENABLED)
 #include "search/backend_strategies/mlir_strategy.h"
 #endif
@@ -146,66 +145,62 @@ create_hardware_strategy(type::BackendType backend) {
     return std::make_unique<XPUSearchStrategy>();
 #endif
 
-  // ==========================================================================
-  // MLIR Ecosystem Backends
-  // ==========================================================================
+    // ==========================================================================
+    // MLIR Ecosystem Backends
+    // ==========================================================================
 #ifdef YIRAGE_BACKEND_MLIR_ENABLED
   case type::BT_MLIR:
   case type::BT_MLIR_LLVM:
   case type::BT_MLIR_GPU:
     return std::make_unique<MLIRSearchStrategy>();
-  
-  case type::BT_MLIR_NVVM:
-    {
-      auto strategy = std::make_unique<MLIRSearchStrategy>();
-      strategy->set_target_backend(type::BT_CUDA);
-      return strategy;
-    }
-  
-  case type::BT_MLIR_ROCDL:
-    {
-      auto strategy = std::make_unique<MLIRSearchStrategy>();
-      strategy->set_target_backend(type::BT_ROCM);
-      return strategy;
-    }
-  
-  case type::BT_MLIR_SPIRV:
-    {
-      auto strategy = std::make_unique<MLIRSearchStrategy>();
-      strategy->set_target_backend(type::BT_XPU);
-      return strategy;
-    }
-  
+
+  case type::BT_MLIR_NVVM: {
+    auto strategy = std::make_unique<MLIRSearchStrategy>();
+    strategy->set_target_backend(type::BT_CUDA);
+    return strategy;
+  }
+
+  case type::BT_MLIR_ROCDL: {
+    auto strategy = std::make_unique<MLIRSearchStrategy>();
+    strategy->set_target_backend(type::BT_ROCM);
+    return strategy;
+  }
+
+  case type::BT_MLIR_SPIRV: {
+    auto strategy = std::make_unique<MLIRSearchStrategy>();
+    strategy->set_target_backend(type::BT_XPU);
+    return strategy;
+  }
+
   case type::BT_LINALG:
     return std::make_unique<LinalgSearchStrategy>();
 #endif
 
-#if defined(YIRAGE_BACKEND_STABLEHLO_ENABLED) || defined(YIRAGE_BACKEND_MLIR_ENABLED)
+#if defined(YIRAGE_BACKEND_STABLEHLO_ENABLED) ||                               \
+    defined(YIRAGE_BACKEND_MLIR_ENABLED)
   case type::BT_STABLEHLO:
   case type::BT_MHLO:
   case type::BT_XLA:
     return std::make_unique<StableHLOSearchStrategy>();
-  
+
   case type::BT_TOSA:
     return std::make_unique<TOSASearchStrategy>();
 #endif
 
 #ifdef YIRAGE_BACKEND_TVM_ENABLED
-  case type::BT_TVM:
-    {
-      auto strategy = std::make_unique<MLIRSearchStrategy>();
-      // TVM can target multiple backends
-      return strategy;
-    }
+  case type::BT_TVM: {
+    auto strategy = std::make_unique<MLIRSearchStrategy>();
+    // TVM can target multiple backends
+    return strategy;
+  }
 #endif
 
 #ifdef YIRAGE_BACKEND_IREE_ENABLED
-  case type::BT_IREE:
-    {
-      auto strategy = std::make_unique<MLIRSearchStrategy>();
-      // IREE runtime handles target selection
-      return strategy;
-    }
+  case type::BT_IREE: {
+    auto strategy = std::make_unique<MLIRSearchStrategy>();
+    // IREE runtime handles target selection
+    return strategy;
+  }
 #endif
 
   default:
@@ -216,19 +211,21 @@ create_hardware_strategy(type::BackendType backend) {
 // =============================================================================
 // Public API: Create strategy with fallback support
 // =============================================================================
-// 
+//
 // Strategy resolution order:
 //   1. For hardware backends: Create directly
-//   2. For DSL backends (TRITON, NKI): Try dedicated strategy first, fallback if unavailable
-//   3. For library backends (CUDNN, MKL, etc.): Always fallback to hardware backend
+//   2. For DSL backends (TRITON, NKI): Try dedicated strategy first, fallback
+//   if unavailable
+//   3. For library backends (CUDNN, MKL, etc.): Always fallback to hardware
+//   backend
 //
 std::unique_ptr<SearchStrategy>
 SearchStrategyFactory::create_strategy(type::BackendType backend,
-                                      SearchConfig const &config) {
+                                       SearchConfig const &config) {
   std::unique_ptr<SearchStrategy> strategy;
   type::BackendType effective_backend = backend;
   bool used_fallback = false;
-  
+
   // Case 1: Hardware backend - create directly
   if (type::is_hardware_backend(backend)) {
     strategy = create_hardware_strategy(backend);
@@ -238,17 +235,17 @@ SearchStrategyFactory::create_strategy(type::BackendType backend,
   else if (type::is_dsl_backend(backend)) {
     // First try the dedicated DSL strategy
     strategy = create_hardware_strategy(backend);
-    
+
     if (!strategy) {
       // DSL strategy not available, fallback to hardware
       type::BackendType fallback = type::get_fallback_backend(backend);
-      const char* lib_name = type::get_software_library_name(backend);
-      
-      std::cout << "[SearchStrategy] DSL backend '" 
+      const char *lib_name = type::get_software_library_name(backend);
+
+      std::cout << "[SearchStrategy] DSL backend '"
                 << (lib_name ? lib_name : "unknown")
                 << "' strategy not available, fallback to "
                 << type::backend_type_to_string(fallback) << std::endl;
-      
+
       strategy = create_hardware_strategy(fallback);
       effective_backend = fallback;
       used_fallback = true;
@@ -257,13 +254,13 @@ SearchStrategyFactory::create_strategy(type::BackendType backend,
   // Case 3: Library backend - always fallback to hardware
   else if (type::is_library_backend(backend)) {
     type::BackendType fallback = type::get_fallback_backend(backend);
-    const char* lib_name = type::get_software_library_name(backend);
-    
-    std::cout << "[SearchStrategy] Library backend '" 
-              << (lib_name ? lib_name : "unknown")
-              << "' -> using " << type::backend_type_to_string(fallback) 
-              << " hardware strategy" << std::endl;
-    
+    const char *lib_name = type::get_software_library_name(backend);
+
+    std::cout << "[SearchStrategy] Library backend '"
+              << (lib_name ? lib_name : "unknown") << "' -> using "
+              << type::backend_type_to_string(fallback) << " hardware strategy"
+              << std::endl;
+
     strategy = create_hardware_strategy(fallback);
     effective_backend = fallback;
     used_fallback = true;
@@ -272,44 +269,49 @@ SearchStrategyFactory::create_strategy(type::BackendType backend,
   else {
     type::BackendType fallback = type::get_fallback_backend(backend);
     if (fallback != type::BT_UNKNOWN) {
-      std::cerr << "[SearchStrategy] Unknown backend " << static_cast<int>(backend)
-                << ", trying fallback to " << static_cast<int>(fallback) << std::endl;
+      std::cerr << "[SearchStrategy] Unknown backend "
+                << static_cast<int>(backend) << ", trying fallback to "
+                << static_cast<int>(fallback) << std::endl;
       strategy = create_hardware_strategy(fallback);
       effective_backend = fallback;
       used_fallback = true;
     }
   }
-  
+
   // Final fallback attempt if still no strategy
   if (!strategy && effective_backend != type::BT_UNKNOWN) {
-    type::BackendType final_fallback = type::get_fallback_backend(effective_backend);
-    if (final_fallback != effective_backend && final_fallback != type::BT_UNKNOWN) {
-      std::cerr << "[SearchStrategy] Backend " << static_cast<int>(effective_backend)
-                << " not available, trying final fallback to " 
+    type::BackendType final_fallback =
+        type::get_fallback_backend(effective_backend);
+    if (final_fallback != effective_backend &&
+        final_fallback != type::BT_UNKNOWN) {
+      std::cerr << "[SearchStrategy] Backend "
+                << static_cast<int>(effective_backend)
+                << " not available, trying final fallback to "
                 << static_cast<int>(final_fallback) << std::endl;
       strategy = create_hardware_strategy(final_fallback);
       effective_backend = final_fallback;
       used_fallback = true;
     }
   }
-  
+
   if (!strategy) {
     std::cerr << "[SearchStrategy] No search strategy available for backend: "
-              << static_cast<int>(backend) 
+              << static_cast<int>(backend)
               << " (effective: " << static_cast<int>(effective_backend) << ")"
               << std::endl;
     return nullptr;
   }
 
   if (!strategy->initialize(config)) {
-    std::cerr << "[SearchStrategy] Failed to initialize search strategy" << std::endl;
+    std::cerr << "[SearchStrategy] Failed to initialize search strategy"
+              << std::endl;
     return nullptr;
   }
-  
+
   // Log successful creation with fallback info
   if (used_fallback) {
-    const char* lib_name = type::get_software_library_name(backend);
-    std::cout << "[SearchStrategy] Using " 
+    const char *lib_name = type::get_software_library_name(backend);
+    std::cout << "[SearchStrategy] Using "
               << type::backend_type_to_string(effective_backend)
               << " strategy for " << (lib_name ? lib_name : "backend")
               << " optimization" << std::endl;
@@ -378,7 +380,7 @@ static bool has_hardware_strategy(type::BackendType backend) {
     return true;
 #endif
 
-  // MLIR ecosystem
+    // MLIR ecosystem
 #ifdef YIRAGE_BACKEND_MLIR_ENABLED
   case type::BT_MLIR:
   case type::BT_MLIR_LLVM:
@@ -390,7 +392,8 @@ static bool has_hardware_strategy(type::BackendType backend) {
     return true;
 #endif
 
-#if defined(YIRAGE_BACKEND_STABLEHLO_ENABLED) || defined(YIRAGE_BACKEND_MLIR_ENABLED)
+#if defined(YIRAGE_BACKEND_STABLEHLO_ENABLED) ||                               \
+    defined(YIRAGE_BACKEND_MLIR_ENABLED)
   case type::BT_STABLEHLO:
   case type::BT_MHLO:
   case type::BT_TOSA:
@@ -421,7 +424,7 @@ bool SearchStrategyFactory::has_strategy(type::BackendType backend) {
   if (has_hardware_strategy(backend)) {
     return true;
   }
-  
+
   // Check via fallback for software backends
   if (type::is_software_backend(backend)) {
     type::BackendType fallback = type::get_fallback_backend(backend);
@@ -429,14 +432,14 @@ bool SearchStrategyFactory::has_strategy(type::BackendType backend) {
       return has_hardware_strategy(fallback);
     }
   }
-  
+
   return false;
 }
 
 // =============================================================================
 // Get the effective backend (after fallback resolution)
 // =============================================================================
-type::BackendType 
+type::BackendType
 SearchStrategyFactory::get_effective_backend(type::BackendType backend) {
   if (type::is_software_backend(backend)) {
     return type::get_fallback_backend(backend);
@@ -447,10 +450,9 @@ SearchStrategyFactory::get_effective_backend(type::BackendType backend) {
 // =============================================================================
 // Get all supported backends (including software backends via fallback)
 // =============================================================================
-std::vector<type::BackendType>
-SearchStrategyFactory::get_supported_backends() {
+std::vector<type::BackendType> SearchStrategyFactory::get_supported_backends() {
   std::vector<type::BackendType> backends;
-  
+
   // Hardware backends
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
   backends.push_back(type::BT_CUDA);
@@ -512,4 +514,3 @@ SearchStrategyFactory::get_supported_backends() {
 
 } // namespace search
 } // namespace yirage
-

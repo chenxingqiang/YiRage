@@ -60,8 +60,7 @@ STensor *Graph::pow(STensor const *input1, STensor const *input2) {
   return elementbinary(input1, input2, yirage::type::TB_POW_OP);
 }
 
-STensor Graph::elementbinary(STensor const &input1,
-                             STensor const &input2,
+STensor Graph::elementbinary(STensor const &input1, STensor const &input2,
                              yirage::type::TBOperatorType type) {
   TBOperator *op = create_elementbinary_op(input1, input2, type);
   assert(op != nullptr);
@@ -69,8 +68,7 @@ STensor Graph::elementbinary(STensor const &input1,
   return op->output_tensors[0];
 }
 
-STensor *Graph::elementbinary(STensor const *input1,
-                              STensor const *input2,
+STensor *Graph::elementbinary(STensor const *input1, STensor const *input2,
                               yirage::type::TBOperatorType type) {
   TBOperator *op = create_elementbinary_op(*input1, *input2, type);
   assert(op != nullptr);
@@ -106,8 +104,7 @@ TBOperator *Graph::create_elementbinary_op(STensor const &input1,
   }
 }
 
-TBElementBinaryOp::TBElementBinaryOp(Graph *_graph,
-                                     STensor const &input1,
+TBElementBinaryOp::TBElementBinaryOp(Graph *_graph, STensor const &input1,
                                      STensor const &input2,
                                      yirage::type::TBOperatorType _type)
     : TBOperator(_graph, _type, input1, input2) {

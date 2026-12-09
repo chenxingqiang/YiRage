@@ -106,9 +106,7 @@ public:
 
 class TBOutputOpArgs : public OpArgs {
 public:
-  TBOutputOpArgs(SymbolicDTensor dtensor,
-                 int3 output_map,
-                 int forloop_dim,
+  TBOutputOpArgs(SymbolicDTensor dtensor, int3 output_map, int forloop_dim,
                  yirage::type::TBEpilogueType epilogue);
   SymbolicDTensor dtensor;
   int3 output_map;

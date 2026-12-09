@@ -87,16 +87,14 @@ DTensor *Graph::log(DTensor const *input) {
   return elementunary(input, yirage::type::KN_LOG_OP);
 }
 
-DTensor Graph::clamp(DTensor const &input,
-                     float const &min_val,
+DTensor Graph::clamp(DTensor const &input, float const &min_val,
                      float const &max_val) {
   type::CLAMP_MIN_MAX["min_val"] = min_val;
   type::CLAMP_MIN_MAX["max_val"] = max_val;
   return elementunary_clamp(input, min_val, max_val);
 }
 
-DTensor *Graph::clamp(DTensor const *input,
-                      float const &min_val,
+DTensor *Graph::clamp(DTensor const *input, float const &min_val,
                       float const &max_val) {
   type::CLAMP_MIN_MAX["min_val"] = min_val;
   type::CLAMP_MIN_MAX["max_val"] = max_val;
@@ -104,7 +102,8 @@ DTensor *Graph::clamp(DTensor const *input,
 }
 
 DTensor Graph::mul_scalar(DTensor const &input, float const &scalar) {
-  KNOperator *op = create_elementunary_op(input, yirage::type::KN_MUL_SCALAR_OP, scalar);
+  KNOperator *op =
+      create_elementunary_op(input, yirage::type::KN_MUL_SCALAR_OP, scalar);
   assert(op != nullptr);
   operators.push_back(op);
   assert(op->output_tensors.size() == 1);
@@ -120,8 +119,7 @@ DTensor *Graph::mul_scalar(DTensor const *input, float const &scalar) {
   return &op->output_tensors[0];
 }
 
-DTensor Graph::elementunary_clamp(DTensor const &input,
-                                  float const &min_val,
+DTensor Graph::elementunary_clamp(DTensor const &input, float const &min_val,
                                   float const &max_val) {
   KNOperator *op = create_elementunary_clamp_op(input, min_val, max_val);
   assert(op != nullptr);
@@ -131,8 +129,7 @@ DTensor Graph::elementunary_clamp(DTensor const &input,
   return output;
 }
 
-DTensor *Graph::elementunary_clamp(DTensor const *input,
-                                   float const &min_val,
+DTensor *Graph::elementunary_clamp(DTensor const *input, float const &min_val,
                                    float const &max_val) {
   KNOperator *op = create_elementunary_clamp_op(*input, min_val, max_val);
   assert(op != nullptr);
@@ -184,10 +181,8 @@ KNOperator *Graph::create_elementunary_op(DTensor const &input,
   return op;
 }
 
-KNClampUnaryOp::KNClampUnaryOp(Graph *_kgraph,
-                               DTensor const &input,
-                               float min_val,
-                               float max_val)
+KNClampUnaryOp::KNClampUnaryOp(Graph *_kgraph, DTensor const &input,
+                               float min_val, float max_val)
     : KNElementUnaryOp(_kgraph, input, yirage::type::KN_CLAMP_OP, 0.0f),
       min_val(min_val), max_val(max_val) {}
 
@@ -199,8 +194,7 @@ KNClampUnaryOp::operator json() const {
               {"max_val", max_val}};
 }
 
-bool kn_operator_clamp_bounds(KNOperator const *op,
-                              float *min_val,
+bool kn_operator_clamp_bounds(KNOperator const *op, float *min_val,
                               float *max_val) {
   if (op == nullptr || op->op_type != yirage::type::KN_CLAMP_OP) {
     return false;
@@ -219,8 +213,7 @@ bool kn_operator_mul_scalar_value(KNOperator const *op, float *scalar) {
   return true;
 }
 
-KNElementUnaryOp::KNElementUnaryOp(Graph *_kgraph,
-                                   DTensor const &input,
+KNElementUnaryOp::KNElementUnaryOp(Graph *_kgraph, DTensor const &input,
                                    yirage::type::KNOperatorType type,
                                    float scalar)
     : yirage::kernel::KNOperator(_kgraph, type, input), scalar(scalar) {
@@ -249,7 +242,8 @@ KNElementUnaryOp::operator json() const {
   return j;
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNElementUnaryOp::fingerprint(void) {
   // CPU/Ascend fingerprint - simplified implementation
   return true;

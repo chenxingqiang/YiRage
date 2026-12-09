@@ -15,7 +15,9 @@
 
 #pragma once
 
-#if defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_BACKEND_USE_CUDA) ||                                        \
+    defined(YIRAGE_FINGERPRINT_USE_MACA) ||                                    \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 
 #ifdef YIRAGE_BACKEND_USE_CUDA
 #include <vector_types.h>
@@ -27,16 +29,14 @@ namespace yirage {
 namespace threadblock {
 
 CUTLASS_HOST_DEVICE
-void deserialize_elementunary_op_parameters(int const *params,
-                                            int &param_idx,
+void deserialize_elementunary_op_parameters(int const *params, int &param_idx,
                                             int &smem_offset,
                                             int &num_elements) {
   smem_offset = params[param_idx++];
   num_elements = params[param_idx++];
 }
 
-inline void serialize_elementunary_op_parameters(int *params,
-                                                 int &param_idx,
+inline void serialize_elementunary_op_parameters(int *params, int &param_idx,
                                                  int smem_offset,
                                                  int num_elements) {
   params[param_idx++] = smem_offset;

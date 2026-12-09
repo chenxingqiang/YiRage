@@ -9,19 +9,18 @@
 namespace yirage {
 namespace threadblock {
 
-template <typename OpType>
-class TBElementUnaryFingerprinter {
+template <typename OpType> class TBElementUnaryFingerprinter {
 public:
-  __device__
-  TBElementUnaryFingerprinter(FPType *input_ptr, FPType *output_ptr,
-                               int num_elements, int thread_id, int num_threads) {
+  __device__ TBElementUnaryFingerprinter(FPType *input_ptr, FPType *output_ptr,
+                                         int num_elements, int thread_id,
+                                         int num_threads) {
     for (int i = thread_id; i < num_elements; i += num_threads) {
       output_ptr[i] = OpType::apply(input_ptr[i]);
     }
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
-#endif  // YIRAGE_FINGERPRINT_USE_ROCM
+#endif // YIRAGE_FINGERPRINT_USE_ROCM

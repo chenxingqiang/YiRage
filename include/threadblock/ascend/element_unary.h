@@ -41,20 +41,15 @@ using namespace yirage::utils;
 class TBElementUnaryFingerprinter {
 public:
   ASCEND_AICORE
-  TBElementUnaryFingerprinter(TBOperatorType type,
-                              FPType *input_ptr,
-                              FPType *output_ptr,
-                              int smem_offset,
-                              int num_elements,
-                              FPType *exp_lookup_table,
-                              int thread_id,
-                              int num_threads) {
+  TBElementUnaryFingerprinter(TBOperatorType type, FPType *input_ptr,
+                              FPType *output_ptr, int smem_offset,
+                              int num_elements, FPType *exp_lookup_table,
+                              int thread_id, int num_threads) {
     // Ascend Vector unit handles element-wise operations efficiently
     DISPATCH_TBOPERATOR_TYPE(type, [&] {
       for (int i = thread_id; i < num_elements; i += num_threads) {
-        output_ptr[smem_offset + i] =
-            compute_unary_fingerprint<TB_OP_TYPE>(input_ptr[smem_offset + i],
-                                                  exp_lookup_table);
+        output_ptr[smem_offset + i] = compute_unary_fingerprint<TB_OP_TYPE>(
+            input_ptr[smem_offset + i], exp_lookup_table);
       }
     });
   }
@@ -64,4 +59,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_ASCEND
-

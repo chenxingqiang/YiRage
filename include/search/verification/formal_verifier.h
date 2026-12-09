@@ -25,9 +25,8 @@ private:
 };
 
 std::vector<std::string>
-    get_concrete_exprs(kernel::Graph const &graph,
-                       bool with_output_ops,
-                       std::unordered_set<std::string> &all_dims);
+get_concrete_exprs(kernel::Graph const &graph, bool with_output_ops,
+                   std::unordered_set<std::string> &all_dims);
 
 } // namespace search
 } // namespace yirage

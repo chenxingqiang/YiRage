@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/cuda_backend.h"
 
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
@@ -58,21 +57,13 @@ void CUDABackend::query_device_properties() {
   }
 }
 
-type::BackendType CUDABackend::get_type() const {
-  return type::BT_CUDA;
-}
+type::BackendType CUDABackend::get_type() const { return type::BT_CUDA; }
 
-std::string CUDABackend::get_name() const {
-  return "cuda";
-}
+std::string CUDABackend::get_name() const { return "cuda"; }
 
-std::string CUDABackend::get_display_name() const {
-  return "CUDA";
-}
+std::string CUDABackend::get_display_name() const { return "CUDA"; }
 
-bool CUDABackend::is_available() const {
-  return is_available_;
-}
+bool CUDABackend::is_available() const { return is_available_; }
 
 type::BackendInfo CUDABackend::get_info() const {
   type::BackendInfo info;
@@ -127,8 +118,7 @@ void *CUDABackend::allocate_memory(size_t size) {
   void *ptr = nullptr;
   cudaError_t err = cudaMalloc(&ptr, size);
   if (err != cudaSuccess) {
-    std::cerr << "CUDA malloc failed: " << cudaGetErrorString(err)
-              << std::endl;
+    std::cerr << "CUDA malloc failed: " << cudaGetErrorString(err) << std::endl;
     return nullptr;
   }
   return ptr;
@@ -161,7 +151,7 @@ bool CUDABackend::copy_to_host(void *dst, void const *src, size_t size) {
 }
 
 bool CUDABackend::copy_device_to_device(void *dst, void const *src,
-                                         size_t size) {
+                                        size_t size) {
   cudaError_t err = cudaMemcpy(dst, src, size, cudaMemcpyDeviceToDevice);
   if (err != cudaSuccess) {
     std::cerr << "CUDA device-to-device copy failed: "
@@ -171,9 +161,7 @@ bool CUDABackend::copy_device_to_device(void *dst, void const *src,
   return true;
 }
 
-void CUDABackend::synchronize() {
-  cudaDeviceSynchronize();
-}
+void CUDABackend::synchronize() { cudaDeviceSynchronize(); }
 
 size_t CUDABackend::get_max_memory() const {
   if (!is_available_) {
@@ -243,13 +231,9 @@ bool CUDABackend::set_device(int device_id) {
   return true;
 }
 
-int CUDABackend::get_device() const {
-  return current_device_;
-}
+int CUDABackend::get_device() const { return current_device_; }
 
-int CUDABackend::get_device_count() const {
-  return device_count_;
-}
+int CUDABackend::get_device_count() const { return device_count_; }
 
 // Register CUDA backend
 REGISTER_BACKEND(CUDABackend);
@@ -258,4 +242,3 @@ REGISTER_BACKEND(CUDABackend);
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDA_ENABLED
-

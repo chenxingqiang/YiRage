@@ -45,11 +45,11 @@ class KNOperator;
 
 /**
  * TileNode represents a tiled computation in the COMET tree.
- * 
+ *
  * Corresponds to T_i^j in the COMET paper, where:
  * - i is the operation index
  * - j is the tile index
- * 
+ *
  * Each TileNode has:
  * - Operation type (GEMM, Softmax, LayerNorm, etc.)
  * - Tile dimensions
@@ -59,53 +59,49 @@ class KNOperator;
  */
 struct TileNode {
   // Node identification
-  int op_index;           // Operation index in the compound op
-  int tile_index;         // Tile index within the operation
-  std::string name;       // Human-readable name
-  
+  int op_index;     // Operation index in the compound op
+  int tile_index;   // Tile index within the operation
+  std::string name; // Human-readable name
+
   // Operation info
   yirage::type::KNOperatorType op_type;
-  std::vector<int> tile_dims;  // Tile dimensions [M_tile, N_tile, K_tile]
-  
+  std::vector<int> tile_dims; // Tile dimensions [M_tile, N_tile, K_tile]
+
   // Memory staging (COMET Section IV-A)
-  yirage::type::MemoryLevel src_memory;  // Source memory level
-  yirage::type::MemoryLevel dst_memory;  // Destination memory level
-  
+  yirage::type::MemoryLevel src_memory; // Source memory level
+  yirage::type::MemoryLevel dst_memory; // Destination memory level
+
   // Collective operation (if any)
   bool has_collective;
   yirage::type::CollectiveOpType collective_type;
   yirage::type::CollectiveReduceOp collective_reduce_op;
   int collective_participants;
-  
+
   // Tree structure
   std::vector<std::shared_ptr<TileNode>> children;
-  TileNode* parent;
-  
+  TileNode *parent;
+
   // Data staging state (COMET Eq. 2)
   yirage::type::DataStagingState staging_state;
-  
+
   // Cost model attributes
-  int64_t compute_flops;       // FLOPs for this tile
-  int64_t memory_bytes;        // Memory traffic for this tile
-  double compute_latency_ns;   // Compute latency
-  double memory_latency_ns;    // Memory latency
+  int64_t compute_flops;        // FLOPs for this tile
+  int64_t memory_bytes;         // Memory traffic for this tile
+  double compute_latency_ns;    // Compute latency
+  double memory_latency_ns;     // Memory latency
   double collective_latency_ns; // Collective latency
-  
+
   TileNode()
-      : op_index(0), tile_index(0), name(""),
-        op_type(yirage::type::KN_UNKOWN),
+      : op_index(0), tile_index(0), name(""), op_type(yirage::type::KN_UNKOWN),
         src_memory(yirage::type::MEM_DRAM),
-        dst_memory(yirage::type::MEM_GLOBAL_BUFFER),
-        has_collective(false),
+        dst_memory(yirage::type::MEM_GLOBAL_BUFFER), has_collective(false),
         collective_type(yirage::type::COLL_NONE),
         collective_reduce_op(yirage::type::REDUCE_SUM),
-        collective_participants(1),
-        parent(nullptr),
-        staging_state(yirage::type::STAGE_IDLE),
-        compute_flops(0), memory_bytes(0),
-        compute_latency_ns(0), memory_latency_ns(0),
+        collective_participants(1), parent(nullptr),
+        staging_state(yirage::type::STAGE_IDLE), compute_flops(0),
+        memory_bytes(0), compute_latency_ns(0), memory_latency_ns(0),
         collective_latency_ns(0) {}
-  
+
   // JSON serialization
   operator json() const;
 };
@@ -114,7 +110,7 @@ void from_json(json const &j, TileNode &node);
 
 /**
  * CompoundGraph represents a complete compound operation.
- * 
+ *
  * This is the top-level structure for COMET's tree-based representation.
  * It contains:
  * - The root TileNode (representing the fused operation)
@@ -126,85 +122,82 @@ public:
   CompoundGraph();
   CompoundGraph(yirage::type::CompoundOpType type);
   ~CompoundGraph();
-  
+
   // Build compound operations
   void set_type(yirage::type::CompoundOpType type);
   void set_scheduling_strategy(yirage::type::SchedulingStrategy strategy);
-  
+
   // Add operations to the compound graph
   void add_tile_node(std::shared_ptr<TileNode> node);
   void set_root(std::shared_ptr<TileNode> root);
-  
+
   // Build predefined compound operations
-  void build_gemm_softmax(
-      std::vector<int> const &A_dims,
-      std::vector<int> const &B_dims,
-      std::vector<int> const &tile_dims,
-      int num_devices = 1);
-  
-  void build_gemm_layernorm(
-      std::vector<int> const &A_dims,
-      std::vector<int> const &B_dims,
-      std::vector<int> const &tile_dims,
-      int num_devices = 1);
-  
-  void build_self_attention(
-      int batch, int heads, int seq_len, int head_dim,
-      std::vector<int> const &tile_dims,
-      int num_devices = 1);
-  
-  void build_gated_mlp(
-      int batch, int seq_len, int hidden_dim, int ff_dim,
-      std::vector<int> const &tile_dims,
-      int num_devices = 1);
-  
+  void build_gemm_softmax(std::vector<int> const &A_dims,
+                          std::vector<int> const &B_dims,
+                          std::vector<int> const &tile_dims,
+                          int num_devices = 1);
+
+  void build_gemm_layernorm(std::vector<int> const &A_dims,
+                            std::vector<int> const &B_dims,
+                            std::vector<int> const &tile_dims,
+                            int num_devices = 1);
+
+  void build_self_attention(int batch, int heads, int seq_len, int head_dim,
+                            std::vector<int> const &tile_dims,
+                            int num_devices = 1);
+
+  void build_gated_mlp(int batch, int seq_len, int hidden_dim, int ff_dim,
+                       std::vector<int> const &tile_dims, int num_devices = 1);
+
   // Cost estimation (COMET Equations)
   double estimate_latency_ns() const;
   double estimate_energy_pj() const;
-  
+
   // Latency breakdown
   double get_compute_latency_ns() const;
   double get_memory_latency_ns() const;
   double get_collective_latency_ns() const;
   double get_scheduling_overhead_ns() const;
-  
+
   // Memory traffic
   int64_t get_total_memory_bytes() const;
   int64_t get_dram_traffic_bytes() const;
   int64_t get_onchip_traffic_bytes() const;
-  
+
   // Convert to/from kernel Graph
-  void lower_to_graph(Graph* graph) const;
-  static CompoundGraph lift_from_graph(Graph const* graph);
-  
+  void lower_to_graph(Graph *graph) const;
+  static CompoundGraph lift_from_graph(Graph const *graph);
+
   // Serialization
   operator json() const;
   static CompoundGraph from_json(json const &j);
-  
+
   // Getters
   yirage::type::CompoundOpType get_type() const { return compound_type; }
   yirage::type::SchedulingStrategy get_strategy() const { return strategy; }
   std::shared_ptr<TileNode> get_root() const { return root; }
-  std::vector<std::shared_ptr<TileNode>> const& get_nodes() const { return nodes; }
-  
+  std::vector<std::shared_ptr<TileNode>> const &get_nodes() const {
+    return nodes;
+  }
+
 private:
   yirage::type::CompoundOpType compound_type;
   yirage::type::SchedulingStrategy strategy;
   std::shared_ptr<TileNode> root;
   std::vector<std::shared_ptr<TileNode>> nodes;
-  
+
   // Hardware configuration for cost model
   double dram_bandwidth_gbps;
   double onchip_bandwidth_gbps;
   double peak_tflops;
   double noc_bandwidth_gbps;
   double noc_latency_ns;
-  
+
   // Helper functions
-  void compute_tile_costs(TileNode* node);
-  double compute_ramp_up_latency(TileNode* node) const;
-  double compute_steady_state_latency(TileNode* node) const;
-  double compute_ramp_down_latency(TileNode* node) const;
+  void compute_tile_costs(TileNode *node);
+  double compute_ramp_up_latency(TileNode *node) const;
+  double compute_steady_state_latency(TileNode *node) const;
+  double compute_ramp_down_latency(TileNode *node) const;
 };
 
 } // namespace kernel

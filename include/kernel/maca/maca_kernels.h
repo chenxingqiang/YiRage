@@ -13,12 +13,12 @@
  * limitations under the License.
  *
  * This file is part of YiRage (Yi Revolutionary AGile Engine)
- * 
+ *
  * MACA Fingerprint Kernels
- * 
+ *
  * Fingerprint computation kernels for MetaX MACA backend.
  * Used for verification of kernel optimizations.
- * 
+ *
  * Note: All kernels use MACA's mc* API and 64-thread warp operations.
  */
 
@@ -35,10 +35,10 @@ namespace maca {
 
 /**
  * @brief MACA fingerprint kernels for verification
- * 
+ *
  * These kernels compute fingerprints for MACA GPU operations
  * to verify correctness of optimizations.
- * 
+ *
  * All kernels are optimized for MACA's 64-thread warp architecture:
  * - Block sizes are multiples of 64
  * - Warp reductions use 6 iterations (log2(64))
@@ -60,9 +60,8 @@ namespace maca {
  * @param num_batches Number of batches
  * @return true if computation succeeded
  */
-bool compute_matmul_fingerprint(
-    void *A_ptr, void *B_ptr, void *C_ptr,
-    int m, int n, int k, int num_batches);
+bool compute_matmul_fingerprint(void *A_ptr, void *B_ptr, void *C_ptr, int m,
+                                int n, int k, int num_batches);
 
 // ============================================================
 // Element-wise Operation Fingerprints
@@ -76,10 +75,9 @@ bool compute_matmul_fingerprint(
  * @param num_elements Number of elements
  * @return true if computation succeeded
  */
-bool compute_element_unary_fingerprint(
-    type::KNOperatorType op_type,
-    void *input_ptr, void *output_ptr,
-    int num_elements);
+bool compute_element_unary_fingerprint(type::KNOperatorType op_type,
+                                       void *input_ptr, void *output_ptr,
+                                       int num_elements);
 
 /**
  * @brief Compute element-wise binary operation fingerprint
@@ -90,10 +88,9 @@ bool compute_element_unary_fingerprint(
  * @param num_elements Number of elements
  * @return true if computation succeeded
  */
-bool compute_element_binary_fingerprint(
-    type::KNOperatorType op_type,
-    void *input1_ptr, void *input2_ptr, void *output_ptr,
-    int num_elements);
+bool compute_element_binary_fingerprint(type::KNOperatorType op_type,
+                                        void *input1_ptr, void *input2_ptr,
+                                        void *output_ptr, int num_elements);
 
 // ============================================================
 // Normalization Fingerprints
@@ -108,9 +105,8 @@ bool compute_element_binary_fingerprint(
  * @param norm_size Normalization size
  * @return true if computation succeeded
  */
-bool compute_rms_norm_fingerprint(
-    void *input_ptr, void *output_ptr,
-    int num_samples, int norm_size);
+bool compute_rms_norm_fingerprint(void *input_ptr, void *output_ptr,
+                                  int num_samples, int norm_size);
 
 /**
  * @brief Compute layer normalization fingerprint
@@ -120,9 +116,8 @@ bool compute_rms_norm_fingerprint(
  * @param norm_size Normalization size
  * @return true if computation succeeded
  */
-bool compute_layer_norm_fingerprint(
-    void *input_ptr, void *output_ptr,
-    int num_samples, int norm_size);
+bool compute_layer_norm_fingerprint(void *input_ptr, void *output_ptr,
+                                    int num_samples, int norm_size);
 
 // ============================================================
 // Reduction Fingerprints
@@ -136,9 +131,8 @@ bool compute_layer_norm_fingerprint(
  * @param reduction_size Size of reduction dimension
  * @return true if computation succeeded
  */
-bool compute_reduction_fingerprint(
-    void *input_ptr, void *output_ptr,
-    int reduction_dim, int reduction_size);
+bool compute_reduction_fingerprint(void *input_ptr, void *output_ptr,
+                                   int reduction_dim, int reduction_size);
 
 /**
  * @brief Compute all-reduce fingerprint
@@ -149,9 +143,8 @@ bool compute_reduction_fingerprint(
  * @param num_devices Number of GPU devices
  * @return true if computation succeeded
  */
-bool compute_all_reduce_fingerprint(
-    void *input_ptr, void *output_ptr,
-    int num_elements, int num_devices);
+bool compute_all_reduce_fingerprint(void *input_ptr, void *output_ptr,
+                                    int num_elements, int num_devices);
 
 // ============================================================
 // Attention Fingerprints
@@ -170,10 +163,10 @@ bool compute_all_reduce_fingerprint(
  * @param causal Whether to use causal masking
  * @return true if computation succeeded
  */
-bool compute_attention_fingerprint(
-    void *Q_ptr, void *K_ptr, void *V_ptr, void *output_ptr,
-    int batch_size, int seq_len, int num_heads, int head_dim,
-    bool causal);
+bool compute_attention_fingerprint(void *Q_ptr, void *K_ptr, void *V_ptr,
+                                   void *output_ptr, int batch_size,
+                                   int seq_len, int num_heads, int head_dim,
+                                   bool causal);
 
 // ============================================================
 // Device Tensor Operations
@@ -186,9 +179,8 @@ bool compute_attention_fingerprint(
  * @param num_elements Number of elements
  * @return true if computation succeeded
  */
-bool compute_tensor_copy_fingerprint(
-    void *src_ptr, void *dst_ptr,
-    int num_elements);
+bool compute_tensor_copy_fingerprint(void *src_ptr, void *dst_ptr,
+                                     int num_elements);
 
 /**
  * @brief Compute transpose fingerprint
@@ -198,10 +190,9 @@ bool compute_tensor_copy_fingerprint(
  * @param perm Permutation indices
  * @return true if computation succeeded
  */
-bool compute_transpose_fingerprint(
-    void *input_ptr, void *output_ptr,
-    std::vector<int> const &dims,
-    std::vector<int> const &perm);
+bool compute_transpose_fingerprint(void *input_ptr, void *output_ptr,
+                                   std::vector<int> const &dims,
+                                   std::vector<int> const &perm);
 
 // ============================================================
 // Utility Functions
@@ -231,4 +222,3 @@ bool is_maca_fingerprint_initialized();
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MACA_ENABLED
-

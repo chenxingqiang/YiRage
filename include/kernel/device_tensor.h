@@ -136,15 +136,14 @@ public:
   static std::atomic<int64_t> next_guid;
 };
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(
-    DTensor, data_type, layout, num_dims, dim, guid)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DTensor, data_type, layout, num_dims, dim,
+                                   guid)
 
 } // namespace kernel
 } // namespace yirage
 
 namespace std {
-template <>
-struct hash<yirage::kernel::DTensor> {
+template <> struct hash<yirage::kernel::DTensor> {
   size_t operator()(yirage::kernel::DTensor const &) const;
 };
 }; // namespace std

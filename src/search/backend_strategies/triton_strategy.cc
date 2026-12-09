@@ -117,11 +117,11 @@ kernel::KernelConfig *TritonSearchStrategy::select_best_config(
     return nullptr;
   }
 
-  auto best_it = std::max_element(
-      candidates.begin(), candidates.end(),
-      [](CandidateConfig const &a, CandidateConfig const &b) {
-        return a.score < b.score;
-      });
+  auto best_it =
+      std::max_element(candidates.begin(), candidates.end(),
+                       [](CandidateConfig const &a, CandidateConfig const &b) {
+                         return a.score < b.score;
+                       });
 
   return best_it->config.get();
 }
@@ -157,13 +157,11 @@ TritonSearchStrategy::generate_block_size_configs(int m, int n, int k) {
   std::vector<std::tuple<int, int, int>> configs;
 
   // Common Triton block sizes
-  std::vector<std::tuple<int, int, int>> sizes = {
-      {32, 32, 32},
-      {64, 64, 32},
-      {128, 128, 32},
-      {128, 256, 64},
-      {256, 128, 64}
-  };
+  std::vector<std::tuple<int, int, int>> sizes = {{32, 32, 32},
+                                                  {64, 64, 32},
+                                                  {128, 128, 32},
+                                                  {128, 256, 64},
+                                                  {256, 128, 64}};
 
   for (auto const &size : sizes) {
     configs.push_back(size);
@@ -185,9 +183,9 @@ float TritonSearchStrategy::evaluate_block_efficiency(
   // Score based on block size balance
   int total_elements = config.block_size_m * config.block_size_n;
   int threads = config.num_warps * 32;
-  
+
   float elements_per_thread = static_cast<float>(total_elements) / threads;
-  
+
   // Optimal range: 4-16 elements per thread
   float score = 1.0f;
   if (elements_per_thread < 4.0f) {
@@ -195,7 +193,7 @@ float TritonSearchStrategy::evaluate_block_efficiency(
   } else if (elements_per_thread > 16.0f) {
     score = 16.0f / elements_per_thread;
   }
-  
+
   return score;
 }
 
@@ -219,8 +217,3 @@ bool TritonSearchStrategy::is_valid_config(
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_TRITON_ENABLED
-
-
-
-
-

@@ -15,8 +15,8 @@
 
 #pragma once
 
-#include "cutlass/cutlass.h"
 #include "config.h"
+#include "cutlass/cutlass.h"
 #include "layout.h"
 #include "type.h"
 #include <cstddef>
@@ -43,22 +43,22 @@ struct CTensor {
     using namespace yirage::type;
     size_t data_type_size = 1;
     switch (data_type) {
-      case DT_INT8: {
-        data_type_size = 1;
-        break;
-      }
-      case DT_BFLOAT16:
-      case DT_FLOAT16: {
-        data_type_size = 2;
-        break;
-      }
-      case DT_FLOAT32: {
-        data_type_size = 4;
-        break;
-      }
-      case DT_UNKNOWN:
-      default:
-        assert(false);
+    case DT_INT8: {
+      data_type_size = 1;
+      break;
+    }
+    case DT_BFLOAT16:
+    case DT_FLOAT16: {
+      data_type_size = 2;
+      break;
+    }
+    case DT_FLOAT32: {
+      data_type_size = 4;
+      break;
+    }
+    case DT_UNKNOWN:
+    default:
+      assert(false);
     }
     for (int i = 0; i < num_dims; i++) {
       num_elements *= dim[i];

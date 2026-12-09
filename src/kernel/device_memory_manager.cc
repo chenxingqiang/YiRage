@@ -15,13 +15,13 @@ using namespace yirage::config;
 DeviceMemoryManager *DeviceMemoryManager::singleton = nullptr;
 DeviceMemoryManager::DeviceMemoryManager() {
   num_gpus = 1; // Default to 1 device for non-CUDA environments
-  auto initizalize_exp_lookup_table =
-      [](FPType *table, int size, int base, int modulus) {
-        table[0] = 1;
-        for (int i = 1; i < size; ++i) {
-          table[i] = (table[i - 1] * base) % modulus;
-        }
-      };
+  auto initizalize_exp_lookup_table = [](FPType *table, int size, int base,
+                                         int modulus) {
+    table[0] = 1;
+    for (int i = 1; i < size; ++i) {
+      table[i] = (table[i - 1] * base) % modulus;
+    }
+  };
 
   auto initizalize_div_lookup_table = [](FPType *table, int size, int modulus) {
     table[0] = 1;

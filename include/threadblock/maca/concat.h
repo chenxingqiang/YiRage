@@ -35,14 +35,9 @@ using namespace yirage::type;
 class TBConcatFingerprinter {
 public:
   MACA_DEVICE
-  TBConcatFingerprinter(FPType *A_ptr,
-                        FPType *B_ptr,
-                        FPType *output_ptr,
-                        int output_num_elements,
-                        int A_concat_dim_size,
-                        int B_concat_dim_size,
-                        int inner_size,
-                        int thread_id,
+  TBConcatFingerprinter(FPType *A_ptr, FPType *B_ptr, FPType *output_ptr,
+                        int output_num_elements, int A_concat_dim_size,
+                        int B_concat_dim_size, int inner_size, int thread_id,
                         int num_threads) {
     for (int i = thread_id; i < output_num_elements; i += num_threads) {
       int inner_idx = i % inner_size;
@@ -68,4 +63,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_MACA
-

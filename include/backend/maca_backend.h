@@ -23,27 +23,27 @@
 
 // MACA native runtime API
 // Located in $MACA_PATH/include/mcr/
-#include <mcr/mc_runtime.h>
 #include <mcr/mc_common.h>
+#include <mcr/mc_runtime.h>
 
 namespace yirage {
 namespace backend {
 
 /**
  * @brief MetaX MACA GPU Backend
- * 
- * MACA (MetaX Architecture for Compute Acceleration) is MetaX's 
+ *
+ * MACA (MetaX Architecture for Compute Acceleration) is MetaX's
  * CUDA-compatible software stack for their GPU products.
- * 
+ *
  * Key features:
  * - CUDA API compatible (can compile standard .cu files)
  * - Supports FP16, FP32, BF16 compute
  * - High-bandwidth memory (HBM) support
  * - Multi-GPU support with MCCL (similar to NCCL)
- * 
+ *
  * Environment variables:
  * - MACA_HOME or MACA_PATH: Path to MACA SDK installation
- * 
+ *
  * For more info: https://developer.metax-tech.com/
  */
 class MACABackend : public BackendInterface {
@@ -88,25 +88,25 @@ public:
   int get_device_count() const override;
 
   // MACA-specific methods
-  
+
   /**
    * @brief Get the MACA SDK path
    * @return Path to MACA SDK, or empty string if not found
    */
   std::string get_maca_path() const;
-  
+
   /**
    * @brief Check if MACA SDK is properly installed
    * @return true if SDK is found and functional
    */
   bool is_sdk_available() const;
-  
+
   /**
    * @brief Get MACA driver version
    * @return Driver version string
    */
   std::string get_driver_version() const;
-  
+
   /**
    * @brief Get MACA runtime version
    * @return Runtime version string
@@ -129,4 +129,3 @@ private:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MACA_ENABLED
-

@@ -27,15 +27,11 @@ class Graph;
 class KNOperator {
 public:
   KNOperator(Graph *graph, yirage::type::KNOperatorType _type);
-  KNOperator(Graph *graph,
-             yirage::type::KNOperatorType _type,
+  KNOperator(Graph *graph, yirage::type::KNOperatorType _type,
              DTensor const &input1);
-  KNOperator(Graph *graph,
-             yirage::type::KNOperatorType _type,
-             DTensor const &input1,
-             DTensor const &input2);
-  KNOperator(Graph *graph,
-             yirage::type::KNOperatorType _type,
+  KNOperator(Graph *graph, yirage::type::KNOperatorType _type,
+             DTensor const &input1, DTensor const &input2);
+  KNOperator(Graph *graph, yirage::type::KNOperatorType _type,
              std::vector<DTensor> const &inputs);
   int get_input_dtensors(DTensor **inputs);
   int get_output_dtensors(DTensor **inputs);
@@ -56,11 +52,9 @@ public:
 
 class KNInputOp : public KNOperator {
 public:
-  KNInputOp(Graph *_graph,
-            std::vector<int> const &dims,
+  KNInputOp(Graph *_graph, std::vector<int> const &dims,
             std::vector<size_t> const &strides,
-            yirage::type::DataType data_type,
-            yirage::layout::DmemLayout layout,
+            yirage::type::DataType data_type, yirage::layout::DmemLayout layout,
             int3 input_map = {-1, -1, -1});
   ~KNInputOp();
   bool fingerprint(void);
@@ -74,8 +68,7 @@ public:
 
 class KNOutputOp : public KNOperator {
 public:
-  KNOutputOp(Graph *_graph,
-             DTensor const &A,
+  KNOutputOp(Graph *_graph, DTensor const &A,
              std::vector<size_t> const &strides,
              int3 output_map = {-1, -1, -1});
   ~KNOutputOp();

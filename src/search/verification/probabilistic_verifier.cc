@@ -37,7 +37,7 @@ OutputMatch ProbabilisticVerifier::verify(kernel::Graph const &graph) {
   // across all threads and must be serialized
   {
     std::lock_guard<std::mutex> lock(fp_mutex);
-    
+
     std::vector<kernel::DTensor> fingerprints;
 
     for (auto const &op : graph.operators) {
@@ -78,7 +78,7 @@ OutputMatch ProbabilisticVerifier::verify(kernel::Graph const &graph) {
       }
     } while (match.next());
   }
-  
+
   return OutputMatch::invalid_match();
 }
 

@@ -29,20 +29,20 @@ z3::expr TensorDimConstraint::to_z3(z3::context &c,
   }
 
   switch (type) {
-    case ConstraintType::EQUAL: {
-      return exprs[0] == exprs[1];
-    }
-    case ConstraintType::EQUAL_OR_ONE: {
-      return exprs[0] == exprs[1] || exprs[0] == 1 || exprs[1] == 1;
-    }
-    case ConstraintType::GEQ: {
-      return exprs[0] >= exprs[1];
-    }
-    case ConstraintType::LEQ: {
-      return exprs[0] <= exprs[1];
-    }
-    default:
-      assert(false && "Unsupported constraint type");
+  case ConstraintType::EQUAL: {
+    return exprs[0] == exprs[1];
+  }
+  case ConstraintType::EQUAL_OR_ONE: {
+    return exprs[0] == exprs[1] || exprs[0] == 1 || exprs[1] == 1;
+  }
+  case ConstraintType::GEQ: {
+    return exprs[0] >= exprs[1];
+  }
+  case ConstraintType::LEQ: {
+    return exprs[0] <= exprs[1];
+  }
+  default:
+    assert(false && "Unsupported constraint type");
   }
 }
 
@@ -62,7 +62,7 @@ TensorDimConstraint make_non_negative_constraint(SymbolicTensorDim dim) {
 }
 
 TensorDimConstraint
-    make_sum_leq_one_constraint(std::vector<SymbolicTensorDim> dims) {
+make_sum_leq_one_constraint(std::vector<SymbolicTensorDim> dims) {
   dims.push_back(SymbolicTensorDim(std::make_shared<TensorDimConst const>(-1)));
   std::shared_ptr<TensorDimExpr const> sum_expr = dims[0].dim_expr;
   for (size_t i = 1; i < dims.size(); ++i) {
@@ -74,7 +74,7 @@ TensorDimConstraint
 }
 
 TensorDimConstraint
-    make_sum_geq_zero_constraint(std::vector<SymbolicTensorDim> dims) {
+make_sum_geq_zero_constraint(std::vector<SymbolicTensorDim> dims) {
   assert(!dims.empty());
   std::shared_ptr<TensorDimExpr const> sum_expr = dims[0].dim_expr;
   for (size_t i = 1; i < dims.size(); ++i) {

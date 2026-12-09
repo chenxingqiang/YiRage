@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/triton_backend.h"
 
 #ifdef YIRAGE_BACKEND_TRITON_ENABLED
@@ -32,8 +31,7 @@
 namespace yirage {
 namespace backend {
 
-TritonBackend::TritonBackend()
-    : is_available_(false), compute_capability_(0) {
+TritonBackend::TritonBackend() : is_available_(false), compute_capability_(0) {
   is_available_ = check_triton_availability();
 }
 
@@ -52,21 +50,13 @@ bool TritonBackend::check_triton_availability() {
   return false;
 }
 
-type::BackendType TritonBackend::get_type() const {
-  return type::BT_TRITON;
-}
+type::BackendType TritonBackend::get_type() const { return type::BT_TRITON; }
 
-std::string TritonBackend::get_name() const {
-  return "triton";
-}
+std::string TritonBackend::get_name() const { return "triton"; }
 
-std::string TritonBackend::get_display_name() const {
-  return "Triton";
-}
+std::string TritonBackend::get_display_name() const { return "Triton"; }
 
-bool TritonBackend::is_available() const {
-  return is_available_;
-}
+bool TritonBackend::is_available() const { return is_available_; }
 
 type::BackendInfo TritonBackend::get_info() const {
   type::BackendInfo info;
@@ -87,13 +77,9 @@ std::string TritonBackend::get_compile_flags() const {
   return "-std=c++17 -O2";
 }
 
-std::vector<std::string> TritonBackend::get_include_dirs() const {
-  return {};
-}
+std::vector<std::string> TritonBackend::get_include_dirs() const { return {}; }
 
-std::vector<std::string> TritonBackend::get_library_dirs() const {
-  return {};
-}
+std::vector<std::string> TritonBackend::get_library_dirs() const { return {}; }
 
 std::vector<std::string> TritonBackend::get_link_libraries() const {
   return {"cudart", "cuda"};
@@ -151,7 +137,8 @@ void TritonBackend::synchronize() {
 
 size_t TritonBackend::get_max_memory() const {
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
-  if (!is_available_) return 0;
+  if (!is_available_)
+    return 0;
   cudaDeviceProp prop;
   cudaGetDeviceProperties(&prop, 0);
   return prop.totalGlobalMem;
@@ -162,7 +149,8 @@ size_t TritonBackend::get_max_memory() const {
 
 size_t TritonBackend::get_max_shared_memory() const {
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
-  if (!is_available_) return 0;
+  if (!is_available_)
+    return 0;
   cudaDeviceProp prop;
   cudaGetDeviceProperties(&prop, 0);
   return prop.sharedMemPerBlock;
@@ -191,7 +179,8 @@ int TritonBackend::get_compute_capability() const {
 
 int TritonBackend::get_num_compute_units() const {
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
-  if (!is_available_) return 0;
+  if (!is_available_)
+    return 0;
   cudaDeviceProp prop;
   cudaGetDeviceProperties(&prop, 0);
   return prop.multiProcessorCount;
@@ -235,4 +224,3 @@ REGISTER_BACKEND(TritonBackend);
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_TRITON_ENABLED
-

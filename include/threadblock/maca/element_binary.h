@@ -20,10 +20,10 @@
 
 #ifdef YIRAGE_FINGERPRINT_USE_MACA
 
-#include "utils/maca_helper.h"
 #include "utils/fingerprint_functions.h"
-#include <cmath>
+#include "utils/maca_helper.h"
 #include <algorithm>
+#include <cmath>
 
 #ifndef MACA_DEVICE
 #define MACA_DEVICE __device__
@@ -41,14 +41,10 @@ public:
   MACA_DEVICE
   TBElementBinaryFingerPrinter(yirage::type::TBOperatorType type,
                                FPType *div_p_lookup_table,
-                               FPType *div_q_lookup_table,
-                               FPType *input1_ptr,
-                               FPType *input2_ptr,
-                               FPType *output_ptr,
-                               int3 input1_shape,
-                               int3 input2_shape,
-                               int thread_id,
-                               int num_threads) {
+                               FPType *div_q_lookup_table, FPType *input1_ptr,
+                               FPType *input2_ptr, FPType *output_ptr,
+                               int3 input1_shape, int3 input2_shape,
+                               int thread_id, int num_threads) {
     int input1_dims[3], input2_dims[3], output_dims[3];
     input1_dims[0] = input1_shape.x;
     input1_dims[1] = input1_shape.y;
@@ -74,8 +70,8 @@ public:
       FPType x = input1_ptr[input1_idx];
       FPType y = input2_ptr[input2_idx];
       if (type == yirage::type::TB_DIV_OP) {
-        output_ptr[i] = compute_div_fingerprint(
-            x, y, div_p_lookup_table, div_q_lookup_table);
+        output_ptr[i] = compute_div_fingerprint(x, y, div_p_lookup_table,
+                                                div_q_lookup_table);
       } else if (type == yirage::type::TB_ADD_OP) {
         output_ptr[i] = compute_add_fingerprint(x, y);
       } else if (type == yirage::type::TB_MUL_OP) {
@@ -93,4 +89,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_MACA
-

@@ -31,7 +31,7 @@ TensorDimIte::TensorDimIte(std::shared_ptr<TensorDimExpr const> cond,
     : cond(cond), true_case(true_case), false_case(false_case) {}
 
 std::shared_ptr<TensorDimVar const>
-    dim_expr_make_var(tensor_dim_var_index_t index, TensorDimVarType type) {
+dim_expr_make_var(tensor_dim_var_index_t index, TensorDimVarType type) {
   return std::make_shared<TensorDimVar const>(index, type);
 }
 
@@ -40,33 +40,33 @@ std::shared_ptr<TensorDimConst const> dim_expr_make_const(int value) {
 }
 
 std::shared_ptr<TensorDimAdd const>
-    dim_expr_make_add(std::shared_ptr<TensorDimExpr const> lhs,
-                      std::shared_ptr<TensorDimExpr const> rhs) {
+dim_expr_make_add(std::shared_ptr<TensorDimExpr const> lhs,
+                  std::shared_ptr<TensorDimExpr const> rhs) {
   return std::make_shared<TensorDimAdd const>(lhs, rhs);
 }
 
 std::shared_ptr<TensorDimMul const>
-    dim_expr_make_mul(std::shared_ptr<TensorDimExpr const> lhs,
-                      std::shared_ptr<TensorDimExpr const> rhs) {
+dim_expr_make_mul(std::shared_ptr<TensorDimExpr const> lhs,
+                  std::shared_ptr<TensorDimExpr const> rhs) {
   return std::make_shared<TensorDimMul const>(lhs, rhs);
 }
 
 std::shared_ptr<TensorDimDiv const>
-    dim_expr_make_div(std::shared_ptr<TensorDimExpr const> lhs,
-                      std::shared_ptr<TensorDimExpr const> rhs) {
+dim_expr_make_div(std::shared_ptr<TensorDimExpr const> lhs,
+                  std::shared_ptr<TensorDimExpr const> rhs) {
   return std::make_shared<TensorDimDiv const>(lhs, rhs);
 }
 
 std::shared_ptr<TensorDimPow const>
-    dim_expr_make_pow(std::shared_ptr<TensorDimExpr const> base,
-                      std::shared_ptr<TensorDimExpr const> exp) {
+dim_expr_make_pow(std::shared_ptr<TensorDimExpr const> base,
+                  std::shared_ptr<TensorDimExpr const> exp) {
   return std::make_shared<TensorDimPow const>(base, exp);
 }
 
 std::shared_ptr<TensorDimIte const>
-    dim_expr_make_ite(std::shared_ptr<TensorDimExpr const> cond,
-                      std::shared_ptr<TensorDimExpr const> true_case,
-                      std::shared_ptr<TensorDimExpr const> false_case) {
+dim_expr_make_ite(std::shared_ptr<TensorDimExpr const> cond,
+                  std::shared_ptr<TensorDimExpr const> true_case,
+                  std::shared_ptr<TensorDimExpr const> false_case) {
   return std::make_shared<TensorDimIte const>(cond, true_case, false_case);
 }
 
@@ -109,61 +109,33 @@ int TensorDimIte::get_value(DimVarAssignments const &assignments) const {
   }
 }
 
-bool TensorDimExpr::is_var() const {
-  return false;
-}
+bool TensorDimExpr::is_var() const { return false; }
 
-bool TensorDimExpr::is_const() const {
-  return false;
-}
+bool TensorDimExpr::is_const() const { return false; }
 
-bool TensorDimExpr::is_add() const {
-  return false;
-}
+bool TensorDimExpr::is_add() const { return false; }
 
-bool TensorDimExpr::is_mul() const {
-  return false;
-}
+bool TensorDimExpr::is_mul() const { return false; }
 
-bool TensorDimExpr::is_div() const {
-  return false;
-}
+bool TensorDimExpr::is_div() const { return false; }
 
-bool TensorDimExpr::is_pow() const {
-  return false;
-}
+bool TensorDimExpr::is_pow() const { return false; }
 
-bool TensorDimExpr::is_ite() const {
-  return false;
-}
+bool TensorDimExpr::is_ite() const { return false; }
 
-bool TensorDimVar::is_var() const {
-  return true;
-}
+bool TensorDimVar::is_var() const { return true; }
 
-bool TensorDimConst::is_const() const {
-  return true;
-}
+bool TensorDimConst::is_const() const { return true; }
 
-bool TensorDimAdd::is_add() const {
-  return true;
-}
+bool TensorDimAdd::is_add() const { return true; }
 
-bool TensorDimMul::is_mul() const {
-  return true;
-}
+bool TensorDimMul::is_mul() const { return true; }
 
-bool TensorDimDiv::is_div() const {
-  return true;
-}
+bool TensorDimDiv::is_div() const { return true; }
 
-bool TensorDimPow::is_pow() const {
-  return true;
-}
+bool TensorDimPow::is_pow() const { return true; }
 
-bool TensorDimIte::is_ite() const {
-  return true;
-}
+bool TensorDimIte::is_ite() const { return true; }
 
 TensorDimVar::operator json() const {
   return json{{"opt", "var"}, {"index", index}, {"type", type}};
@@ -309,8 +281,7 @@ bool TensorDimIte::same_expr_as(
          false_case->same_expr_as(other_ite->false_case);
 }
 
-z3::expr TensorDimVar::to_z3(z3::context &c,
-                             DimVarAssignments const &assign,
+z3::expr TensorDimVar::to_z3(z3::context &c, DimVarAssignments const &assign,
                              bool log_scaled) const {
   if (assign.has_assignment(index)) {
     if (type == TensorDimVarType::BOOL) {
@@ -332,8 +303,7 @@ z3::expr TensorDimVar::to_z3(z3::context &c,
   }
 }
 
-z3::expr TensorDimConst::to_z3(z3::context &c,
-                               DimVarAssignments const &assign,
+z3::expr TensorDimConst::to_z3(z3::context &c, DimVarAssignments const &assign,
                                bool log_scaled) const {
   if (log_scaled) {
     int log_scaled_value = std::ceil(std::log2(value));
@@ -342,8 +312,7 @@ z3::expr TensorDimConst::to_z3(z3::context &c,
   return c.int_val(value);
 }
 
-z3::expr TensorDimAdd::to_z3(z3::context &c,
-                             DimVarAssignments const &assign,
+z3::expr TensorDimAdd::to_z3(z3::context &c, DimVarAssignments const &assign,
                              bool log_scaled) const {
   if (log_scaled) {
     assert(false &&
@@ -352,8 +321,7 @@ z3::expr TensorDimAdd::to_z3(z3::context &c,
   return lhs->to_z3(c, assign, log_scaled) + rhs->to_z3(c, assign, log_scaled);
 }
 
-z3::expr TensorDimMul::to_z3(z3::context &c,
-                             DimVarAssignments const &assign,
+z3::expr TensorDimMul::to_z3(z3::context &c, DimVarAssignments const &assign,
                              bool log_scaled) const {
   if (log_scaled) {
     return lhs->to_z3(c, assign, log_scaled) +
@@ -362,8 +330,7 @@ z3::expr TensorDimMul::to_z3(z3::context &c,
   return lhs->to_z3(c, assign, log_scaled) * rhs->to_z3(c, assign, log_scaled);
 }
 
-z3::expr TensorDimDiv::to_z3(z3::context &c,
-                             DimVarAssignments const &assign,
+z3::expr TensorDimDiv::to_z3(z3::context &c, DimVarAssignments const &assign,
                              bool log_scaled) const {
   if (log_scaled) {
     return lhs->to_z3(c, assign, log_scaled) -
@@ -372,8 +339,7 @@ z3::expr TensorDimDiv::to_z3(z3::context &c,
   return lhs->to_z3(c, assign, log_scaled) / rhs->to_z3(c, assign, log_scaled);
 }
 
-z3::expr TensorDimPow::to_z3(z3::context &c,
-                             DimVarAssignments const &assign,
+z3::expr TensorDimPow::to_z3(z3::context &c, DimVarAssignments const &assign,
                              bool log_scaled) const {
   if (log_scaled) {
     return base->to_z3(c, assign, log_scaled) * exp->to_z3(c, assign, false);
@@ -381,8 +347,7 @@ z3::expr TensorDimPow::to_z3(z3::context &c,
   assert(false && "Power is only supported in log-scaled expr");
 }
 
-z3::expr TensorDimIte::to_z3(z3::context &c,
-                             DimVarAssignments const &assign,
+z3::expr TensorDimIte::to_z3(z3::context &c, DimVarAssignments const &assign,
                              bool log_scaled) const {
   return z3::ite(cond->to_z3(c, assign, log_scaled) == 1,
                  true_case->to_z3(c, assign, log_scaled),
@@ -396,9 +361,7 @@ std::string TensorDimVar::to_string() const {
   return "var_" + std::to_string(index);
 }
 
-std::string TensorDimConst::to_string() const {
-  return std::to_string(value);
-}
+std::string TensorDimConst::to_string() const { return std::to_string(value); }
 
 std::string TensorDimAdd::to_string() const {
   return "(" + lhs->to_string() + " + " + rhs->to_string() + ")";

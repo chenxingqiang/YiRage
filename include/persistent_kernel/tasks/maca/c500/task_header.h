@@ -45,7 +45,7 @@ constexpr int C500_WARP_SIZE = 64;
 constexpr int C500_WARPS_PER_BLOCK = 4;
 constexpr int C500_SHARED_MEM_KB = 64;
 
-constexpr const char* C500_KERNEL_SOURCE = R"(
+constexpr const char *C500_KERNEL_SOURCE = R"(
 // =============================================================================
 // MetaX C500 Optimized Kernels
 // CRITICAL: warp_size = 64, NOT 32!
@@ -356,7 +356,7 @@ __global__ void softmax_c500(
 }
 )";
 
-}  // namespace c500
-}  // namespace maca
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace c500
+} // namespace maca
+} // namespace persistent_kernel
+} // namespace yirage

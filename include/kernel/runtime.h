@@ -29,8 +29,7 @@ struct IODesc {
     NVSHMEMMallocTensor,
     ShuffledTorchTensor
   };
-  IODesc(IOType _type,
-         std::string _name,
+  IODesc(IOType _type, std::string _name,
          yirage::kernel::DTensor const &_tensor,
          void *_torch_data_ptr = nullptr);
   IOType type;

@@ -78,8 +78,7 @@ int Graph::get_num_output_dtensors() const {
 }
 
 int Graph::get_input_dtensor_shape_and_stride(DTensor const *input,
-                                              int *strides,
-                                              int *dims) const {
+                                              int *strides, int *dims) const {
   for (auto const &op : this->operators) {
     if (op == input->owner_op) {
       assert(op->op_type == yirage::type::KN_INPUT_OP &&
@@ -207,247 +206,237 @@ void from_json(json const &j, Graph &g) {
     type::KNOperatorType op_type;
     jop.at("op_type").get_to(op_type);
     switch (op_type) {
-      case type::KNOperatorType::KN_INPUT_OP: {
-        int num_dim, dim[yirage::config::MAX_TENSOR_DIMS];
-        type::DataType data_type;
-        layout::DmemLayout layout;
-        std::vector<size_t> input_strides;
+    case type::KNOperatorType::KN_INPUT_OP: {
+      int num_dim, dim[yirage::config::MAX_TENSOR_DIMS];
+      type::DataType data_type;
+      layout::DmemLayout layout;
+      std::vector<size_t> input_strides;
+      size_t guidO;
+      jop.at("output_tensors")[0].at("num_dims").get_to(num_dim);
+      jop.at("output_tensors")[0].at("dim").get_to(dim);
+      jop.at("input_strides").get_to(input_strides);
+      jop.at("output_tensors")[0].at("data_type").get_to(data_type);
+      jop.at("output_tensors")[0].at("layout").get_to(layout);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      std::vector<int> dims = to_vector(num_dim, dim);
+      DTensor const &output =
+          g.new_input(dims, input_strides, data_type, layout);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_OUTPUT_OP: {
+      size_t guid;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      std::vector<size_t> output_strides;
+      jop.at("output_strides").get_to(output_strides);
+      g.mark_output(get_tensor_from_guid(guid), output_strides);
+      break;
+    }
+    case type::KNOperatorType::KN_MATMUL_OP: {
+      size_t guidA, guidB, guidO;
+      jop.at("input_tensors")[0].at("guid").get_to(guidA);
+      jop.at("input_tensors")[1].at("guid").get_to(guidB);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      DTensor const &output =
+          g.matmul(get_tensor_from_guid(guidA), get_tensor_from_guid(guidB));
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_EXP_OP:
+    case type::KNOperatorType::KN_SQUARE_OP:
+    case type::KNOperatorType::KN_SQRT_OP:
+    case type::KNOperatorType::KN_SILU_OP:
+    case type::KNOperatorType::KN_GELU_OP:
+    case type::KNOperatorType::KN_RELU_OP: {
+      size_t guid, guidO;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      DTensor const &output =
+          g.elementunary(get_tensor_from_guid(guid), op_type);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_CLAMP_OP: {
+      size_t guid, guidO;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      DTensor const &output = g.elementunary_clamp(
+          get_tensor_from_guid(guid), type::CLAMP_MIN_MAX["min_val"],
+          type::CLAMP_MIN_MAX["max_val"]);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_MUL_SCALAR_OP: {
+      size_t guid, guidO;
+      float scalar = 0.0f;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      if (jop.contains("scalar")) {
+        jop.at("scalar").get_to(scalar);
+      }
+      DTensor const &output = g.mul_scalar(get_tensor_from_guid(guid), scalar);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_DIV_OP:
+    case type::KNOperatorType::KN_ADD_OP:
+    case type::KNOperatorType::KN_SUB_OP:
+    case type::KNOperatorType::KN_MUL_OP:
+    case type::KNOperatorType::KN_POW_OP: {
+      size_t guidA, guidB, guidO;
+      jop.at("input_tensors")[0].at("guid").get_to(guidA);
+      jop.at("input_tensors")[1].at("guid").get_to(guidB);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      DTensor const &output = g.elementbinary(
+          get_tensor_from_guid(guidA), get_tensor_from_guid(guidB), op_type);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_REDUCTION_0_OP:
+    case type::KNOperatorType::KN_REDUCTION_1_OP:
+    case type::KNOperatorType::KN_REDUCTION_2_OP: {
+      size_t guid, guidO;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      DTensor const &output =
+          g.reduction(get_tensor_from_guid(guid),
+                      op_type - type::KNOperatorType::KN_REDUCTION_0_OP);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_RMS_NORM_OP: {
+      size_t guid, guidO;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      std::vector<int> normalized_shape;
+      if (jop.contains("normalized_shape")) {
+        jop.at("normalized_shape").get_to(normalized_shape);
+      } else {
+        // Backward compat: derive from the input tensor's last dimension.
+        DTensor const &input = get_tensor_from_guid(guid);
+        normalized_shape.push_back(input.dim[input.num_dims - 1]);
+      }
+      DTensor const &output =
+          g.rms_norm(get_tensor_from_guid(guid), normalized_shape);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_CONCAT_0_OP:
+    case type::KNOperatorType::KN_CONCAT_1_OP:
+    case type::KNOperatorType::KN_CONCAT_2_OP: {
+      size_t guidA, guidB, guidO;
+      int concat_dim;
+      jop.at("input_tensors")[0].at("guid").get_to(guidA);
+      jop.at("input_tensors")[1].at("guid").get_to(guidB);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      if (jop.contains("concat_dim")) {
+        jop.at("concat_dim").get_to(concat_dim);
+      } else {
+        concat_dim = (int)op_type - (int)type::KNOperatorType::KN_CONCAT_0_OP;
+      }
+      DTensor const &output = g.concat(get_tensor_from_guid(guidA),
+                                       get_tensor_from_guid(guidB), concat_dim);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_SPLIT_0_OP:
+    case type::KNOperatorType::KN_SPLIT_1_OP:
+    case type::KNOperatorType::KN_SPLIT_2_OP: {
+      size_t guid;
+      int split_size, split_dim;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      jop.at("split_size").get_to(split_size);
+      if (jop.contains("split_dim")) {
+        jop.at("split_dim").get_to(split_dim);
+      } else {
+        split_dim = (int)op_type - (int)type::KNOperatorType::KN_SPLIT_0_OP;
+      }
+      std::vector<DTensor> outputs =
+          g.split(get_tensor_from_guid(guid), split_size, split_dim);
+      for (size_t i = 0; i < outputs.size(); ++i) {
         size_t guidO;
-        jop.at("output_tensors")[0].at("num_dims").get_to(num_dim);
-        jop.at("output_tensors")[0].at("dim").get_to(dim);
-        jop.at("input_strides").get_to(input_strides);
-        jop.at("output_tensors")[0].at("data_type").get_to(data_type);
-        jop.at("output_tensors")[0].at("layout").get_to(layout);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        std::vector<int> dims = to_vector(num_dim, dim);
-        DTensor const &output =
-            g.new_input(dims, input_strides, data_type, layout);
-        guid_mapping[output.guid] = guidO;
-        break;
+        jop.at("output_tensors")[i].at("guid").get_to(guidO);
+        guid_mapping[outputs[i].guid] = guidO;
       }
-      case type::KNOperatorType::KN_OUTPUT_OP: {
+      break;
+    }
+    case type::KNOperatorType::KN_CHUNK_0_OP:
+    case type::KNOperatorType::KN_CHUNK_1_OP:
+    case type::KNOperatorType::KN_CHUNK_2_OP: {
+      size_t guid;
+      int chunk_size, chunk_dim;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      jop.at("chunk_size").get_to(chunk_size);
+      if (jop.contains("chunk_dim")) {
+        jop.at("chunk_dim").get_to(chunk_dim);
+      } else {
+        chunk_dim = (int)op_type - (int)type::KNOperatorType::KN_CHUNK_0_OP;
+      }
+      std::vector<DTensor> outputs =
+          g.chunk(get_tensor_from_guid(guid), chunk_size, chunk_dim);
+      for (size_t i = 0; i < outputs.size(); ++i) {
+        size_t guidO;
+        jop.at("output_tensors")[i].at("guid").get_to(guidO);
+        guid_mapping[outputs[i].guid] = guidO;
+      }
+      break;
+    }
+    case type::KNOperatorType::KN_TRANSPOSE_01_OP: {
+      size_t guid, guidO;
+      jop.at("input_tensors")[0].at("guid").get_to(guid);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      DTensor const &output = g.transpose01(get_tensor_from_guid(guid));
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_CONV2D_OP: {
+      size_t guid_in, guid_w, guidO;
+      int stride_h, stride_w, padding_h, padding_w, dilation_h, dilation_w;
+      int groups = 1;
+      jop.at("input_tensors")[0].at("guid").get_to(guid_in);
+      jop.at("input_tensors")[1].at("guid").get_to(guid_w);
+      jop.at("output_tensors")[0].at("guid").get_to(guidO);
+      jop.at("stride_h").get_to(stride_h);
+      jop.at("stride_w").get_to(stride_w);
+      jop.at("padding_h").get_to(padding_h);
+      jop.at("padding_w").get_to(padding_w);
+      jop.at("dilation_h").get_to(dilation_h);
+      jop.at("dilation_w").get_to(dilation_w);
+      if (jop.contains("groups")) {
+        jop.at("groups").get_to(groups);
+      }
+      DTensor const &output = g.conv2d(
+          get_tensor_from_guid(guid_in), get_tensor_from_guid(guid_w), stride_h,
+          stride_w, padding_h, padding_w, dilation_h, dilation_w, groups);
+      guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_CUSTOMIZED_OP: {
+      std::vector<DTensor> inputs;
+      for (auto const &jinput : jop.at("input_tensors")) {
         size_t guid;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        std::vector<size_t> output_strides;
-        jop.at("output_strides").get_to(output_strides);
-        g.mark_output(get_tensor_from_guid(guid), output_strides);
-        break;
+        jinput.at("guid").get_to(guid);
+        inputs.push_back(get_tensor_from_guid(guid));
       }
-      case type::KNOperatorType::KN_MATMUL_OP: {
-        size_t guidA, guidB, guidO;
-        jop.at("input_tensors")[0].at("guid").get_to(guidA);
-        jop.at("input_tensors")[1].at("guid").get_to(guidB);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        DTensor const &output =
-            g.matmul(get_tensor_from_guid(guidA), get_tensor_from_guid(guidB));
-        guid_mapping[output.guid] = guidO;
-        break;
-      }
-      case type::KNOperatorType::KN_EXP_OP:
-      case type::KNOperatorType::KN_SQUARE_OP:
-      case type::KNOperatorType::KN_SQRT_OP:
-      case type::KNOperatorType::KN_SILU_OP:
-      case type::KNOperatorType::KN_GELU_OP:
-      case type::KNOperatorType::KN_RELU_OP: {
-        size_t guid, guidO;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        DTensor const &output =
-            g.elementunary(get_tensor_from_guid(guid), op_type);
-        guid_mapping[output.guid] = guidO;
-        break;
-      }
-      case type::KNOperatorType::KN_CLAMP_OP: {
-        size_t guid, guidO;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        DTensor const &output =
-            g.elementunary_clamp(get_tensor_from_guid(guid),
-                                 type::CLAMP_MIN_MAX["min_val"],
-                                 type::CLAMP_MIN_MAX["max_val"]);
-        guid_mapping[output.guid] = guidO;
-        break;
-      }
-      case type::KNOperatorType::KN_MUL_SCALAR_OP: {
-        size_t guid, guidO;
-        float scalar = 0.0f;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        if (jop.contains("scalar")) {
-          jop.at("scalar").get_to(scalar);
+      threadblock::Graph bgraph;
+      from_json(jop.at("bgraph"), bgraph);
+      for (size_t i = 0; i < bgraph.operators.size(); ++i) {
+        if (bgraph.operators[i]->op_type == type::TB_INPUT_OP) {
+          static_cast<threadblock::TBInputOp *>(bgraph.operators[i])->dtensor =
+              inputs[i];
         }
-        DTensor const &output =
-            g.mul_scalar(get_tensor_from_guid(guid), scalar);
-        guid_mapping[output.guid] = guidO;
-        break;
       }
-      case type::KNOperatorType::KN_DIV_OP:
-      case type::KNOperatorType::KN_ADD_OP:
-      case type::KNOperatorType::KN_SUB_OP:
-      case type::KNOperatorType::KN_MUL_OP:
-      case type::KNOperatorType::KN_POW_OP: {
-        size_t guidA, guidB, guidO;
-        jop.at("input_tensors")[0].at("guid").get_to(guidA);
-        jop.at("input_tensors")[1].at("guid").get_to(guidB);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        DTensor const &output = g.elementbinary(
-            get_tensor_from_guid(guidA), get_tensor_from_guid(guidB), op_type);
-        guid_mapping[output.guid] = guidO;
-        break;
+      std::vector<DTensor> outputs = g.customized(inputs, bgraph);
+      for (size_t i = 0; i < outputs.size(); ++i) {
+        size_t guidO;
+        jop.at("output_tensors")[i].at("guid").get_to(guidO);
+        guid_mapping[outputs[i].guid] = guidO;
       }
-      case type::KNOperatorType::KN_REDUCTION_0_OP:
-      case type::KNOperatorType::KN_REDUCTION_1_OP:
-      case type::KNOperatorType::KN_REDUCTION_2_OP: {
-        size_t guid, guidO;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        DTensor const &output =
-            g.reduction(get_tensor_from_guid(guid),
-                        op_type - type::KNOperatorType::KN_REDUCTION_0_OP);
-        guid_mapping[output.guid] = guidO;
-        break;
-      }
-      case type::KNOperatorType::KN_RMS_NORM_OP: {
-        size_t guid, guidO;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        std::vector<int> normalized_shape;
-        if (jop.contains("normalized_shape")) {
-          jop.at("normalized_shape").get_to(normalized_shape);
-        } else {
-          // Backward compat: derive from the input tensor's last dimension.
-          DTensor const &input = get_tensor_from_guid(guid);
-          normalized_shape.push_back(input.dim[input.num_dims - 1]);
-        }
-        DTensor const &output =
-            g.rms_norm(get_tensor_from_guid(guid), normalized_shape);
-        guid_mapping[output.guid] = guidO;
-        break;
-      }
-      case type::KNOperatorType::KN_CONCAT_0_OP:
-      case type::KNOperatorType::KN_CONCAT_1_OP:
-      case type::KNOperatorType::KN_CONCAT_2_OP: {
-        size_t guidA, guidB, guidO;
-        int concat_dim;
-        jop.at("input_tensors")[0].at("guid").get_to(guidA);
-        jop.at("input_tensors")[1].at("guid").get_to(guidB);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        if (jop.contains("concat_dim")) {
-          jop.at("concat_dim").get_to(concat_dim);
-        } else {
-          concat_dim =
-              (int)op_type - (int)type::KNOperatorType::KN_CONCAT_0_OP;
-        }
-        DTensor const &output = g.concat(get_tensor_from_guid(guidA),
-                                         get_tensor_from_guid(guidB),
-                                         concat_dim);
-        guid_mapping[output.guid] = guidO;
-        break;
-      }
-      case type::KNOperatorType::KN_SPLIT_0_OP:
-      case type::KNOperatorType::KN_SPLIT_1_OP:
-      case type::KNOperatorType::KN_SPLIT_2_OP: {
-        size_t guid;
-        int split_size, split_dim;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        jop.at("split_size").get_to(split_size);
-        if (jop.contains("split_dim")) {
-          jop.at("split_dim").get_to(split_dim);
-        } else {
-          split_dim = (int)op_type - (int)type::KNOperatorType::KN_SPLIT_0_OP;
-        }
-        std::vector<DTensor> outputs =
-            g.split(get_tensor_from_guid(guid), split_size, split_dim);
-        for (size_t i = 0; i < outputs.size(); ++i) {
-          size_t guidO;
-          jop.at("output_tensors")[i].at("guid").get_to(guidO);
-          guid_mapping[outputs[i].guid] = guidO;
-        }
-        break;
-      }
-      case type::KNOperatorType::KN_CHUNK_0_OP:
-      case type::KNOperatorType::KN_CHUNK_1_OP:
-      case type::KNOperatorType::KN_CHUNK_2_OP: {
-        size_t guid;
-        int chunk_size, chunk_dim;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        jop.at("chunk_size").get_to(chunk_size);
-        if (jop.contains("chunk_dim")) {
-          jop.at("chunk_dim").get_to(chunk_dim);
-        } else {
-          chunk_dim = (int)op_type - (int)type::KNOperatorType::KN_CHUNK_0_OP;
-        }
-        std::vector<DTensor> outputs =
-            g.chunk(get_tensor_from_guid(guid), chunk_size, chunk_dim);
-        for (size_t i = 0; i < outputs.size(); ++i) {
-          size_t guidO;
-          jop.at("output_tensors")[i].at("guid").get_to(guidO);
-          guid_mapping[outputs[i].guid] = guidO;
-        }
-        break;
-      }
-      case type::KNOperatorType::KN_TRANSPOSE_01_OP: {
-        size_t guid, guidO;
-        jop.at("input_tensors")[0].at("guid").get_to(guid);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        DTensor const &output = g.transpose01(get_tensor_from_guid(guid));
-        guid_mapping[output.guid] = guidO;
-        break;
-      }
-      case type::KNOperatorType::KN_CONV2D_OP: {
-        size_t guid_in, guid_w, guidO;
-        int stride_h, stride_w, padding_h, padding_w, dilation_h, dilation_w;
-        int groups = 1;
-        jop.at("input_tensors")[0].at("guid").get_to(guid_in);
-        jop.at("input_tensors")[1].at("guid").get_to(guid_w);
-        jop.at("output_tensors")[0].at("guid").get_to(guidO);
-        jop.at("stride_h").get_to(stride_h);
-        jop.at("stride_w").get_to(stride_w);
-        jop.at("padding_h").get_to(padding_h);
-        jop.at("padding_w").get_to(padding_w);
-        jop.at("dilation_h").get_to(dilation_h);
-        jop.at("dilation_w").get_to(dilation_w);
-        if (jop.contains("groups")) {
-          jop.at("groups").get_to(groups);
-        }
-        DTensor const &output = g.conv2d(get_tensor_from_guid(guid_in),
-                                         get_tensor_from_guid(guid_w),
-                                         stride_h,
-                                         stride_w,
-                                         padding_h,
-                                         padding_w,
-                                         dilation_h,
-                                         dilation_w,
-                                         groups);
-        guid_mapping[output.guid] = guidO;
-        break;
-      }
-      case type::KNOperatorType::KN_CUSTOMIZED_OP: {
-        std::vector<DTensor> inputs;
-        for (auto const &jinput : jop.at("input_tensors")) {
-          size_t guid;
-          jinput.at("guid").get_to(guid);
-          inputs.push_back(get_tensor_from_guid(guid));
-        }
-        threadblock::Graph bgraph;
-        from_json(jop.at("bgraph"), bgraph);
-        for (size_t i = 0; i < bgraph.operators.size(); ++i) {
-          if (bgraph.operators[i]->op_type == type::TB_INPUT_OP) {
-            static_cast<threadblock::TBInputOp *>(bgraph.operators[i])
-                ->dtensor = inputs[i];
-          }
-        }
-        std::vector<DTensor> outputs = g.customized(inputs, bgraph);
-        for (size_t i = 0; i < outputs.size(); ++i) {
-          size_t guidO;
-          jop.at("output_tensors")[i].at("guid").get_to(guidO);
-          guid_mapping[outputs[i].guid] = guidO;
-        }
 
-        break;
-      }
-      default:
-        assert(false && "Cannot deserialize this operator");
+      break;
+    }
+    default:
+      assert(false && "Cannot deserialize this operator");
     }
   }
 }
@@ -464,12 +453,10 @@ size_t Graph::get_owner_independent_hash() const {
 
 // Persistent kernel functions
 using namespace yirage::runtime;
-void Graph::attach_torch_tensor(DTensor const *input,
-                                void *torch_data_ptr,
+void Graph::attach_torch_tensor(DTensor const *input, void *torch_data_ptr,
                                 char const *name) {
-  io_config.emplace(
-      input->guid,
-      IODesc(IODesc::TorchTensor, std::string(name), *input, torch_data_ptr));
+  io_config.emplace(input->guid, IODesc(IODesc::TorchTensor, std::string(name),
+                                        *input, torch_data_ptr));
 }
 
 void Graph::attach_cuda_tensor(DTensor const *input, char const *name) {
@@ -478,15 +465,12 @@ void Graph::attach_cuda_tensor(DTensor const *input, char const *name) {
 }
 
 void Graph::attach_nvshmem_tensor(DTensor const *input, char const *name) {
-  io_config.emplace(
-      input->guid,
-      IODesc(IODesc::NVSHMEMMallocTensor, std::string(name), *input));
+  io_config.emplace(input->guid, IODesc(IODesc::NVSHMEMMallocTensor,
+                                        std::string(name), *input));
 }
 
-DTensor *Graph::fuse_tensors(std::vector<DTensor const *> inputs,
-                             int fused_dim,
-                             int num_groups,
-                             char const *name) {
+DTensor *Graph::fuse_tensors(std::vector<DTensor const *> inputs, int fused_dim,
+                             int num_groups, char const *name) {
   // Currently assert that we fuse along the 0-th dim (for weights)
   assert(fused_dim == 0);
   assert(inputs.size() > 0);
@@ -525,8 +509,7 @@ DTensor *Graph::fuse_tensors(std::vector<DTensor const *> inputs,
 }
 
 DTensor *Graph::shuffle_tensors(std::vector<DTensor const *> inputs,
-                                int shuffled_dim,
-                                int num_groups,
+                                int shuffled_dim, int num_groups,
                                 char const *name) {
   // Currently assert that we shuffle along the 0-th dim (for weights)
   assert(shuffled_dim == 0);

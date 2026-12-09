@@ -63,8 +63,7 @@ DTensor *Graph::pow(DTensor const *input1, DTensor const *input2) {
   return elementbinary(input1, input2, yirage::type::KN_POW_OP);
 }
 
-DTensor Graph::elementbinary(DTensor const &input1,
-                             DTensor const &input2,
+DTensor Graph::elementbinary(DTensor const &input1, DTensor const &input2,
                              yirage::type::KNOperatorType type) {
   KNOperator *op = create_elementbinary_op(input1, input2, type);
   assert(op != nullptr);
@@ -74,8 +73,7 @@ DTensor Graph::elementbinary(DTensor const &input1,
   return output;
 }
 
-DTensor *Graph::elementbinary(DTensor const *input1,
-                              DTensor const *input2,
+DTensor *Graph::elementbinary(DTensor const *input1, DTensor const *input2,
                               yirage::type::KNOperatorType type) {
   DTensor output = elementbinary(*input1, *input2, type);
   return &(output.owner_op->output_tensors[0]);
@@ -107,8 +105,7 @@ KNOperator *Graph::create_elementbinary_op(DTensor const &input1,
   return op;
 }
 
-KNElementBinaryOp::KNElementBinaryOp(Graph *_kgraph,
-                                     DTensor const &input1,
+KNElementBinaryOp::KNElementBinaryOp(Graph *_kgraph, DTensor const &input1,
                                      DTensor const &input2,
                                      yirage::type::KNOperatorType type)
     : yirage::kernel::KNOperator(_kgraph, type, input1, input2) {
@@ -142,7 +139,8 @@ KNElementBinaryOp::operator json() const {
               {"output_tensors", output_tensors}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNElementBinaryOp::fingerprint(void) {
   // CPU/Ascend fingerprint simplified
   return true;

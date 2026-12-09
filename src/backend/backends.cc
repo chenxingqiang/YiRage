@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/backends.h"
 #include <iostream>
 
@@ -35,7 +34,7 @@ void initialize_backends() {
     return;
   }
   initialized = true;
-  
+
   // Manually register all backends
   register_all_backends();
 }
@@ -43,20 +42,20 @@ void initialize_backends() {
 std::vector<std::string> get_available_backend_names() {
   // Ensure backends are initialized
   initialize_backends();
-  
+
   auto &registry = BackendRegistry::get_instance();
   auto types = registry.get_available_backends();
-  
+
   std::vector<std::string> names;
   names.reserve(types.size());
-  
+
   for (auto const &type : types) {
     auto *backend = registry.get_backend(type);
     if (backend) {
       names.push_back(backend->get_name());
     }
   }
-  
+
   return names;
 }
 
@@ -83,4 +82,3 @@ BackendInterface *get_backend_by_name(std::string const &name) {
 
 } // namespace backend
 } // namespace yirage
-

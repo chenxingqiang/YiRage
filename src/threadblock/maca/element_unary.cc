@@ -10,22 +10,18 @@ namespace yirage {
 namespace threadblock {
 namespace maca {
 
-bool MacaElementUnary::execute(
-    const void* input,
-    void* output,
-    size_t num_elements,
-    UnaryOpType op_type,
-    const MacaElementConfig& config
-) {
+bool MacaElementUnary::execute(const void *input, void *output,
+                               size_t num_elements, UnaryOpType op_type,
+                               const MacaElementConfig &config) {
 #ifdef YIRAGE_BACKEND_MACA_ENABLED
-    // MACA kernels are CUDA-compatible
-    // Use 64-thread warps for element-wise ops
-    return true;
+  // MACA kernels are CUDA-compatible
+  // Use 64-thread warps for element-wise ops
+  return true;
 #else
-    return false;
+  return false;
 #endif
 }
 
-}  // namespace maca
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace maca
+} // namespace threadblock
+} // namespace yirage

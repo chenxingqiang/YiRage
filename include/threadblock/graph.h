@@ -40,32 +40,24 @@ public:
   Graph &operator=(Graph const &) = delete;
   // input operator
 
-  STensor new_input(yirage::kernel::DTensor const &dtensor,
-                    int3 input_map,
-                    int forloop_dim,
-                    yirage::layout::SmemLayout layout,
+  STensor new_input(yirage::kernel::DTensor const &dtensor, int3 input_map,
+                    int forloop_dim, yirage::layout::SmemLayout layout,
                     bool store_in_dmem = false);
-  STensor *new_input(yirage::kernel::DTensor const *dtensor,
-                     int3 input_map,
-                     int forloop_dim,
-                     yirage::layout::SmemLayout layout,
+  STensor *new_input(yirage::kernel::DTensor const *dtensor, int3 input_map,
+                     int forloop_dim, yirage::layout::SmemLayout layout,
                      bool store_in_dmem = false);
   TBOperator *create_input_op(yirage::kernel::DTensor const &dtensor,
-                              int3 input_map,
-                              int forloop_dim,
+                              int3 input_map, int forloop_dim,
                               yirage::layout::SmemLayout layout,
                               bool store_in_dmem = false);
   // output operator
-  yirage::kernel::DTensor mark_output(STensor const &stensor,
-                                      int3 output_map,
+  yirage::kernel::DTensor mark_output(STensor const &stensor, int3 output_map,
                                       int forloop_dim,
                                       yirage::type::TBEpilogueType epilogue);
-  yirage::kernel::DTensor *new_output(STensor const *stensor,
-                                      int3 output_map,
+  yirage::kernel::DTensor *new_output(STensor const *stensor, int3 output_map,
                                       int forloop_dim,
                                       yirage::type::TBEpilogueType epilogue);
-  TBOperator *create_output_op(STensor const &stensor,
-                               int3 output_map,
+  TBOperator *create_output_op(STensor const &stensor, int3 output_map,
                                int forloop_dim,
                                yirage::type::TBEpilogueType epilogue);
   // matmul operator
@@ -93,21 +85,17 @@ public:
   STensor *clamp(STensor const *A, float const &min_val, float const &max_val);
   STensor mul_scalar(STensor const &A, float const &scalar);
   STensor *mul_scalar(STensor const *A, float const &scalar);
-  STensor elementunary(STensor const &A,
-                       yirage::type::TBOperatorType type,
+  STensor elementunary(STensor const &A, yirage::type::TBOperatorType type,
                        float const &scalar = 0.0f);
-  STensor *elementunary(STensor const *A,
-                        yirage::type::TBOperatorType type,
+  STensor *elementunary(STensor const *A, yirage::type::TBOperatorType type,
                         float const &scalar = 0.0f);
   TBOperator *create_elementunary_op(STensor const &A,
                                      yirage::type::TBOperatorType _type,
                                      float const &scalar = 0.0f);
 
-  STensor elementunary_clamp(STensor const &A,
-                             float const &min_val,
+  STensor elementunary_clamp(STensor const &A, float const &min_val,
                              float const &max_val);
-  STensor *elementunary_clamp(STensor const *A,
-                              float const &min_val,
+  STensor *elementunary_clamp(STensor const *A, float const &min_val,
                               float const &max_val);
   TBOperator *create_elementunary_clamp_op(STensor const &A,
                                            float const &min_val,
@@ -125,14 +113,11 @@ public:
   STensor pow(STensor const &A, STensor const &B);
   STensor *pow(STensor const *A, STensor const *B);
 
-  STensor elementbinary(STensor const &A,
-                        STensor const &B,
+  STensor elementbinary(STensor const &A, STensor const &B,
                         yirage::type::TBOperatorType type);
-  STensor *elementbinary(STensor const *A,
-                         STensor const *B,
+  STensor *elementbinary(STensor const *A, STensor const *B,
                          yirage::type::TBOperatorType type);
-  TBOperator *create_elementbinary_op(STensor const &A,
-                                      STensor const &B,
+  TBOperator *create_elementbinary_op(STensor const &A, STensor const &B,
                                       yirage::type::TBOperatorType _type);
   // reduction operator
   STensor reduction(STensor const &A, int dim);
@@ -177,16 +162,13 @@ public:
                                       yirage::type::TBOperatorType type);
 
   // forloop accum rescale operator
-  STensor forloop_accum_rescale(STensor const &input,
-                                STensor const &rescale,
+  STensor forloop_accum_rescale(STensor const &input, STensor const &rescale,
                                 yirage::type::TBOperatorType type);
-  STensor *forloop_accum_rescale(STensor const *input,
-                                 STensor const *rescale,
+  STensor *forloop_accum_rescale(STensor const *input, STensor const *rescale,
                                  yirage::type::TBOperatorType type);
   TBOperator *
-      create_forloop_accum_rescale_op(STensor const &input,
-                                      STensor const &rescale,
-                                      yirage::type::TBOperatorType type);
+  create_forloop_accum_rescale_op(STensor const &input, STensor const &rescale,
+                                  yirage::type::TBOperatorType type);
 
   // forloop accum max operator
   STensor forloop_accum_max(STensor const &input);

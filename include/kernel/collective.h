@@ -33,15 +33,13 @@ namespace kernel {
 
 /**
  * AllGather collective operation.
- * 
+ *
  * Gathers data from all participants and distributes the complete result
  * to all participants. Output size = input_size * num_participants.
  */
 class KNAllGatherOp : public yirage::kernel::KNOperator {
 public:
-  KNAllGatherOp(Graph *_graph, 
-                DTensor const &input, 
-                int num_participants,
+  KNAllGatherOp(Graph *_graph, DTensor const &input, int num_participants,
                 int gather_dim);
   ~KNAllGatherOp();
   bool fingerprint(void) override;
@@ -49,24 +47,22 @@ public:
   operator json() const override;
 
 public:
-  int num_participants;  // Number of devices participating
-  int gather_dim;        // Dimension to gather along
+  int num_participants; // Number of devices participating
+  int gather_dim;       // Dimension to gather along
 };
 
 void from_json(json const &j, KNAllGatherOp &op);
 
 /**
  * ReduceScatter collective operation.
- * 
+ *
  * Reduces data across all participants and scatters the result.
  * Each participant gets a portion of the reduced result.
  * Output size = input_size / num_participants.
  */
 class KNReduceScatterOp : public yirage::kernel::KNOperator {
 public:
-  KNReduceScatterOp(Graph *_graph,
-                    DTensor const &input,
-                    int num_participants,
+  KNReduceScatterOp(Graph *_graph, DTensor const &input, int num_participants,
                     int scatter_dim,
                     yirage::type::CollectiveReduceOp reduce_op);
   ~KNReduceScatterOp();
@@ -84,14 +80,12 @@ void from_json(json const &j, KNReduceScatterOp &op);
 
 /**
  * Broadcast collective operation.
- * 
+ *
  * Broadcasts data from one source to all other participants.
  */
 class KNBroadcastOp : public yirage::kernel::KNOperator {
 public:
-  KNBroadcastOp(Graph *_graph,
-                DTensor const &input,
-                int num_participants,
+  KNBroadcastOp(Graph *_graph, DTensor const &input, int num_participants,
                 int source_rank);
   ~KNBroadcastOp();
   bool fingerprint(void) override;
@@ -100,7 +94,7 @@ public:
 
 public:
   int num_participants;
-  int source_rank;  // Source device for broadcast
+  int source_rank; // Source device for broadcast
 };
 
 void from_json(json const &j, KNBroadcastOp &op);
@@ -110,9 +104,7 @@ void from_json(json const &j, KNBroadcastOp &op);
  */
 class KNP2PSendOp : public yirage::kernel::KNOperator {
 public:
-  KNP2PSendOp(Graph *_graph,
-              DTensor const &input,
-              int dest_rank);
+  KNP2PSendOp(Graph *_graph, DTensor const &input, int dest_rank);
   ~KNP2PSendOp();
   bool fingerprint(void) override;
 
@@ -129,10 +121,8 @@ void from_json(json const &j, KNP2PSendOp &op);
  */
 class KNP2PRecvOp : public yirage::kernel::KNOperator {
 public:
-  KNP2PRecvOp(Graph *_graph,
-              std::vector<int> const &dims,
-              yirage::type::DataType dtype,
-              int source_rank);
+  KNP2PRecvOp(Graph *_graph, std::vector<int> const &dims,
+              yirage::type::DataType dtype, int source_rank);
   ~KNP2PRecvOp();
   bool fingerprint(void) override;
 
