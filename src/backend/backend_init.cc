@@ -29,7 +29,8 @@
 #include "backend/ascend_backend.h"
 #endif
 
-#if defined(YIRAGE_BACKEND_CUDNN_ENABLED) && defined(YIRAGE_BACKEND_CUDA_ENABLED)
+#if defined(YIRAGE_BACKEND_CUDNN_ENABLED) &&                                   \
+    defined(YIRAGE_BACKEND_CUDA_ENABLED)
 #include "backend/cudnn_backend.h"
 #endif
 
@@ -88,7 +89,8 @@ void register_all_backends() {
   registry.register_backend(std::make_unique<NKIBackend>());
 #endif
 
-#if defined(YIRAGE_BACKEND_CUDNN_ENABLED) && defined(YIRAGE_BACKEND_CUDA_ENABLED)
+#if defined(YIRAGE_BACKEND_CUDNN_ENABLED) &&                                   \
+    defined(YIRAGE_BACKEND_CUDA_ENABLED)
   registry.register_backend(std::make_unique<CUDNNBackend>());
 #endif
 

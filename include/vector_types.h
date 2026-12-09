@@ -29,8 +29,11 @@
 #include <mcr/mc_runtime_api.h>
 
 #elif defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_BACKEND_CUDA_ENABLED)
-// NVIDIA CUDA - native vector types
-#include <vector_types.h>
+// NVIDIA CUDA - native vector types.
+// Do not include <vector_types.h> here: this header has the same name, and
+// the project include directory is searched first, so that include resolves
+// to this file and dim3/int3 stay undefined on the host compiler.
+#include <cuda_runtime.h>
 
 #elif defined(YIRAGE_BACKEND_ROCM_ENABLED)
 // AMD ROCm/HIP - provides CUDA-compatible vector types

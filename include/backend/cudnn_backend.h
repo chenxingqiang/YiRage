@@ -22,7 +22,8 @@
 // CUDNNBackend extends CUDABackend. Both compile macros must be set;
 // defining only YIRAGE_BACKEND_CUDNN_ENABLED leaves CUDABackend incomplete
 // and the registration unique_ptr conversion fails.
-#if defined(YIRAGE_BACKEND_CUDNN_ENABLED) && defined(YIRAGE_BACKEND_CUDA_ENABLED)
+#if defined(YIRAGE_BACKEND_CUDNN_ENABLED) &&                                   \
+    defined(YIRAGE_BACKEND_CUDA_ENABLED)
 
 #include "backend/cuda_backend.h"
 

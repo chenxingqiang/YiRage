@@ -102,9 +102,15 @@ jobs:
           (cd src/search/verification/formal_verifier_equiv && \
             cargo build --release --target-dir ../../../../build/formal_verifier)
 
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install Python dependencies (CPU)
         run: |
           python3 -m pip install --upgrade pip
+          # accelforge depends on hwcomponents, which requires Python >= 3.12.
           python3 -m pip install z3-solver numpy graphviz tqdm accelforge "ray>=2.55" pybind11
           python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
