@@ -91,6 +91,96 @@ def test_negative_extend_lens_rejected(serving):
         serving.build_sglang_rf_step_meta(extend_lens=[0, -2])
 
 
+def test_sglang_step_meta_keeps_engine_extras_across_kv_and_radix(serving):
+    """KV and Radix attaches must not drop the engine's step extras.
+
+    ``extras=`` is how a plugin passes SM quota and notes beside ForwardBatch
+    fields. A rebuild that only keeps the paged/radix payload would schedule
+    capsules with the default SM budget and lose ``slot_mapping``.
+    """
+    base_sglang = {"req_pool": [4, 5], "note": "base"}
+    base = {
+        "page_size": 8,
+        "extras": {"sglang": dict(base_sglang), "from_base": "keep"},
+    }
+    caller_extras = {
+        "total_sms": 32,
+        "reserved_aux_sms": 4,
+        "note": "engine",
+        "slot_mapping": [100, 116],
+        "paged_kv_indptr": [99],
+    }
+    enabled = ["mlp_layer_0"]
+    meta = serving.build_sglang_rf_step_meta(
+        base,
+        block_tables=[[1, 2, 3, -1], [4, -1, -1, -1]],
+        seq_lens=[20, 16],
+        extend_lens=[0, 3],
+        page_size=16,
+        enabled=enabled,
+        sm_budget=0,
+        extras=caller_extras,
+    )
+
+    assert meta["page_size"] == 16
+    assert meta["sm_budget"] == 0
+    assert meta["enabled"] == {"mlp_layer_0"}
+    enabled.append("mlp_layer_1")
+    assert meta["enabled"] == {"mlp_layer_0"}
+    np.testing.assert_array_equal(meta["radix_hit_mask"], [True, False])
+    assert meta["extras"]["radix_hit"]["all_hit"] is False
+    assert meta["extras"]["from_base"] == "keep"
+    assert meta["extras"]["note"] == "engine"
+    assert meta["extras"]["total_sms"] == 32
+    assert meta["extras"]["reserved_aux_sms"] == 4
+    assert meta["extras"]["sglang"]["req_pool"] == [4, 5]
+    assert meta["extras"]["sglang"]["note"] == "base"
+    assert meta["extras"]["sglang"]["extend_lens"] == [0, 3]
+    assert base["extras"]["sglang"] == base_sglang
+    assert caller_extras["paged_kv_indptr"] == [99]
+
+    paged = meta["extras"]["paged_kv"]
+    assert paged["paged_kv_indptr"] == [0, 2, 3]
+    assert paged["paged_kv_indices"] == [1, 2, 4]
+    assert paged["paged_kv_last_page_len"] == [4, 16]
+    assert paged["page_size"] == 16
+    assert meta["extras"]["page_size"] == 16
+    np.testing.assert_array_equal(meta["extras"]["paged_kv_indptr"], [0, 2, 3])
+    np.testing.assert_array_equal(paged["slot_mapping"], [100, 116])
+
+
+def test_sglang_step_meta_rejects_partial_or_mismatched_batch(serving):
+    """A half-built ForwardBatch must not invent KV or a short Radix mask."""
+    tables_only = serving.build_sglang_rf_step_meta(
+        block_tables=[[1, 2, -1]],
+        extend_lens=[1],
+        sm_budget=0,
+    )
+    assert "paged_kv" not in tables_only["extras"]
+    assert tables_only["sm_budget"] == 0
+    np.testing.assert_array_equal(tables_only["radix_hit_mask"], [False])
+
+    lens_only = serving.build_sglang_rf_step_meta(seq_lens=[16, 16], extend_lens=[0, 2])
+    assert "paged_kv" not in lens_only["extras"]
+    np.testing.assert_array_equal(lens_only["radix_hit_mask"], [True, False])
+
+    empty_enabled = serving.build_sglang_rf_step_meta(extend_lens=[1], enabled=[])
+    assert empty_enabled["enabled"] == set()
+
+    with pytest.raises(ValueError, match="radix_hit_mask length"):
+        serving.build_sglang_rf_step_meta(
+            seq_lens=[16, 16],
+            radix_hit_mask=[True],
+        )
+    with pytest.raises(ValueError, match="needs >="):
+        serving.build_sglang_rf_step_meta(
+            block_tables=[[1, -1]],
+            seq_lens=[48],
+            extend_lens=[1],
+            page_size=16,
+        )
+
+
 def test_all_zero_extend_lens_are_all_hit(serving, torch):
     extend_seq_lens = [0, 0, 0]
     mask = serving.radix_hit_mask_from_sglang_extend_lens(extend_seq_lens)
