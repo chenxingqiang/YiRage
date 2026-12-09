@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from serving_test_utils import serving
 from test_runtime_fusion_s36_serving_dashboard import _synthetic_combined_for_dashboard
 
@@ -111,3 +113,59 @@ def test_sglang_sm_budget_same_seed_is_deterministic(serving):
         for token_id in row:
             assert type(token_id) is int
             assert 0 <= token_id < vocab
+
+
+def _valid_s49_sm_budget_report() -> dict:
+    return {
+        "version": "s49",
+        "functional_chain": "chain_d_sglang_generation_sm_budget",
+        "parity_ok": True,
+        "token_match_ok": True,
+        "sm_skip_observed": True,
+        "sm_run_observed": True,
+        "decode_steps": 2,
+        "step_sm_budget": [0, 64],
+        "step_used_rf": [False, True],
+        "step_parity_ok": [True, True],
+        "step_token_match_ok": [True, True],
+        "engine_token_ids": [[1], [2]],
+        "hybrid_token_ids": [[1], [2]],
+    }
+
+
+def test_sglang_sm_budget_validator_accepts_complete_report(serving):
+    serving.validate_sglang_sm_budget_generation(_valid_s49_sm_budget_report())
+
+
+def test_sglang_sm_budget_validator_rejects_gate_flags(serving):
+    cases = (
+        ("version", "s48", "version must be s49"),
+        ("functional_chain", "chain_d_sglang_forward_batch_generation", "functional_chain must be"),
+        ("parity_ok", False, "parity/token match failed"),
+        ("token_match_ok", False, "parity/token match failed"),
+        ("sm_skip_observed", False, "both skip and run"),
+        ("sm_run_observed", False, "both skip and run"),
+    )
+    for key, value, match in cases:
+        payload = _valid_s49_sm_budget_report()
+        payload[key] = value
+        with pytest.raises(ValueError, match=match):
+            serving.validate_sglang_sm_budget_generation(payload)
+
+
+def test_sglang_sm_budget_validator_rejects_truncated_steps_and_hidden_failures(serving):
+    """Aggregate success must not hide a short trace or a failed step."""
+    short = _valid_s49_sm_budget_report()
+    short["engine_token_ids"] = [[1]]
+    with pytest.raises(ValueError, match="engine_token_ids length 1 != decode_steps 2"):
+        serving.validate_sglang_sm_budget_generation(short)
+
+    hidden_parity = _valid_s49_sm_budget_report()
+    hidden_parity["step_parity_ok"] = [True, False]
+    with pytest.raises(ValueError, match="step_parity_ok contains a failure"):
+        serving.validate_sglang_sm_budget_generation(hidden_parity)
+
+    hidden_token = _valid_s49_sm_budget_report()
+    hidden_token["step_token_match_ok"] = [False, True]
+    with pytest.raises(ValueError, match="step_token_match_ok contains a failure"):
+        serving.validate_sglang_sm_budget_generation(hidden_token)
