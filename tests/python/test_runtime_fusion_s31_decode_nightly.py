@@ -104,6 +104,47 @@ def test_run_serving_qwen_decode_bench_archive_quick(yirage_serving):
     assert payload["version"] == "s31"
 
 
+def test_decode_archive_loader_rejects_non_object(tmp_path, serving):
+    from yirage.serving.decode_bench_archive import load_serving_qwen_decode_bench_archive
+
+    path = tmp_path / "decode.json"
+    path.write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="JSON object"):
+        load_serving_qwen_decode_bench_archive(path)
+    path.write_text('"s31"', encoding="utf-8")
+    with pytest.raises(ValueError, match="JSON object"):
+        load_serving_qwen_decode_bench_archive(path)
+
+    payload = _synthetic_decode_archive()
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    loaded = load_serving_qwen_decode_bench_archive(path)
+    assert loaded["serving_qwen_decode_bench"] is True
+    assert loaded["rows"][1]["name"] == "yirage_rf_decode_step"
+
+
+def test_decode_archive_rejects_speedup_and_row_shape(serving):
+    from yirage.serving.decode_bench_archive import validate_serving_qwen_decode_bench_archive
+
+    validate = validate_serving_qwen_decode_bench_archive
+
+    zero = _synthetic_decode_archive()
+    zero["speedup_yirage_vs_native"] = 0
+    assert "speedup_yirage_vs_native must be a positive number" in validate(zero)
+    negative = _synthetic_decode_archive()
+    negative["speedup_yirage_vs_native"] = -0.2
+    assert "speedup_yirage_vs_native must be a positive number" in validate(negative)
+    text = _synthetic_decode_archive()
+    text["speedup_yirage_vs_native"] = "1.05"
+    assert "speedup_yirage_vs_native must be a positive number" in validate(text)
+
+    short = _synthetic_decode_archive()
+    short["rows"] = [{"name": "native_decode_step"}]
+    assert "rows must contain native + yirage decode bench entries" in validate(short)
+    unnamed = _synthetic_decode_archive()
+    unnamed["rows"] = [{"name": "yirage_rf_decode_step"}, {"name": "other"}]
+    assert "rows missing native_decode_step" in validate(unnamed)
+
+
 def test_decode_archive_validator_rejects_failed_parity(serving):
     from copy import deepcopy
 
