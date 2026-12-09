@@ -725,6 +725,26 @@ def _linux_cpu_blas_link_args(yirage_path: str) -> list:
     return []
 
 
+def _vendor_prefix(kind):
+    """Root of cutlass or json, containing ``include/``.
+
+    Submodule gitlinks are not committed, so CMake FetchContent under
+    ``build/_deps`` is the checkout used by a clean source build.
+    """
+    local = path.join(yirage_path, "deps", kind)
+    if path.isdir(path.join(local, "include")) and os.listdir(path.join(local, "include")):
+        return local
+    fetched = {
+        "cutlass": "build/_deps/yirage_cutlass-src",
+        "json": "build/_deps/nlohmann_json-src",
+    }.get(kind)
+    if fetched:
+        alt = path.join(yirage_path, fetched)
+        if path.isdir(path.join(alt, "include")):
+            return alt
+    return local
+
+
 def config_cython():
     sys_cflags = sysconfig.get_config_var("CFLAGS")
     try:
@@ -754,9 +774,9 @@ def config_cython():
                     [pyx_src],
                     include_dirs=[
                         path.join(yirage_path, "include"),
-                        path.join(yirage_path, "deps", "json", "include"),
-                        path.join(yirage_path, "deps", "cutlass", "include"),
-                        path.join(yirage_path, "deps", "cutlass", "tools", "util", "include"),
+                        path.join(_vendor_prefix("json"), "include"),
+                        path.join(_vendor_prefix("cutlass"), "include"),
+                        path.join(_vendor_prefix("cutlass"), "tools", "util", "include"),
                         path.join(yirage_path, "build", "abstract_subexpr", "release"),
                         path.join(yirage_path, "build", "formal_verifier", "release"),
                         path.join(z3_path, "include"),
@@ -1061,9 +1081,17 @@ INCLUDE_BASE = "python/yirage/include"
 @contextmanager
 def copy_include():
     if not path.exists(INCLUDE_BASE):
-        src_dirs = ["deps/cutlass/include", "deps/json/include"]
-        for src_dir in src_dirs:
-            shutil.copytree(src_dir, path.join(INCLUDE_BASE, src_dir))
+        src_dirs = {
+            "deps/cutlass/include": path.join(_vendor_prefix("cutlass"), "include"),
+            "deps/json/include": path.join(_vendor_prefix("json"), "include"),
+        }
+        for dest_rel, src_dir in src_dirs.items():
+            if not path.isdir(src_dir):
+                raise FileNotFoundError(
+                    f"Missing {dest_rel}. Expected a submodule checkout or "
+                    "CMake FetchContent output under build/_deps."
+                )
+            shutil.copytree(src_dir, path.join(INCLUDE_BASE, dest_rel))
         # copy include/transpiler/runtime/*
         # to python/yirage/include/transpiler/runtime/*
         # instead of python/yirage/include/include/transpiler/runtime/*
