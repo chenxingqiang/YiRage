@@ -57,4 +57,28 @@ jobs:
           PYTHONPATH: python:tests/python
         run: |
           python3 -m pytest tests/python/test_runtime_fusion_s32_engine_g1_regression.py -v --tb=short
-          python3 benchmark/serving_engine_g1_regression.py --quick --json
+          # This job does not build yirage.core. The torch bench imports the
+          # package the same way the pytest fixture does when the native
+          # module is absent, then runs the quick regression.
+          python3 - <<'PY'
+          import sys
+          import types
+          from pathlib import Path
+
+          root = Path(".").resolve()
+          for path in (root / "python", root / "tests" / "python", root):
+              entry = str(path)
+              if entry not in sys.path:
+                  sys.path.insert(0, entry)
+          yirage_dir = root / "python" / "yirage"
+          try:
+              import yirage  # noqa: F401
+          except ImportError:
+              stub = types.ModuleType("yirage")
+              stub.__path__ = [str(yirage_dir)]
+              stub.__version__ = "ci"
+              sys.modules["yirage"] = stub
+          import runpy
+          sys.argv = ["benchmark/serving_engine_g1_regression.py", "--quick", "--json"]
+          runpy.run_path("benchmark/serving_engine_g1_regression.py", run_name="__main__")
+          PY
