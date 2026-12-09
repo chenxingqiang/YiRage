@@ -40,7 +40,8 @@ jobs:
           python3 -m pip install --upgrade pip
           # pytest is on PyPI. --index-url replaces that index, and the
           # PyTorch CPU wheel index does not host pytest.
-          python3 -m pip install pytest
+          # Serving imports numpy directly. The CPU torch index does not install it.
+          python3 -m pip install pytest numpy
           python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: S32 G1 regression pytest + bench CLI

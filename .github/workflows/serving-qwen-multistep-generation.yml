@@ -36,7 +36,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install pytest transformers
+          python3 -m pip install pytest numpy transformers
           python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: S33 contract pytest (no slow)

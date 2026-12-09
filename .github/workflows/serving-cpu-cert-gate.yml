@@ -38,7 +38,8 @@ jobs:
           # pytest lives on PyPI. `--index-url` replaces that index, and the
           # PyTorch CPU wheel index does not host pytest, so the gate exited
           # here before any cert test (Actions run 44114956773).
-          python3 -m pip install pytest
+          # Serving imports numpy directly. The CPU torch index does not install it.
+          python3 -m pip install pytest numpy
           python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Install vLLM CPU wheel + transformers

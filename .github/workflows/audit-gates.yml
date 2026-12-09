@@ -19,7 +19,7 @@ jobs:
       - name: Install test dependencies
         run: |
           python -m pip install -U pip
-          python -m pip install pytest
+          python -m pip install pytest numpy
           python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
       - name: Run release-gate contracts
         env:
@@ -45,7 +45,7 @@ jobs:
           YIRAGE_BACKEND: cpu
           PYTHONPATH: python:tests/python
         run: |
-          python -m pip install -U pip pytest
+          python -m pip install -U pip pytest numpy
           python -m pip install torch
           python scripts/check_backend_matrix.py
           python -m pytest -q tests/python/test_audit_release_gates.py
