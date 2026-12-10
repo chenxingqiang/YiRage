@@ -44,10 +44,8 @@ namespace kernel {
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
 __global__ void compute_customizedop_fingerprint(
-    yirage::threadblock::NewKernelParams new_params,
-    int forloop_range,
-    char *dmem_fp_ptr,
-    char *stensor_fp_base_ptr,
+    yirage::threadblock::NewKernelParams new_params, int forloop_range,
+    char *dmem_fp_ptr, char *stensor_fp_base_ptr,
     yirage::type::FPType *exp_lookup_table,
     yirage::type::FPType *div_p_lookup_table,
     yirage::type::FPType *div_q_lookup_table,
@@ -79,407 +77,313 @@ __global__ void compute_customizedop_fingerprint(
         skip_operator_after_forloop_accum = true;
       }
       switch (new_params.operator_types[op]) {
-        case yirage::type::TB_INPUT_OP: {
+      case yirage::type::TB_INPUT_OP: {
+        yirage::type::FPType *dtensor_ptr =
+            (yirage::type::FPType *)(dmem_fp_ptr +
+                                     new_params.dmem_input_offsets[op]);
+        int3 input_matrix_row_offset_block_stride;
+        int3 input_matrix_column_offset_block_stride;
+        int input_matrix_row_offset_forloop_stride;
+        int input_matrix_column_offset_forloop_stride;
+        int3 global_offset_block_stride;
+        int global_offset_forloop_stride;
+        int2 dtensor_matrix_shape, stensor_matrix_shape;
+        int input_smem_offset;
+        yirage::layout::DmemLayout dtensor_layout;
+        yirage::layout::SmemLayout stensor_layout;
+        yirage::threadblock::deserialize_input_loader_parameters(
+            new_params.parameters, param_idx,
+            input_matrix_row_offset_block_stride,
+            input_matrix_column_offset_block_stride,
+            input_matrix_row_offset_forloop_stride,
+            input_matrix_column_offset_forloop_stride,
+            global_offset_block_stride, global_offset_forloop_stride,
+            dtensor_matrix_shape, stensor_matrix_shape, dtensor_layout,
+            stensor_layout, input_smem_offset);
+        // input loader is always before forloop accum
+        assert(!skip_operator_after_forloop_accum);
+        // Note that input_matrix_offset_forloop_stride's x and y indicates
+        // row and column
+        int tb_offset_row =
+            blockIdx.x * input_matrix_row_offset_block_stride.x +
+            blockIdx.y * input_matrix_row_offset_block_stride.y +
+            blockIdx.z * input_matrix_row_offset_block_stride.z +
+            i * input_matrix_row_offset_forloop_stride;
+        int tb_offset_column =
+            blockIdx.x * input_matrix_column_offset_block_stride.x +
+            blockIdx.y * input_matrix_column_offset_block_stride.y +
+            blockIdx.z * input_matrix_column_offset_block_stride.z +
+            i * input_matrix_column_offset_forloop_stride;
+        int global_offset = blockIdx.x * global_offset_block_stride.x +
+                            blockIdx.y * global_offset_block_stride.y +
+                            blockIdx.z * global_offset_block_stride.z +
+                            i * global_offset_forloop_stride;
+        cutlass::MatrixCoord matrix_offset = {tb_offset_row, tb_offset_column};
+        yirage::type::FPType *stensor_ptr =
+            (yirage::type::FPType *)(smem_buffer + input_smem_offset);
+        yirage::threadblock::TBInputLoaderFingerprinter fp(
+            dtensor_ptr, stensor_ptr, dtensor_matrix_shape,
+            stensor_matrix_shape, dtensor_layout, stensor_layout, threadIdx.x,
+            blockDim.x, matrix_offset, global_offset);
+        __syncthreads();
+        break;
+      }
+      case yirage::type::TB_FORLOOP_ACCUM_NO_RED_OP:
+      case yirage::type::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
+      case yirage::type::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
+      case yirage::type::TB_FORLOOP_ACCUM_RED_LD_RMS_OP:
+      case yirage::type::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
+        int input_smem_offset, accum_smem_offset;
+        int accum_num_elements, per_iter_reduction_degree, inner_range;
+        yirage::threadblock::deserialize_forloop_accum_parameters(
+            new_params.parameters, param_idx, accum_num_elements,
+            per_iter_reduction_degree, inner_range, input_smem_offset,
+            accum_smem_offset);
+        // Forloop accum is NOT after forloop accum: since we should
+        // accumulate in each iteration
+        assert(!skip_operator_after_forloop_accum);
+        yirage::type::FPType *input_stensor_ptr =
+            (yirage::type::FPType *)(smem_buffer + input_smem_offset);
+        yirage::type::FPType *accum_stensor_ptr =
+            (yirage::type::FPType *)(smem_buffer + accum_smem_offset);
+        bool reset_output = (i == 0);
+        bool post_process = (i == (forloop_range - 1));
+        yirage::threadblock::TBForloopAccumFingerprinter fp(
+            new_params.operator_types[op], input_stensor_ptr, accum_stensor_ptr,
+            div_p_lookup_table, div_q_lookup_table, sqrt_p_lookup_table,
+            sqrt_q_lookup_table, accum_num_elements, per_iter_reduction_degree,
+            inner_range, forloop_range, reset_output, post_process, threadIdx.x,
+            blockDim.x);
+        __syncthreads();
+        break;
+      }
+      case yirage::type::TB_OUTPUT_OP: {
+        int3 output_matrix_row_offset_block_stride;
+        int3 output_matrix_column_offset_block_stride;
+        int output_matrix_row_offset_forloop_stride;
+        int output_matrix_column_offset_forloop_stride;
+        int3 global_offset_block_stride;
+        int global_offset_forloop_stride;
+        int2 dtensor_matrix_shape, stensor_matrix_shape;
+        int input_smem_offset;
+        yirage::layout::DmemLayout dtensor_layout;
+        yirage::layout::SmemLayout stensor_layout;
+        yirage::type::TBEpilogueType epilogue;
+        yirage::threadblock::deserialize_output_saver_parameters(
+            new_params.parameters, param_idx,
+            output_matrix_row_offset_block_stride,
+            output_matrix_column_offset_block_stride,
+            output_matrix_row_offset_forloop_stride,
+            output_matrix_column_offset_forloop_stride,
+            global_offset_block_stride, global_offset_forloop_stride,
+            dtensor_matrix_shape, stensor_matrix_shape, dtensor_layout,
+            stensor_layout, input_smem_offset, epilogue);
+        // Skip the current operator's fingerprint calculation
+        // since it is after forloop accum and we are not at the
+        // last iteration yet
+        if (skip_operator_after_forloop_accum) {
+          continue;
+        }
+        bool non_zero_forloop_strides = false;
+        if ((output_matrix_row_offset_forloop_stride > 0) ||
+            (output_matrix_column_offset_forloop_stride > 0) ||
+            (global_offset_forloop_stride > 0)) {
+          non_zero_forloop_strides = true;
+        }
+        yirage::type::FPType *input_stensor_ptr =
+            (yirage::type::FPType *)(smem_buffer + input_smem_offset);
+        // Step 2: Save final output to dmem if (1) this is the last forloop
+        // or (2) we don't accum output since the forloop strides are non-zero
+        if ((i == forloop_range - 1) || non_zero_forloop_strides) {
+          assert(op >= output_saver_start_idx);
           yirage::type::FPType *dtensor_ptr =
-              (yirage::type::FPType *)(dmem_fp_ptr +
-                                       new_params.dmem_input_offsets[op]);
-          int3 input_matrix_row_offset_block_stride;
-          int3 input_matrix_column_offset_block_stride;
-          int input_matrix_row_offset_forloop_stride;
-          int input_matrix_column_offset_forloop_stride;
-          int3 global_offset_block_stride;
-          int global_offset_forloop_stride;
-          int2 dtensor_matrix_shape, stensor_matrix_shape;
-          int input_smem_offset;
-          yirage::layout::DmemLayout dtensor_layout;
-          yirage::layout::SmemLayout stensor_layout;
-          yirage::threadblock::deserialize_input_loader_parameters(
-              new_params.parameters,
-              param_idx,
-              input_matrix_row_offset_block_stride,
-              input_matrix_column_offset_block_stride,
-              input_matrix_row_offset_forloop_stride,
-              input_matrix_column_offset_forloop_stride,
-              global_offset_block_stride,
-              global_offset_forloop_stride,
-              dtensor_matrix_shape,
-              stensor_matrix_shape,
-              dtensor_layout,
-              stensor_layout,
-              input_smem_offset);
-          // input loader is always before forloop accum
-          assert(!skip_operator_after_forloop_accum);
-          // Note that input_matrix_offset_forloop_stride's x and y indicates
-          // row and column
+              (yirage::type::FPType
+                   *)(dmem_fp_ptr +
+                      new_params
+                          .dmem_output_offsets[op - output_saver_start_idx]);
           int tb_offset_row =
-              blockIdx.x * input_matrix_row_offset_block_stride.x +
-              blockIdx.y * input_matrix_row_offset_block_stride.y +
-              blockIdx.z * input_matrix_row_offset_block_stride.z +
-              i * input_matrix_row_offset_forloop_stride;
+              blockIdx.x * output_matrix_row_offset_block_stride.x +
+              blockIdx.y * output_matrix_row_offset_block_stride.y +
+              blockIdx.z * output_matrix_row_offset_block_stride.z +
+              i * output_matrix_row_offset_forloop_stride;
           int tb_offset_column =
-              blockIdx.x * input_matrix_column_offset_block_stride.x +
-              blockIdx.y * input_matrix_column_offset_block_stride.y +
-              blockIdx.z * input_matrix_column_offset_block_stride.z +
-              i * input_matrix_column_offset_forloop_stride;
+              blockIdx.x * output_matrix_column_offset_block_stride.x +
+              blockIdx.y * output_matrix_column_offset_block_stride.y +
+              blockIdx.z * output_matrix_column_offset_block_stride.z +
+              i * output_matrix_column_offset_forloop_stride;
+          // calculate global offset beyond the last two dimensions
+          // global_offset captures offsets caused by partitioning other
+          // dimensions such as batch matmul global_offset is directly added
+          // to dtensor_ptr by the output saver
           int global_offset = blockIdx.x * global_offset_block_stride.x +
                               blockIdx.y * global_offset_block_stride.y +
                               blockIdx.z * global_offset_block_stride.z +
                               i * global_offset_forloop_stride;
           cutlass::MatrixCoord matrix_offset = {tb_offset_row,
                                                 tb_offset_column};
-          yirage::type::FPType *stensor_ptr =
-              (yirage::type::FPType *)(smem_buffer + input_smem_offset);
-          yirage::threadblock::TBInputLoaderFingerprinter fp(
-              dtensor_ptr,
-              stensor_ptr,
-              dtensor_matrix_shape,
-              stensor_matrix_shape,
-              dtensor_layout,
-              stensor_layout,
-              threadIdx.x,
-              blockDim.x,
-              matrix_offset,
-              global_offset);
+          yirage::threadblock::TBOutputSaverFingerprinter fp(
+              dtensor_ptr, input_stensor_ptr, dtensor_matrix_shape,
+              stensor_matrix_shape, dtensor_layout, stensor_layout, threadIdx.x,
+              blockDim.x, matrix_offset, global_offset);
+          // No need to syncthread when saving output to dmem
           __syncthreads();
-          break;
         }
-        case yirage::type::TB_FORLOOP_ACCUM_NO_RED_OP:
-        case yirage::type::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
-        case yirage::type::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
-        case yirage::type::TB_FORLOOP_ACCUM_RED_LD_RMS_OP:
-        case yirage::type::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
-          int input_smem_offset, accum_smem_offset;
-          int accum_num_elements, per_iter_reduction_degree, inner_range;
-          yirage::threadblock::deserialize_forloop_accum_parameters(
-              new_params.parameters,
-              param_idx,
-              accum_num_elements,
-              per_iter_reduction_degree,
-              inner_range,
-              input_smem_offset,
-              accum_smem_offset);
-          // Forloop accum is NOT after forloop accum: since we should
-          // accumulate in each iteration
-          assert(!skip_operator_after_forloop_accum);
-          yirage::type::FPType *input_stensor_ptr =
-              (yirage::type::FPType *)(smem_buffer + input_smem_offset);
-          yirage::type::FPType *accum_stensor_ptr =
-              (yirage::type::FPType *)(smem_buffer + accum_smem_offset);
-          bool reset_output = (i == 0);
-          bool post_process = (i == (forloop_range - 1));
-          yirage::threadblock::TBForloopAccumFingerprinter fp(
-              new_params.operator_types[op],
-              input_stensor_ptr,
-              accum_stensor_ptr,
-              div_p_lookup_table,
-              div_q_lookup_table,
-              sqrt_p_lookup_table,
-              sqrt_q_lookup_table,
-              accum_num_elements,
-              per_iter_reduction_degree,
-              inner_range,
-              forloop_range,
-              reset_output,
-              post_process,
-              threadIdx.x,
-              blockDim.x);
-          __syncthreads();
-          break;
+        break;
+      }
+      case yirage::type::TB_MATMUL_OP: {
+        int m, n, k;
+        int A_smem_offset, B_smem_offset, C_smem_offset;
+        yirage::threadblock::deserialize_matmul_op_parameters(
+            new_params.parameters, param_idx, m, n, k, A_smem_offset,
+            B_smem_offset, C_smem_offset);
+        // Skip the current operator's fingerprint calculation
+        // since it is after forloop accum and we are not at the
+        // last iteration yet
+        if (skip_operator_after_forloop_accum) {
+          continue;
         }
-        case yirage::type::TB_OUTPUT_OP: {
-          int3 output_matrix_row_offset_block_stride;
-          int3 output_matrix_column_offset_block_stride;
-          int output_matrix_row_offset_forloop_stride;
-          int output_matrix_column_offset_forloop_stride;
-          int3 global_offset_block_stride;
-          int global_offset_forloop_stride;
-          int2 dtensor_matrix_shape, stensor_matrix_shape;
-          int input_smem_offset;
-          yirage::layout::DmemLayout dtensor_layout;
-          yirage::layout::SmemLayout stensor_layout;
-          yirage::type::TBEpilogueType epilogue;
-          yirage::threadblock::deserialize_output_saver_parameters(
-              new_params.parameters,
-              param_idx,
-              output_matrix_row_offset_block_stride,
-              output_matrix_column_offset_block_stride,
-              output_matrix_row_offset_forloop_stride,
-              output_matrix_column_offset_forloop_stride,
-              global_offset_block_stride,
-              global_offset_forloop_stride,
-              dtensor_matrix_shape,
-              stensor_matrix_shape,
-              dtensor_layout,
-              stensor_layout,
-              input_smem_offset,
-              epilogue);
-          // Skip the current operator's fingerprint calculation
-          // since it is after forloop accum and we are not at the
-          // last iteration yet
-          if (skip_operator_after_forloop_accum) {
-            continue;
-          }
-          bool non_zero_forloop_strides = false;
-          if ((output_matrix_row_offset_forloop_stride > 0) ||
-              (output_matrix_column_offset_forloop_stride > 0) ||
-              (global_offset_forloop_stride > 0)) {
-            non_zero_forloop_strides = true;
-          }
-          yirage::type::FPType *input_stensor_ptr =
-              (yirage::type::FPType *)(smem_buffer + input_smem_offset);
-          // Step 2: Save final output to dmem if (1) this is the last forloop
-          // or (2) we don't accum output since the forloop strides are non-zero
-          if ((i == forloop_range - 1) || non_zero_forloop_strides) {
-            assert(op >= output_saver_start_idx);
-            yirage::type::FPType *dtensor_ptr =
-                (yirage::type::FPType
-                     *)(dmem_fp_ptr +
-                        new_params
-                            .dmem_output_offsets[op - output_saver_start_idx]);
-            int tb_offset_row =
-                blockIdx.x * output_matrix_row_offset_block_stride.x +
-                blockIdx.y * output_matrix_row_offset_block_stride.y +
-                blockIdx.z * output_matrix_row_offset_block_stride.z +
-                i * output_matrix_row_offset_forloop_stride;
-            int tb_offset_column =
-                blockIdx.x * output_matrix_column_offset_block_stride.x +
-                blockIdx.y * output_matrix_column_offset_block_stride.y +
-                blockIdx.z * output_matrix_column_offset_block_stride.z +
-                i * output_matrix_column_offset_forloop_stride;
-            // calculate global offset beyond the last two dimensions
-            // global_offset captures offsets caused by partitioning other
-            // dimensions such as batch matmul global_offset is directly added
-            // to dtensor_ptr by the output saver
-            int global_offset = blockIdx.x * global_offset_block_stride.x +
-                                blockIdx.y * global_offset_block_stride.y +
-                                blockIdx.z * global_offset_block_stride.z +
-                                i * global_offset_forloop_stride;
-            cutlass::MatrixCoord matrix_offset = {tb_offset_row,
-                                                  tb_offset_column};
-            yirage::threadblock::TBOutputSaverFingerprinter fp(
-                dtensor_ptr,
-                input_stensor_ptr,
-                dtensor_matrix_shape,
-                stensor_matrix_shape,
-                dtensor_layout,
-                stensor_layout,
-                threadIdx.x,
-                blockDim.x,
-                matrix_offset,
-                global_offset);
-            // No need to syncthread when saving output to dmem
-            __syncthreads();
-          }
-          break;
-        }
-        case yirage::type::TB_MATMUL_OP: {
-          int m, n, k;
-          int A_smem_offset, B_smem_offset, C_smem_offset;
-          yirage::threadblock::deserialize_matmul_op_parameters(
-              new_params.parameters,
-              param_idx,
-              m,
-              n,
-              k,
-              A_smem_offset,
-              B_smem_offset,
-              C_smem_offset);
-          // Skip the current operator's fingerprint calculation
-          // since it is after forloop accum and we are not at the
-          // last iteration yet
-          if (skip_operator_after_forloop_accum) {
-            continue;
-          }
-          yirage::type::FPType *A_ptr =
-              (yirage::type::FPType *)(smem_buffer + A_smem_offset);
-          yirage::type::FPType *B_ptr =
-              (yirage::type::FPType *)(smem_buffer + B_smem_offset);
-          yirage::type::FPType *C_ptr =
-              (yirage::type::FPType *)(smem_buffer + C_smem_offset);
+        yirage::type::FPType *A_ptr =
+            (yirage::type::FPType *)(smem_buffer + A_smem_offset);
+        yirage::type::FPType *B_ptr =
+            (yirage::type::FPType *)(smem_buffer + B_smem_offset);
+        yirage::type::FPType *C_ptr =
+            (yirage::type::FPType *)(smem_buffer + C_smem_offset);
 
-          yirage::threadblock::TBMatmulFingerprinter fp(
-              A_ptr, B_ptr, C_ptr, m, n, k, threadIdx.x, blockDim.x);
-          __syncthreads();
-          break;
+        yirage::threadblock::TBMatmulFingerprinter fp(
+            A_ptr, B_ptr, C_ptr, m, n, k, threadIdx.x, blockDim.x);
+        __syncthreads();
+        break;
+      }
+      case yirage::type::TB_EXP_OP:
+      case yirage::type::TB_SQUARE_OP:
+      case yirage::type::TB_SQRT_OP:
+      case yirage::type::TB_SILU_OP:
+      case yirage::type::TB_GELU_OP:
+      case yirage::type::TB_RELU_OP:
+      case yirage::type::TB_CLAMP_OP: {
+        int smem_offset, num_elements;
+        yirage::threadblock::deserialize_elementunary_op_parameters(
+            new_params.parameters, param_idx, smem_offset, num_elements);
+        yirage::type::FPType *base_ptr =
+            (yirage::type::FPType *)(smem_buffer + smem_offset);
+        // Skip the current operator's fingerprint calculation
+        // since it is after forloop accum and we are not at the
+        // last iteration yet
+        if (skip_operator_after_forloop_accum) {
+          continue;
         }
-        case yirage::type::TB_EXP_OP:
-        case yirage::type::TB_SQUARE_OP:
-        case yirage::type::TB_SQRT_OP:
-        case yirage::type::TB_SILU_OP:
-        case yirage::type::TB_GELU_OP:
-        case yirage::type::TB_RELU_OP:
-        case yirage::type::TB_CLAMP_OP: {
-          int smem_offset, num_elements;
-          yirage::threadblock::deserialize_elementunary_op_parameters(
-              new_params.parameters, param_idx, smem_offset, num_elements);
-          yirage::type::FPType *base_ptr =
-              (yirage::type::FPType *)(smem_buffer + smem_offset);
-          // Skip the current operator's fingerprint calculation
-          // since it is after forloop accum and we are not at the
-          // last iteration yet
-          if (skip_operator_after_forloop_accum) {
-            continue;
-          }
-          yirage::threadblock::TBElementUnaryFingerPrinter fp(
-              new_params.operator_types[op],
-              exp_lookup_table /*lookup_table*/,
-              sqrt_p_lookup_table,
-              sqrt_q_lookup_table,
-              base_ptr,
-              num_elements,
-              threadIdx.x,
-              blockDim.x);
-          __syncthreads();
-          break;
+        yirage::threadblock::TBElementUnaryFingerPrinter fp(
+            new_params.operator_types[op], exp_lookup_table /*lookup_table*/,
+            sqrt_p_lookup_table, sqrt_q_lookup_table, base_ptr, num_elements,
+            threadIdx.x, blockDim.x);
+        __syncthreads();
+        break;
+      }
+      case yirage::type::TB_ADD_OP:
+      case yirage::type::TB_MUL_OP:
+      case yirage::type::TB_DIV_OP:
+      case yirage::type::TB_POW_OP: {
+        int3 input1_shape, input2_shape;
+        int input1_smem_offset, input2_smem_offset, output_smem_offset;
+        yirage::threadblock::deserialize_elementbinary_op_parameters(
+            new_params.parameters, param_idx, input1_shape, input2_shape,
+            input1_smem_offset, input2_smem_offset, output_smem_offset);
+        yirage::type::FPType *input1_ptr =
+            (yirage::type::FPType *)(smem_buffer + input1_smem_offset);
+        yirage::type::FPType *input2_ptr =
+            (yirage::type::FPType *)(smem_buffer + input2_smem_offset);
+        yirage::type::FPType *output_ptr =
+            (yirage::type::FPType *)(smem_buffer + output_smem_offset);
+        // Skip the current operator's fingerprint calculation
+        // since it is after forloop accum and we are not at the
+        // last iteration yet
+        if (skip_operator_after_forloop_accum) {
+          continue;
         }
-        case yirage::type::TB_ADD_OP:
-        case yirage::type::TB_MUL_OP:
-        case yirage::type::TB_DIV_OP:
-        case yirage::type::TB_POW_OP: {
-          int3 input1_shape, input2_shape;
-          int input1_smem_offset, input2_smem_offset, output_smem_offset;
-          yirage::threadblock::deserialize_elementbinary_op_parameters(
-              new_params.parameters,
-              param_idx,
-              input1_shape,
-              input2_shape,
-              input1_smem_offset,
-              input2_smem_offset,
-              output_smem_offset);
-          yirage::type::FPType *input1_ptr =
-              (yirage::type::FPType *)(smem_buffer + input1_smem_offset);
-          yirage::type::FPType *input2_ptr =
-              (yirage::type::FPType *)(smem_buffer + input2_smem_offset);
-          yirage::type::FPType *output_ptr =
-              (yirage::type::FPType *)(smem_buffer + output_smem_offset);
-          // Skip the current operator's fingerprint calculation
-          // since it is after forloop accum and we are not at the
-          // last iteration yet
-          if (skip_operator_after_forloop_accum) {
-            continue;
-          }
-          yirage::threadblock::TBElementBinaryFingerPrinter fp(
-              new_params.operator_types[op],
-              div_p_lookup_table /*div_p_lookup*/,
-              div_q_lookup_table /*div_q_lookup*/,
-              input1_ptr,
-              input2_ptr,
-              output_ptr,
-              input1_shape,
-              input2_shape,
-              threadIdx.x,
-              blockDim.x);
-          __syncthreads();
-          break;
+        yirage::threadblock::TBElementBinaryFingerPrinter fp(
+            new_params.operator_types[op], div_p_lookup_table /*div_p_lookup*/,
+            div_q_lookup_table /*div_q_lookup*/, input1_ptr, input2_ptr,
+            output_ptr, input1_shape, input2_shape, threadIdx.x, blockDim.x);
+        __syncthreads();
+        break;
+      }
+      case yirage::type::TB_REDUCTION_0_OP:
+      case yirage::type::TB_REDUCTION_1_OP:
+      case yirage::type::TB_REDUCTION_2_OP:
+      case yirage::type::TB_REDUCTION_0_TO_DIMX_OP:
+      case yirage::type::TB_REDUCTION_1_TO_DIMX_OP:
+      case yirage::type::TB_REDUCTION_2_TO_DIMX_OP: {
+        int output_num_elements, reduction_degree, inner_range;
+        int input_smem_offset, output_smem_offset;
+        yirage::threadblock::deserialize_reduction_op_parameters(
+            new_params.parameters, param_idx, output_num_elements,
+            reduction_degree, inner_range, input_smem_offset,
+            output_smem_offset);
+        yirage::type::FPType *output_ptr =
+            (yirage::type::FPType *)(smem_buffer + output_smem_offset);
+        yirage::type::FPType *input_ptr =
+            (yirage::type::FPType *)(smem_buffer + input_smem_offset);
+        // Skip the current operator's fingerprint calculation
+        // since it is after forloop accum and we are not at the
+        // last iteration yet
+        if (skip_operator_after_forloop_accum) {
+          continue;
         }
-        case yirage::type::TB_REDUCTION_0_OP:
-        case yirage::type::TB_REDUCTION_1_OP:
-        case yirage::type::TB_REDUCTION_2_OP:
-        case yirage::type::TB_REDUCTION_0_TO_DIMX_OP:
-        case yirage::type::TB_REDUCTION_1_TO_DIMX_OP:
-        case yirage::type::TB_REDUCTION_2_TO_DIMX_OP: {
-          int output_num_elements, reduction_degree, inner_range;
-          int input_smem_offset, output_smem_offset;
-          yirage::threadblock::deserialize_reduction_op_parameters(
-              new_params.parameters,
-              param_idx,
-              output_num_elements,
-              reduction_degree,
-              inner_range,
-              input_smem_offset,
-              output_smem_offset);
-          yirage::type::FPType *output_ptr =
-              (yirage::type::FPType *)(smem_buffer + output_smem_offset);
-          yirage::type::FPType *input_ptr =
-              (yirage::type::FPType *)(smem_buffer + input_smem_offset);
-          // Skip the current operator's fingerprint calculation
-          // since it is after forloop accum and we are not at the
-          // last iteration yet
-          if (skip_operator_after_forloop_accum) {
-            continue;
-          }
-          yirage::threadblock::TBReductionFingerprinter fp(
-              new_params.operator_types[op],
-              input_ptr,
-              output_ptr,
-              output_num_elements,
-              reduction_degree,
-              inner_range,
-              threadIdx.x,
-              blockDim.x);
-          __syncthreads();
-          break;
+        yirage::threadblock::TBReductionFingerprinter fp(
+            new_params.operator_types[op], input_ptr, output_ptr,
+            output_num_elements, reduction_degree, inner_range, threadIdx.x,
+            blockDim.x);
+        __syncthreads();
+        break;
+      }
+      case yirage::type::TB_RMS_NORM_OP: {
+        int output_num_elements, norm_size;
+        int input_smem_offset, output_smem_offset;
+        yirage::threadblock::deserialize_rms_norm_op_parameters(
+            new_params.parameters, param_idx, output_num_elements, norm_size,
+            input_smem_offset, output_smem_offset);
+        yirage::type::FPType *output_ptr =
+            (yirage::type::FPType *)(smem_buffer + output_smem_offset);
+        yirage::type::FPType *input_ptr =
+            (yirage::type::FPType *)(smem_buffer + input_smem_offset);
+        yirage::threadblock::TBRmsNormFingerPrinter fp(
+            input_ptr, output_ptr, div_p_lookup_table, div_q_lookup_table,
+            sqrt_p_lookup_table, sqrt_q_lookup_table, output_num_elements,
+            norm_size, threadIdx.x, blockDim.x);
+        __syncthreads();
+        break;
+      }
+      case yirage::type::TB_CONCAT_0_OP:
+      case yirage::type::TB_CONCAT_1_OP:
+      case yirage::type::TB_CONCAT_2_OP: {
+        int output_num_elements, A_concat_dim_size, B_concat_dim_size,
+            inner_size;
+        int A_smem_offset, B_smem_offset, output_smem_offset;
+        yirage::threadblock::deserialize_concat_op_parameters(
+            new_params.parameters, param_idx, output_num_elements,
+            A_concat_dim_size, B_concat_dim_size, inner_size, A_smem_offset,
+            B_smem_offset, output_smem_offset);
+        yirage::type::FPType *A_ptr =
+            (yirage::type::FPType *)(smem_buffer + A_smem_offset);
+        yirage::type::FPType *B_ptr =
+            (yirage::type::FPType *)(smem_buffer + B_smem_offset);
+        yirage::type::FPType *output_ptr =
+            (yirage::type::FPType *)(smem_buffer + output_smem_offset);
+        // Skip the current operator's fingerprint calculation
+        // since it is after forloop accum and we are not at the
+        // last iteration yet
+        if (skip_operator_after_forloop_accum) {
+          continue;
         }
-        case yirage::type::TB_RMS_NORM_OP: {
-          int output_num_elements, norm_size;
-          int input_smem_offset, output_smem_offset;
-          yirage::threadblock::deserialize_rms_norm_op_parameters(
-              new_params.parameters,
-              param_idx,
-              output_num_elements,
-              norm_size,
-              input_smem_offset,
-              output_smem_offset);
-          yirage::type::FPType *output_ptr =
-              (yirage::type::FPType *)(smem_buffer + output_smem_offset);
-          yirage::type::FPType *input_ptr =
-              (yirage::type::FPType *)(smem_buffer + input_smem_offset);
-          yirage::threadblock::TBRmsNormFingerPrinter fp(input_ptr,
-                                                         output_ptr,
-                                                         div_p_lookup_table,
-                                                         div_q_lookup_table,
-                                                         sqrt_p_lookup_table,
-                                                         sqrt_q_lookup_table,
-                                                         output_num_elements,
-                                                         norm_size,
-                                                         threadIdx.x,
-                                                         blockDim.x);
-          __syncthreads();
-          break;
-        }
-        case yirage::type::TB_CONCAT_0_OP:
-        case yirage::type::TB_CONCAT_1_OP:
-        case yirage::type::TB_CONCAT_2_OP: {
-          int output_num_elements, A_concat_dim_size, B_concat_dim_size,
-              inner_size;
-          int A_smem_offset, B_smem_offset, output_smem_offset;
-          yirage::threadblock::deserialize_concat_op_parameters(
-              new_params.parameters,
-              param_idx,
-              output_num_elements,
-              A_concat_dim_size,
-              B_concat_dim_size,
-              inner_size,
-              A_smem_offset,
-              B_smem_offset,
-              output_smem_offset);
-          yirage::type::FPType *A_ptr =
-              (yirage::type::FPType *)(smem_buffer + A_smem_offset);
-          yirage::type::FPType *B_ptr =
-              (yirage::type::FPType *)(smem_buffer + B_smem_offset);
-          yirage::type::FPType *output_ptr =
-              (yirage::type::FPType *)(smem_buffer + output_smem_offset);
-          // Skip the current operator's fingerprint calculation
-          // since it is after forloop accum and we are not at the
-          // last iteration yet
-          if (skip_operator_after_forloop_accum) {
-            continue;
-          }
-          yirage::threadblock::TBConcatFingerprinter fp(A_ptr,
-                                                        B_ptr,
-                                                        output_ptr,
-                                                        output_num_elements,
-                                                        A_concat_dim_size,
-                                                        B_concat_dim_size,
-                                                        inner_size,
-                                                        threadIdx.x,
-                                                        blockDim.x);
-          __syncthreads();
-          break;
-        }
-        default: {
-          assert(false && "Unsupported threadblock operator");
-        }
+        yirage::threadblock::TBConcatFingerprinter fp(
+            A_ptr, B_ptr, output_ptr, output_num_elements, A_concat_dim_size,
+            B_concat_dim_size, inner_size, threadIdx.x, blockDim.x);
+        __syncthreads();
+        break;
+      }
+      default: {
+        assert(false && "Unsupported threadblock operator");
+      }
       }
     }
     assert(new_params.num_parameters == param_idx);
@@ -487,10 +391,9 @@ __global__ void compute_customizedop_fingerprint(
 }
 
 __global__ void
-    compute_epilogue_fingerprint(yirage::utils::FpPointerList fp_ptr_list,
-                                 yirage::type::TBEpilogueType type,
-                                 int num_gpus,
-                                 int num_elements) {
+compute_epilogue_fingerprint(yirage::utils::FpPointerList fp_ptr_list,
+                             yirage::type::TBEpilogueType type, int num_gpus,
+                             int num_elements) {
   if (type == yirage::type::TB_EPILOGUE_NONE) {
     // Do nothing
   } else if (type == yirage::type::TB_EPILOGUE_ALLREDUCE) {
@@ -527,15 +430,10 @@ bool KNCustomizedOp::fingerprint(void) {
 
   for (int gpu_id = 0; gpu_id < kgraph->gpu_dim.x; gpu_id++) {
     compute_customizedop_fingerprint<<<bgraph.grid_dim, bgraph.block_dim>>>(
-        new_params,
-        bgraph.forloop_range,
-        dmm->fp_base_ptr[gpu_id],
-        dmm->stensor_fp_base_ptr,
-        dmm->exp_lookup_table,
-        dmm->div_p_lookup_table,
-        dmm->div_q_lookup_table,
-        dmm->sqrt_p_lookup_table,
-        dmm->sqrt_q_lookup_table);
+        new_params, bgraph.forloop_range, dmm->fp_base_ptr[gpu_id],
+        dmm->stensor_fp_base_ptr, dmm->exp_lookup_table,
+        dmm->div_p_lookup_table, dmm->div_q_lookup_table,
+        dmm->sqrt_p_lookup_table, dmm->sqrt_q_lookup_table);
   }
   checkCUDA(cudaDeviceSynchronize());
   // Process epilogue

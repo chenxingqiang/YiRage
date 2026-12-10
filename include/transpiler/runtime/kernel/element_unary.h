@@ -46,8 +46,8 @@ static __device__ __forceinline__ T perform_element_unary_op(T a) {
 // TODO(intlsy): Use half2
 template <typename Config>
 static __global__ void
-    element_unary_kernel_fwd(typename Config::T *__restrict__ out,
-                             typename Config::T const *__restrict__ in) {
+element_unary_kernel_fwd(typename Config::T *__restrict__ out,
+                         typename Config::T const *__restrict__ in) {
   using T = typename Config::T;
   using Numel = typename Config::Numel;
   auto src_layout = (typename Config::SrcLayout){};
@@ -60,9 +60,7 @@ static __global__ void
   }
 }
 
-template <typename T_,
-          ElementUnaryOpType OP_,
-          typename SrcLayout_,
+template <typename T_, ElementUnaryOpType OP_, typename SrcLayout_,
           typename DstLayout_>
 class ElementUnaryKernel {
 public:

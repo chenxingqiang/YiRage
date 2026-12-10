@@ -43,20 +43,18 @@ public:
   bool initialize(SearchConfig const &config) override;
 
   std::vector<CandidateConfig>
-      generate_candidates(kernel::Graph const &graph) override;
+  generate_candidates(kernel::Graph const &graph) override;
 
   float evaluate_candidate(CandidateConfig &candidate,
                            kernel::Graph const &graph) override;
 
   kernel::KernelConfig *
-      select_best_config(std::vector<CandidateConfig> &candidates) override;
+  select_best_config(std::vector<CandidateConfig> &candidates) override;
 
   std::unique_ptr<kernel::KernelConfig>
-      optimize(kernel::Graph const &graph) override;
+  optimize(kernel::Graph const &graph) override;
 
-  type::BackendType get_backend_type() const override {
-    return type::BT_NKI;
-  }
+  type::BackendType get_backend_type() const override { return type::BT_NKI; }
 
   std::string get_statistics() const override;
 
@@ -64,11 +62,11 @@ private:
   int num_neuron_cores_;
 
   // NKI-specific candidate generation
-  std::vector<std::tuple<int, int, int>>
-      generate_tile_configs(int m, int n, int k);
+  std::vector<std::tuple<int, int, int>> generate_tile_configs(int m, int n,
+                                                               int k);
 
   std::vector<kernel::nki::NKIKernelConfig::ScheduleStrategy>
-      generate_schedule_strategies();
+  generate_schedule_strategies();
 
   // NKI-specific evaluation
   float evaluate_sbuf_efficiency(kernel::nki::NKIKernelConfig const &config);

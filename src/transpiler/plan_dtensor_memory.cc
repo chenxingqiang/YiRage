@@ -41,9 +41,7 @@ void Transpiler::plan_dtensor_memory() {
     }
 
     // Get the needed size of the buffer
-    size_t get_buf_size() {
-      return cur_addr;
-    }
+    size_t get_buf_size() { return cur_addr; }
   };
 
   MemoryPlanner planner;

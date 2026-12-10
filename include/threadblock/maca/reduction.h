@@ -20,8 +20,8 @@
 
 #ifdef YIRAGE_FINGERPRINT_USE_MACA
 
-#include "utils/maca_helper.h"
 #include "utils/fingerprint_functions.h"
+#include "utils/maca_helper.h"
 #include "utils/static_switch.h"
 
 // MACA uses __device__ like CUDA
@@ -38,13 +38,9 @@ using namespace yirage::utils;
 class TBReductionFingerprinter {
 public:
   MACA_DEVICE
-  TBReductionFingerprinter(yirage::type::TBOperatorType type,
-                           FPType *input_ptr,
-                           FPType *output_ptr,
-                           int output_num_elements,
-                           int reduction_degree,
-                           int inner_range,
-                           int thread_id,
+  TBReductionFingerprinter(yirage::type::TBOperatorType type, FPType *input_ptr,
+                           FPType *output_ptr, int output_num_elements,
+                           int reduction_degree, int inner_range, int thread_id,
                            int num_threads) {
     // for a reduction_dim, inner_range is calculated as follows
     // inner_range = 1;
@@ -71,4 +67,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_MACA
-

@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "type.h"
@@ -49,13 +48,13 @@ struct KernelConfig {
   type::BackendType backend_type = type::BT_UNKNOWN;
 
   // Tiling configuration (for MLIR and other optimization strategies)
-  std::vector<int> tile_sizes;  // [tile_m, tile_n, tile_k, ...]
-  
+  std::vector<int> tile_sizes; // [tile_m, tile_n, tile_k, ...]
+
   // Vectorization configuration
-  int vector_width = 4;  // Number of elements per vector
-  
+  int vector_width = 4; // Number of elements per vector
+
   // Threading configuration
-  int num_threads = 1;  // Number of parallel threads
+  int num_threads = 1; // Number of parallel threads
 
   virtual ~KernelConfig() = default;
 
@@ -74,20 +73,20 @@ struct KernelConfig {
  * @brief Performance metrics for kernel execution
  */
 struct KernelMetrics {
-  float execution_time_ms = 0.0f;    // Execution time in milliseconds
-  float memory_bandwidth_gbps = 0.0f; // Memory bandwidth in GB/s
+  float execution_time_ms = 0.0f;         // Execution time in milliseconds
+  float memory_bandwidth_gbps = 0.0f;     // Memory bandwidth in GB/s
   float compute_throughput_tflops = 0.0f; // Compute throughput in TFLOPS
-  float occupancy = 0.0f;            // Resource occupancy (0.0 - 1.0)
-  size_t memory_bytes_accessed = 0;  // Total memory accessed
-  
+  float occupancy = 0.0f;                 // Resource occupancy (0.0 - 1.0)
+  size_t memory_bytes_accessed = 0;       // Total memory accessed
+
   // Efficiency metrics
   float arithmetic_intensity = 0.0f; // FLOPs per byte
-  float cache_hit_rate = 0.0f;      // Cache hit rate (0.0 - 1.0)
+  float cache_hit_rate = 0.0f;       // Cache hit rate (0.0 - 1.0)
 };
 
 /**
  * @brief Abstract interface for kernel executors
- * 
+ *
  * Each backend implements this interface to provide hardware-specific
  * kernel compilation and execution.
  */
@@ -102,7 +101,7 @@ public:
    * @return true if compilation succeeded, false otherwise
    */
   virtual bool compile(std::string const &source,
-                      KernelConfig const &config) = 0;
+                       KernelConfig const &config) = 0;
 
   /**
    * @brief Execute compiled kernel
@@ -114,7 +113,7 @@ public:
    * @return true if execution succeeded, false otherwise
    */
   virtual bool execute(void **inputs, size_t num_inputs, void **outputs,
-                      size_t num_outputs, KernelConfig const &config) = 0;
+                       size_t num_outputs, KernelConfig const &config) = 0;
 
   /**
    * @brief Get execution time of last kernel launch
@@ -150,7 +149,8 @@ public:
   /**
    * @brief Create a MatMul kernel executor
    * @param backend Backend type
-   * @return Unique pointer to kernel executor, or nullptr if backend not supported
+   * @return Unique pointer to kernel executor, or nullptr if backend not
+   * supported
    */
   static std::unique_ptr<KernelExecutor>
   create_matmul_executor(type::BackendType backend);
@@ -179,7 +179,7 @@ public:
    */
   static std::unique_ptr<KernelExecutor>
   create_element_unary_executor(type::BackendType backend,
-                               type::KNOperatorType op_type);
+                                type::KNOperatorType op_type);
 
   /**
    * @brief Create an element-wise binary kernel executor
@@ -189,7 +189,7 @@ public:
    */
   static std::unique_ptr<KernelExecutor>
   create_element_binary_executor(type::BackendType backend,
-                                type::KNOperatorType op_type);
+                                 type::KNOperatorType op_type);
 };
 
 /**
@@ -213,7 +213,7 @@ public:
    * @return true if execution succeeded
    */
   virtual bool execute(std::vector<void *> const &inputs,
-                      std::vector<void *> &outputs) = 0;
+                       std::vector<void *> &outputs) = 0;
 
   /**
    * @brief Get kernel configuration
@@ -236,8 +236,3 @@ public:
 
 } // namespace kernel
 } // namespace yirage
-
-
-
-
-

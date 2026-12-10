@@ -22,8 +22,7 @@
 namespace yirage {
 namespace kernel {
 
-DTensor Graph::concat(DTensor const &input1,
-                      DTensor const &input2,
+DTensor Graph::concat(DTensor const &input1, DTensor const &input2,
                       int concat_dim) {
   KNOperator *op = create_concat_op(input1, input2, concat_dim);
   assert(op != nullptr);
@@ -32,8 +31,7 @@ DTensor Graph::concat(DTensor const &input1,
   return op->output_tensors[0];
 }
 
-DTensor *Graph::concat(DTensor const *input1,
-                       DTensor const *input2,
+DTensor *Graph::concat(DTensor const *input1, DTensor const *input2,
                        int concat_dim) {
   KNOperator *op = create_concat_op(*input1, *input2, concat_dim);
   assert(op != nullptr);
@@ -42,8 +40,7 @@ DTensor *Graph::concat(DTensor const *input1,
 }
 
 KNOperator *Graph::create_concat_op(DTensor const &input1,
-                                    DTensor const &input2,
-                                    int concat_dim) {
+                                    DTensor const &input2, int concat_dim) {
   if (input1.num_dims != input2.num_dims) {
     return nullptr;
   }
@@ -65,14 +62,10 @@ KNOperator *Graph::create_concat_op(DTensor const &input1,
   return op;
 }
 
-KNConcatOp::KNConcatOp(Graph *_graph,
-                       DTensor const &input1,
-                       DTensor const &input2,
-                       int dim)
-    : KNOperator(_graph,
-                 (type::KNOperatorType)(type::KN_CONCAT_0_OP + dim),
-                 input1,
-                 input2),
+KNConcatOp::KNConcatOp(Graph *_graph, DTensor const &input1,
+                       DTensor const &input2, int dim)
+    : KNOperator(_graph, (type::KNOperatorType)(type::KN_CONCAT_0_OP + dim),
+                 input1, input2),
       concat_dim(dim) {
   assert(input1.num_dims > concat_dim);
   DTensor output = input1;
@@ -104,10 +97,9 @@ void from_json(json const &j, KNConcatOp &op) {
   j.at("concat_dim").get_to(op.concat_dim);
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNConcatOp::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNConcatOp::fingerprint(void) { return true; }
 #endif
 
 } // namespace kernel

@@ -20,8 +20,7 @@
 namespace yirage {
 namespace threadblock {
 
-std::vector<STensor> Graph::chunk(STensor const &input,
-                                  int chunk_size,
+std::vector<STensor> Graph::chunk(STensor const &input, int chunk_size,
                                   int chunk_dim) {
   TBOperator *op = create_chunk_op(input, chunk_size, chunk_dim);
   assert(op != nullptr);
@@ -29,8 +28,7 @@ std::vector<STensor> Graph::chunk(STensor const &input,
   return op->output_tensors;
 }
 
-std::vector<STensor *> Graph::chunk(STensor const *input,
-                                    int chunk_size,
+std::vector<STensor *> Graph::chunk(STensor const *input, int chunk_size,
                                     int chunk_dim) {
   TBOperator *op = create_chunk_op(*input, chunk_size, chunk_dim);
   assert(op != nullptr);
@@ -42,8 +40,7 @@ std::vector<STensor *> Graph::chunk(STensor const *input,
   return outputs;
 }
 
-TBOperator *Graph::create_chunk_op(STensor const &input,
-                                   int chunk_size,
+TBOperator *Graph::create_chunk_op(STensor const &input, int chunk_size,
                                    int chunk_dim) {
   if (input.num_dims <= chunk_dim || chunk_dim < 0 || chunk_size <= 0) {
     return nullptr;
@@ -62,9 +59,7 @@ TBOperator *Graph::create_chunk_op(STensor const &input,
   return op;
 }
 
-TBChunkOp::TBChunkOp(Graph *bgraph,
-                     STensor const &input,
-                     int num_chunks,
+TBChunkOp::TBChunkOp(Graph *bgraph, STensor const &input, int num_chunks,
                      int dim)
     : TBOperator(
           bgraph,
@@ -88,9 +83,7 @@ TBChunkOp::TBChunkOp(Graph *bgraph,
   }
 }
 
-TBChunkOp::~TBChunkOp() {
-  bgraph->free_fingerprint(output_tensors);
-}
+TBChunkOp::~TBChunkOp() { bgraph->free_fingerprint(output_tensors); }
 
 TBChunkOp::operator json() const {
   return json{{"op_type", op_type},

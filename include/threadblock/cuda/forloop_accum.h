@@ -32,21 +32,13 @@ using namespace yirage::utils;
 class TBForloopAccumFingerprinter {
 public:
   CUTLASS_DEVICE
-  TBForloopAccumFingerprinter(TBOperatorType type,
-                              FPType *input_ptr,
-                              FPType *output_ptr,
-                              FPType *div_p_lookup_table,
-                              FPType *div_q_lookup_table,
-                              FPType *sqrt_p_lookup_table,
-                              FPType *sqrt_q_lookup_table,
-                              int output_num_elements,
-                              int per_iter_reduction_degree,
-                              int inner_range,
-                              int num_forloop_iters,
-                              bool reset_output,
-                              bool post_process,
-                              int thread_id,
-                              int num_threads) {
+  TBForloopAccumFingerprinter(
+      TBOperatorType type, FPType *input_ptr, FPType *output_ptr,
+      FPType *div_p_lookup_table, FPType *div_q_lookup_table,
+      FPType *sqrt_p_lookup_table, FPType *sqrt_q_lookup_table,
+      int output_num_elements, int per_iter_reduction_degree, int inner_range,
+      int num_forloop_iters, bool reset_output, bool post_process,
+      int thread_id, int num_threads) {
     // for reduction accumulation such as SUM, MEAN, RMS, STD
     // for a reduction_dim, inner_range is calculated as follows
     // inner_range = 1;
@@ -92,8 +84,8 @@ public:
           FPType x = output_ptr[idx];
           FPType n = (num_forloop_iters * per_iter_reduction_degree) % FP_PQ;
           // Compute z = x / n
-          FPType z = compute_div_fingerprint(
-              x, n, div_p_lookup_table, div_q_lookup_table);
+          FPType z = compute_div_fingerprint(x, n, div_p_lookup_table,
+                                             div_q_lookup_table);
           output_ptr[idx] = z;
         }
         if (post_process && type == TB_FORLOOP_ACCUM_RED_LD_RMS_OP) {
@@ -102,11 +94,11 @@ public:
           FPType x = output_ptr[idx];
           FPType n = (num_forloop_iters * per_iter_reduction_degree) % FP_PQ;
           // Compute z = x / n
-          FPType z = compute_div_fingerprint(
-              x, n, div_p_lookup_table, div_q_lookup_table);
+          FPType z = compute_div_fingerprint(x, n, div_p_lookup_table,
+                                             div_q_lookup_table);
           // Perform sqrt for root-mean-square
-          z = compute_sqrt_fingerprint(
-              z, sqrt_p_lookup_table, sqrt_q_lookup_table);
+          z = compute_sqrt_fingerprint(z, sqrt_p_lookup_table,
+                                       sqrt_q_lookup_table);
           output_ptr[idx] = z;
         }
       }

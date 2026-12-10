@@ -22,12 +22,9 @@ namespace threadblock {
 
 class TBForloopAccumOp : public TBOperator {
 public:
-  TBForloopAccumOp(Graph *_graph,
-                   STensor const &input,
+  TBForloopAccumOp(Graph *_graph, STensor const &input,
                    yirage::type::TBOperatorType type);
-  TBForloopAccumOp(Graph *_graph,
-                   STensor const &input,
-                   STensor const &rescale,
+  TBForloopAccumOp(Graph *_graph, STensor const &input, STensor const &rescale,
                    yirage::type::TBOperatorType type);
   ~TBForloopAccumOp();
 

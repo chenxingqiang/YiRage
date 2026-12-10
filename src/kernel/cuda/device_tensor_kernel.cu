@@ -44,8 +44,7 @@ yirage::cpu::CTensor DTensor::copy_fingerprint_to_ctensor() const {
     ctensor.fp_ptr[gpu_id] = (yirage::type::FPType *)malloc(fingerprint_size());
     checkCUDA(cudaMemcpy(ctensor.fp_ptr[gpu_id],
                          dmm->fp_base_ptr[gpu_id] + fp_offset,
-                         fingerprint_size(),
-                         cudaMemcpyDeviceToHost));
+                         fingerprint_size(), cudaMemcpyDeviceToHost));
   }
   return ctensor;
 }
@@ -74,10 +73,8 @@ bool DTensor::has_same_fingerprint(yirage::cpu::CTensor const &ref) const {
   checkCUDA(cudaSetDevice(dmm->gpu_id));
   yirage::type::FPType *A = (yirage::type::FPType *)malloc(fingerprint_size());
   for (int gpu_id = 0; gpu_id < owner_op->kgraph->gpu_dim.x; gpu_id++) {
-    checkCUDA(cudaMemcpy(A,
-                         dmm->fp_base_ptr[gpu_id] + fp_offset,
-                         fingerprint_size(),
-                         cudaMemcpyDeviceToHost));
+    checkCUDA(cudaMemcpy(A, dmm->fp_base_ptr[gpu_id] + fp_offset,
+                         fingerprint_size(), cudaMemcpyDeviceToHost));
     int num_elements = (int)this->num_elements();
     for (int i = 0; i < num_elements; i++) {
       if (A[i] != ref.fp_ptr[gpu_id][i]) {

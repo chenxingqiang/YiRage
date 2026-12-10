@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "kernel/mkl/mkl_kernel_config.h"
 
 #ifdef YIRAGE_BACKEND_MKL_ENABLED
@@ -63,36 +62,36 @@ MKLOptimizer::select_threading_mode(int num_cores, size_t problem_size) {
   if (problem_size >= 1024 * 1024) {
     return MKLKernelConfig::ThreadingMode::INTEL_THREADING;
   }
-  
+
   // For medium problems, consider TBB
   if (problem_size >= 256 * 256) {
     return MKLKernelConfig::ThreadingMode::TBB_THREADING;
   }
-  
+
   // For small problems, sequential may be faster
   return MKLKernelConfig::ThreadingMode::SEQUENTIAL;
 }
 
 void MKLOptimizer::optimize_for_intel(int m, int n, int k,
-                                     MKLKernelConfig &config) {
+                                      MKLKernelConfig &config) {
   // Use CPU optimizer as base
   cpu::CPUOptimizer::optimize_for_cpu(m, n, k, config);
-  
+
   // MKL-specific optimizations
   config.use_mkl_blas = true;
   config.use_mkl_malloc = true;
-  
+
   // Select threading mode
   size_t problem_size = static_cast<size_t>(m) * n * k;
-  config.threading_mode = select_threading_mode(config.num_threads,
-                                                 problem_size);
-  
+  config.threading_mode =
+      select_threading_mode(config.num_threads, problem_size);
+
   // MKL prefers 64-byte alignment for AVX-512
   config.alignment = 64;
-  
+
   // Enable fast matrix multiply
   config.use_fast_mm = true;
-  
+
   // For large matrices, consider packed format
   if (m >= 1024 && n >= 1024) {
     config.use_packed_format = true;
@@ -116,12 +115,12 @@ void MKLOptimizer::set_mkl_env(MKLKernelConfig const &config) {
     mkl_set_threading_layer(MKL_THREADING_SEQUENTIAL);
     break;
   }
-  
+
   // Set number of threads
   if (config.num_threads > 0) {
     mkl_set_num_threads(config.num_threads);
   }
-  
+
   // Enable fast memory allocator
   if (config.use_mkl_malloc) {
     // MKL's memory allocator is used automatically when linking with MKL
@@ -136,8 +135,3 @@ void MKLOptimizer::set_mkl_env(MKLKernelConfig const &config) {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MKL_ENABLED
-
-
-
-
-

@@ -488,6 +488,18 @@ def is_rl_available() -> bool:
     return _RL_AVAILABLE
 
 
+def build_info() -> dict:
+    """Return the git SHA recorded by setup.py, when this install wrote one."""
+    sha = None
+    try:
+        from . import _build_info as generated
+
+        sha = getattr(generated, "GIT_SHA", None) or None
+    except ImportError:
+        pass
+    return {"git_sha": sha, "skip_build": os.environ.get("SKIP_BUILD")}
+
+
 # =============================================================================
 # Backwards Compatibility Aliases
 # =============================================================================

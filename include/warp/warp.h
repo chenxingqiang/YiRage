@@ -13,7 +13,7 @@
  * limitations under the License.
  *
  * Unified Warp-level Operations Header
- * 
+ *
  * Provides a unified interface for warp-level (or wavefront-level) operations
  * across different GPU backends:
  *   - CUDA: 32-thread warps with CUTLASS
@@ -45,14 +45,15 @@ namespace warp {
  * @brief Get the warp/wavefront size for the current backend
  */
 constexpr int get_warp_size() {
-#if defined(YIRAGE_BACKEND_CUDA_ENABLED) || defined(YIRAGE_BACKEND_CUDNN_ENABLED)
-  return 32;  // NVIDIA warp size
+#if defined(YIRAGE_BACKEND_CUDA_ENABLED) ||                                    \
+    defined(YIRAGE_BACKEND_CUDNN_ENABLED)
+  return 32; // NVIDIA warp size
 #elif defined(YIRAGE_BACKEND_ROCM_ENABLED)
-  return 64;  // AMD wavefront size
+  return 64; // AMD wavefront size
 #elif defined(YIRAGE_BACKEND_MACA_ENABLED)
-  return 64;  // MetaX warp size
+  return 64; // MetaX warp size
 #else
-  return 32;  // Default
+  return 32; // Default
 #endif
 }
 
@@ -60,9 +61,9 @@ constexpr int get_warp_size() {
  * @brief Backend type for warp operations
  */
 enum class WarpBackend {
-  CUDA,    // NVIDIA CUDA (32-thread warps)
-  ROCm,    // AMD ROCm/HIP (64-thread wavefronts)
-  MACA,    // MetaX MACA (64-thread warps)
+  CUDA, // NVIDIA CUDA (32-thread warps)
+  ROCm, // AMD ROCm/HIP (64-thread wavefronts)
+  MACA, // MetaX MACA (64-thread warps)
   Unknown
 };
 
@@ -86,11 +87,11 @@ constexpr WarpBackend get_warp_backend() {
  */
 constexpr bool has_tensor_cores() {
 #if defined(YIRAGE_BACKEND_CUDA_ENABLED)
-  return true;  // NVIDIA Tensor Cores (Volta+)
+  return true; // NVIDIA Tensor Cores (Volta+)
 #elif defined(YIRAGE_BACKEND_ROCM_ENABLED)
-  return true;  // AMD Matrix Cores (CDNA)
+  return true; // AMD Matrix Cores (CDNA)
 #elif defined(YIRAGE_BACKEND_MACA_ENABLED)
-  return true;  // MetaX MMU
+  return true; // MetaX MMU
 #else
   return false;
 #endif
@@ -99,8 +100,7 @@ constexpr bool has_tensor_cores() {
 /**
  * @brief Common shape definition template
  */
-template <int M, int N, int K>
-struct Shape {
+template <int M, int N, int K> struct Shape {
   static constexpr int kM = M;
   static constexpr int kN = N;
   static constexpr int kK = K;

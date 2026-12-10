@@ -15,10 +15,10 @@
 
 #pragma once
 
+#include "config.h"
 #include "cutlass/array.h"
 #include "cutlass/cutlass.h"
 #include "cutlass/fast_math.h"
-#include "config.h"
 #include "type.h"
 #include <iostream>
 #include <sstream>
@@ -54,8 +54,7 @@ namespace yirage {
     }                                                                          \
   } while (0)
 
-template <typename T>
-CUTLASS_DEVICE T warp_uniform(T value) {
+template <typename T> CUTLASS_DEVICE T warp_uniform(T value) {
   struct {
     union {
       T value;
@@ -67,8 +66,7 @@ CUTLASS_DEVICE T warp_uniform(T value) {
   return p.value;
 }
 
-template <typename T>
-CUTLASS_DEVICE T *warp_uniform(T *ptr) {
+template <typename T> CUTLASS_DEVICE T *warp_uniform(T *ptr) {
   struct {
     union {
       T *ptr;
@@ -120,22 +118,20 @@ CUTLASS_DEVICE float block_sum_fp32(float sum) {
 
 using namespace yirage::type;
 
-template <ActivationType act_type, int N>
-struct act_function {
+template <ActivationType act_type, int N> struct act_function {
   CUTLASS_DEVICE cutlass::Array<cutlass::half_t, N>
-      operator()(cutlass::Array<cutlass::half_t, N> const &rhs) const {
+  operator()(cutlass::Array<cutlass::half_t, N> const &rhs) const {
     // default do nothing
     return rhs;
   }
 };
 
-template <int N>
-struct act_function<ActivationType::ACT_EXP, N> {
+template <int N> struct act_function<ActivationType::ACT_EXP, N> {
   using func = cutlass::fast_exp_op<cutlass::Array<cutlass::half_t, N>>;
   func exp;
 
   CUTLASS_DEVICE cutlass::Array<cutlass::half_t, N>
-      operator()(cutlass::Array<cutlass::half_t, N> const &rhs) const {
+  operator()(cutlass::Array<cutlass::half_t, N> const &rhs) const {
     return exp(rhs);
   }
 };
@@ -153,8 +149,7 @@ size_t get_max_shared_mem();
 
 CUTLASS_DEVICE
 ActivationType get_matmul_activation_type(TBOperatorType const *operator_types,
-                                          int op,
-                                          int num_operators) {
+                                          int op, int num_operators) {
   assert(op <= num_operators);
   assert(operator_types[op] == TB_MATMUL_OP);
   if (op == num_operators) {

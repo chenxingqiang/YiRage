@@ -53,8 +53,8 @@ public:
    * @param frange Forloop range
    */
   virtual void on_candidate_generated(dim3 grid_dim, dim3 block_dim,
-                                      std::vector<int3> const &imaps,
-                                      int3 omap, int frange) {}
+                                      std::vector<int3> const &imaps, int3 omap,
+                                      int frange) {}
 
   /**
    * @brief Called when verification completes for a candidate
@@ -63,10 +63,10 @@ public:
    * @param fingerprint_time_ms Time spent on fingerprint verification
    * @param rejection_reason Reason for rejection (if !verified)
    */
-  virtual void on_verification_result(kernel::Graph const &graph, bool verified,
-                                      double fingerprint_time_ms,
-                                      std::string const &rejection_reason = "") {
-  }
+  virtual void
+  on_verification_result(kernel::Graph const &graph, bool verified,
+                         double fingerprint_time_ms,
+                         std::string const &rejection_reason = "") {}
 
   /**
    * @brief Called when a valid kernel graph is found

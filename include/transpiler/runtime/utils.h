@@ -13,8 +13,7 @@
     }                                                                          \
   } while (0)
 
-template <typename T>
-inline static constexpr T ceil_div(T a, T b) {
+template <typename T> inline static constexpr T ceil_div(T a, T b) {
   return (a + b - 1) / b;
 }
 
@@ -23,8 +22,7 @@ inline static C<(a + b - 1) / b> ceil_div_cute(C<a> const &, C<b> const &) {
   return {};
 }
 
-template <typename T>
-inline static T round_to_multiple(T value, T multiple) {
+template <typename T> inline static T round_to_multiple(T value, T multiple) {
   return ((value + multiple - 1) / multiple) * multiple;
 }
 
@@ -43,8 +41,7 @@ constexpr void constexpr_for(func_t &&f) {
 }
 
 namespace cute {
-template <typename T>
-__host__ __device__ void println(T const &t) {
+template <typename T> __host__ __device__ void println(T const &t) {
   cute::print(t);
   printf("\n");
 }

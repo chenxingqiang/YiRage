@@ -46,7 +46,7 @@ constexpr int MI300_WAVEFRONT_SIZE = 64;
 constexpr int MI300_CUS = 304;
 constexpr int MI300_LDS_KB = 64;
 
-constexpr const char* MI300_KERNEL_SOURCE = R"(
+constexpr const char *MI300_KERNEL_SOURCE = R"(
 // =============================================================================
 // AMD MI300X Optimized HIP Kernels (CDNA3)
 // 304 CUs, 192GB HBM3, 32x32x16 MFMA, FP8, Sparsity
@@ -536,7 +536,7 @@ __global__ void gemm_fp8_mi300(
 }
 )";
 
-}  // namespace mi300
-}  // namespace rocm
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mi300
+} // namespace rocm
+} // namespace persistent_kernel
+} // namespace yirage

@@ -34,8 +34,7 @@ std::string get_tensor_shape_tuple(T const &tensor, int partition_dim) {
   if (partition_dim != -1) {
     assert(tensor.dim[partition_dim] <= NKI_PMAX ||
            tensor.dim[partition_dim] % NKI_PMAX == 0);
-    result += fmt("$,$,",
-                  get_partition_dimension_size(tensor, partition_dim),
+    result += fmt("$,$,", get_partition_dimension_size(tensor, partition_dim),
                   get_partition_dimension_degree(tensor, partition_dim));
   }
   for (int i = 0; i < tensor.num_dims; i++) {
@@ -67,21 +66,20 @@ enum class NKITensorInitializer {
 };
 
 template <typename T>
-std::string allocate_nki_tensor(T const &tensor,
-                                int partition_dim,
+std::string allocate_nki_tensor(T const &tensor, int partition_dim,
                                 NKITensorInitializer initializer,
                                 std::string const &buffer) {
   std::string api = "nl.";
   switch (initializer) {
-    case NKITensorInitializer::NONE:
-      api += "ndarray";
-      break;
-    case NKITensorInitializer::ZERO:
-      api += "zeros";
-      break;
-    default:
-      assert(false && "Unknown NKI tensor initializer");
-      break;
+  case NKITensorInitializer::NONE:
+    api += "ndarray";
+    break;
+  case NKITensorInitializer::ZERO:
+    api += "zeros";
+    break;
+  default:
+    assert(false && "Unknown NKI tensor initializer");
+    break;
   }
   std::string tensor_shape = get_tensor_shape_tuple(tensor, partition_dim);
   std::string nki_dtype = "dtype";
@@ -89,10 +87,8 @@ std::string allocate_nki_tensor(T const &tensor,
 }
 
 template <typename T>
-std::string str_join(std::vector<T> const &vec,
-                     std::string const &sep,
-                     std::string empty = "",
-                     std::string const &end = "") {
+std::string str_join(std::vector<T> const &vec, std::string const &sep,
+                     std::string empty = "", std::string const &end = "") {
   if (vec.empty()) {
     return empty + end;
   }

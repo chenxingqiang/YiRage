@@ -41,17 +41,12 @@ using namespace yirage::utils;
 class TBElementBinaryFingerprinter {
 public:
   ASCEND_AICORE
-  TBElementBinaryFingerprinter(TBOperatorType type,
-                               FPType *input1_ptr,
-                               FPType *input2_ptr,
-                               FPType *output_ptr,
-                               int input1_smem_offset,
-                               int input2_smem_offset,
-                               int output_smem_offset,
-                               int num_elements,
+  TBElementBinaryFingerprinter(TBOperatorType type, FPType *input1_ptr,
+                               FPType *input2_ptr, FPType *output_ptr,
+                               int input1_smem_offset, int input2_smem_offset,
+                               int output_smem_offset, int num_elements,
                                FPType *div_p_lookup_table,
-                               FPType *div_q_lookup_table,
-                               int thread_id,
+                               FPType *div_q_lookup_table, int thread_id,
                                int num_threads) {
     // Ascend Vector unit handles element-wise binary operations
     DISPATCH_TBOPERATOR_TYPE(type, [&] {
@@ -59,8 +54,7 @@ public:
         output_ptr[output_smem_offset + i] =
             compute_binary_fingerprint<TB_OP_TYPE>(
                 input1_ptr[input1_smem_offset + i],
-                input2_ptr[input2_smem_offset + i],
-                div_p_lookup_table,
+                input2_ptr[input2_smem_offset + i], div_p_lookup_table,
                 div_q_lookup_table);
       }
     });
@@ -71,4 +65,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_ASCEND
-

@@ -1,8 +1,8 @@
 #include "search/dim_strategy.h"
-#include <algorithm>
-#include <random>
 #include "config.h"
 #include "utils/containers.h"
+#include <algorithm>
+#include <random>
 
 namespace yirage {
 namespace search {
@@ -38,7 +38,7 @@ std::vector<type::TBOperatorType> DimStrategy::get_tbop_cand() {
 }
 
 std::vector<dim3>
-    DimStrategy::get_grid_dim_cand(std::vector<DTensor> const &tensors) {
+DimStrategy::get_grid_dim_cand(std::vector<DTensor> const &tensors) {
 
   auto generate_1d_grids = [&](std::vector<int> const &dims) {
     std::vector<dim3> cands;
@@ -65,7 +65,8 @@ std::vector<dim3>
 #endif
       for (int dim : dims) {
         if (dim % y == 0) {
-          cands.push_back({static_cast<unsigned int>(x), static_cast<unsigned int>(dim / y), 1});
+          cands.push_back({static_cast<unsigned int>(x),
+                           static_cast<unsigned int>(dim / y), 1});
         }
       }
     }
@@ -85,7 +86,8 @@ std::vector<dim3>
     for (size_t x : dim_to_try) {
       for (size_t y : dim_to_try) {
         if (x >= y) {
-          cands.push_back({static_cast<unsigned int>(x), static_cast<unsigned int>(y), 1});
+          cands.push_back(
+              {static_cast<unsigned int>(x), static_cast<unsigned int>(y), 1});
         }
       }
     }
@@ -159,42 +161,45 @@ std::vector<dim3>
 }
 
 std::vector<dim3>
-    DimStrategy::get_block_dim_cand(std::vector<DTensor> const &tensors,
-                                    dim3 grid_dim) {
+DimStrategy::get_block_dim_cand(std::vector<DTensor> const &tensors,
+                                dim3 grid_dim) {
   std::vector<dim3> cands = config.block_dim_to_explore;
-  
+
   // Add default fallback based on warp size
   int warp_size = config.warp_size > 0 ? config.warp_size : 32;
-  cands.push_back({static_cast<unsigned int>(warp_size * 4), 1, 1});  // 4 warps
-  
+  cands.push_back({static_cast<unsigned int>(warp_size * 4), 1, 1}); // 4 warps
+
   // Filter candidates to ensure warp alignment for the target backend
   std::vector<dim3> aligned_cands;
   for (dim3 const &cand : cands) {
     int total_threads = cand.x * cand.y * cand.z;
-    
+
     // GPU fingerprint kernels require blockDim.y == 1 && blockDim.z == 1
     // because they use 1D thread indexing (threadIdx.x only)
 #if defined(YIRAGE_FINGERPRINT_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA)
     bool is_1d_block = (cand.y == 1 && cand.z == 1);
     if (!is_1d_block) {
-      continue;  // Skip non-1D blocks for GPU fingerprint
+      continue; // Skip non-1D blocks for GPU fingerprint
     }
 #endif
-    
+
     if (total_threads % warp_size == 0 && total_threads <= 1024) {
       aligned_cands.push_back(cand);
     }
   }
-  
+
   // If no aligned candidates, fall back to warp-aligned 1D defaults
   if (aligned_cands.empty()) {
-    aligned_cands.push_back({static_cast<unsigned int>(warp_size), 1, 1});      // 1 warp
-    aligned_cands.push_back({static_cast<unsigned int>(warp_size * 2), 1, 1});  // 2 warps
-    aligned_cands.push_back({static_cast<unsigned int>(warp_size * 4), 1, 1});  // 4 warps
+    aligned_cands.push_back(
+        {static_cast<unsigned int>(warp_size), 1, 1}); // 1 warp
+    aligned_cands.push_back(
+        {static_cast<unsigned int>(warp_size * 2), 1, 1}); // 2 warps
+    aligned_cands.push_back(
+        {static_cast<unsigned int>(warp_size * 4), 1, 1}); // 4 warps
   }
-  
+
   aligned_cands = deduplicate(aligned_cands);
-  
+
   if (config.randomized_branches) {
     std::random_device rd;
     std::mt19937 g(rd());
@@ -230,8 +235,7 @@ bool is_all_replicate_z(std::vector<int3> const &input_maps) {
   return true;
 }
 
-void generate_input_map_cand(std::vector<DTensor> const &tensors,
-                             dim3 grid_dim,
+void generate_input_map_cand(std::vector<DTensor> const &tensors, dim3 grid_dim,
                              std::vector<int3> imap_to_explore,
                              std::vector<int3> cur,
                              std::vector<std::vector<int3>> &results) {
@@ -266,8 +270,7 @@ void generate_input_map_cand(std::vector<DTensor> const &tensors,
   }
 }
 
-bool is_valid_input_map(std::vector<DTensor> const &tensors,
-                        dim3 grid_dim,
+bool is_valid_input_map(std::vector<DTensor> const &tensors, dim3 grid_dim,
                         std::vector<int3> const &input_maps) {
   if (tensors.size() != input_maps.size()) {
     return false;
@@ -289,8 +292,8 @@ bool is_valid_input_map(std::vector<DTensor> const &tensors,
 }
 
 std::vector<std::vector<int3>>
-    DimStrategy::get_input_map_cand(std::vector<DTensor> const &tensors,
-                                    dim3 grid_dim) {
+DimStrategy::get_input_map_cand(std::vector<DTensor> const &tensors,
+                                dim3 grid_dim) {
   std::vector<std::vector<int3>> results;
   if (!config.imap_comb_to_explore.empty()) {
     for (auto const &input_maps : config.imap_comb_to_explore) {
@@ -299,8 +302,8 @@ std::vector<std::vector<int3>>
       }
     }
   } else if (!config.imap_to_explore.empty()) {
-    generate_input_map_cand(
-        tensors, grid_dim, config.imap_to_explore, {}, results);
+    generate_input_map_cand(tensors, grid_dim, config.imap_to_explore, {},
+                            results);
   } else {
     std::vector<int3> imap_to_explore = {
         {0, -1, 1},
@@ -316,14 +319,16 @@ std::vector<std::vector<int3>>
     generate_input_map_cand(tensors, grid_dim, imap_to_explore, {}, results);
   }
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(results.begin(), results.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(results.begin(), results.end(), g);
   }
   return results;
 }
 
 std::vector<int3>
-    DimStrategy::get_output_map_cand(std::vector<STensor> const &tensors,
-                                     dim3 grid_dim) {
+DimStrategy::get_output_map_cand(std::vector<STensor> const &tensors,
+                                 dim3 grid_dim) {
   auto is_valid_output_map = [&](int3 output_map) {
     if ((grid_dim.x == 1 && output_map.x != -1) ||
         (grid_dim.x > 1 && output_map.x == -1)) {
@@ -348,18 +353,17 @@ std::vector<int3>
 
   std::vector<int3> results;
   std::vector<int3> omap_to_explore = config.omap_to_explore;
-  omap_to_explore = vector_concat(omap_to_explore,
-                                  {
-                                      {0, 1, -1},
-                                      {0, 2, 1},
-                                      {0, 2, -1},
-                                      {0, -1, -1},
-                                      {-1, 2, 1},
-                                      {-1, 1, -1},
-                                      {-1, 2, -1},
-                                      {-1, -1, -1},
-                                      {1, -1, -1},
-                                  });
+  omap_to_explore = vector_concat(omap_to_explore, {
+                                                       {0, 1, -1},
+                                                       {0, 2, 1},
+                                                       {0, 2, -1},
+                                                       {0, -1, -1},
+                                                       {-1, 2, 1},
+                                                       {-1, 1, -1},
+                                                       {-1, 2, -1},
+                                                       {-1, -1, -1},
+                                                       {1, -1, -1},
+                                                   });
   omap_to_explore = deduplicate(omap_to_explore);
   for (int3 output_map : omap_to_explore) {
     if (is_valid_output_map(output_map)) {
@@ -367,7 +371,9 @@ std::vector<int3>
     }
   }
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(results.begin(), results.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(results.begin(), results.end(), g);
   }
   return results;
 }
@@ -392,8 +398,8 @@ void generate_forloop_dim(std::vector<DTensor> const &input_tensors,
   }
 }
 
-std::vector<std::vector<int>> DimStrategy::get_forloop_dim_cand(
-    std::vector<DTensor> const &input_tensors) {
+std::vector<std::vector<int>>
+DimStrategy::get_forloop_dim_cand(std::vector<DTensor> const &input_tensors) {
   std::vector<std::vector<int>> results;
   std::vector<int> fmap_to_explore = {-1, 0, 1, 2};
   if (!config.fmap_to_explore.empty()) {
@@ -401,17 +407,18 @@ std::vector<std::vector<int>> DimStrategy::get_forloop_dim_cand(
   }
   generate_forloop_dim(input_tensors, fmap_to_explore, {}, results);
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(results.begin(), results.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(results.begin(), results.end(), g);
   }
   return results;
 }
 
-std::vector<int> DimStrategy::get_forloop_range_cand(
-    std::vector<DTensor> const &input_tensors,
-    std::vector<int3> const &input_map,
-    dim3 grid_dim,
-    dim3 block_dim,
-    std::vector<int> const &forloop_dim) {
+std::vector<int>
+DimStrategy::get_forloop_range_cand(std::vector<DTensor> const &input_tensors,
+                                    std::vector<int3> const &input_map,
+                                    dim3 grid_dim, dim3 block_dim,
+                                    std::vector<int> const &forloop_dim) {
   bool no_use = true;
   for (int dim : forloop_dim) {
     if (dim >= 0) {
@@ -477,7 +484,9 @@ std::vector<int> DimStrategy::get_forloop_range_cand(
     }
   }
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(results.begin(), results.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(results.begin(), results.end(), g);
   }
   return results;
 }
@@ -488,7 +497,9 @@ std::vector<std::vector<int>> DimStrategy::get_unary_input(int num_tensors) {
     result.push_back({i});
   }
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(result.begin(), result.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(result.begin(), result.end(), g);
   }
   return result;
 }
@@ -501,14 +512,14 @@ std::vector<std::vector<int>> DimStrategy::get_binary_input(int num_tensors) {
     }
   }
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(result.begin(), result.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(result.begin(), result.end(), g);
   }
   return result;
 }
 
-void get_nary_input(int n,
-                    int num_tensors,
-                    std::vector<int> &cur,
+void get_nary_input(int n, int num_tensors, std::vector<int> &cur,
                     std::vector<std::vector<int>> &result) {
   if ((int)cur.size() == n) {
     result.push_back(cur);
@@ -529,7 +540,9 @@ std::vector<std::vector<int>> DimStrategy::get_nary_input(int num_tensors,
   std::vector<int> cur;
   yirage::search::get_nary_input(n, num_tensors, cur, result);
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(result.begin(), result.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(result.begin(), result.end(), g);
   }
   return result;
 }
@@ -564,41 +577,40 @@ void generate_input_map_cand(std::vector<SymbolicDTensor> const &tensors,
   }
 }
 
-std::vector<std::vector<int3>> DimStrategy::get_input_map_cand(
-    std::vector<SymbolicDTensor> const &tensors) {
+std::vector<std::vector<int3>>
+DimStrategy::get_input_map_cand(std::vector<SymbolicDTensor> const &tensors) {
   std::vector<std::vector<int3>> results;
   std::vector<int3> imap_to_explore = {
-      {0, -1, 1},
-      {0, 1, -1},
-      {0, 2, -1},
-      {-1, -1, -1},
-      {1, -1, -1},
-      {0, -1, -1},
+      {0, -1, 1},   {0, 1, -1},  {0, 2, -1},
+      {-1, -1, -1}, {1, -1, -1}, {0, -1, -1},
   };
   generate_input_map_cand(tensors, imap_to_explore, {}, results);
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(results.begin(), results.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(results.begin(), results.end(), g);
   }
   return results;
 }
 
 std::vector<int3>
-    DimStrategy::get_output_map_cand(SymbolicTBGraph const &tb_graph) {
+DimStrategy::get_output_map_cand(SymbolicTBGraph const &tb_graph) {
   std::vector<int3> results;
   std::vector<int3> omap_to_explore = config.omap_to_explore;
-  omap_to_explore = vector_concat(omap_to_explore,
-                                  {
-                                      {0, 1, -1},
-                                      {0, 2, 1},
-                                      {0, 2, -1},
-                                      {0, -1, -1},
-                                  });
+  omap_to_explore = vector_concat(omap_to_explore, {
+                                                       {0, 1, -1},
+                                                       {0, 2, 1},
+                                                       {0, 2, -1},
+                                                       {0, -1, -1},
+                                                   });
   if (!config._enable_attention_specific_optimization) {
     omap_to_explore.push_back({1, -1, -1});
   }
   omap_to_explore = deduplicate(omap_to_explore);
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(results.begin(), results.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(results.begin(), results.end(), g);
   }
   return results;
 }
@@ -628,7 +640,9 @@ std::vector<std::vector<int>> DimStrategy::get_forloop_dim_cand(
   }
   generate_forloop_dim(input_tensers, fmap_to_explore, {}, results);
   if (config.randomized_branches) {
-    std::random_device rd; std::mt19937 g(rd()); std::shuffle(results.begin(), results.end(), g);
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(results.begin(), results.end(), g);
   }
   return results;
 }

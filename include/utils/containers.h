@@ -1,14 +1,14 @@
 #pragma once
 
-#include <cassert>
 #include "vector_types.h"
 #include <algorithm>
+#include <cassert>
 #include <unordered_set>
 #include <vector>
 
 template <typename Container>
 typename Container::const_iterator
-    find(Container const &c, typename Container::value_type const &e) {
+find(Container const &c, typename Container::value_type const &e) {
   return std::find(c.cbegin(), c.cend(), e);
 }
 
@@ -22,8 +22,7 @@ bool contains_key(C const &m, typename C::key_type const &k) {
   return m.count(k) > 0;
 }
 
-template <typename T>
-bool contains(std::vector<T> const &v, T const &e) {
+template <typename T> bool contains(std::vector<T> const &v, T const &e) {
   for (auto const &x : v) {
     if (x == e) {
       return true;
@@ -47,8 +46,7 @@ bool operator==(int3 const &lhs, int3 const &rhs);
 std::vector<unsigned int> to_vector(dim3 const &d);
 std::vector<int> to_vector(int3 const &d);
 
-template <typename T>
-std::vector<T> to_vector(int n, T *arr) {
+template <typename T> std::vector<T> to_vector(int n, T *arr) {
   std::vector<T> v;
   for (int i = 0; i < n; ++i) {
     v.push_back(arr[i]);
@@ -74,8 +72,7 @@ std::vector<std::invoke_result_t<F, T>> vector_map(std::vector<T> const &v,
   return new_v;
 }
 
-template <typename T, typename F>
-T filter(T const &c, F f) {
+template <typename T, typename F> T filter(T const &c, F f) {
   T new_c;
   for (auto const &x : c) {
     if (f(x)) {
@@ -85,27 +82,20 @@ T filter(T const &c, F f) {
   return new_c;
 }
 
-template <typename T>
-std::vector<T> deduplicate(std::vector<T> const &v) {
+template <typename T> std::vector<T> deduplicate(std::vector<T> const &v) {
   std::unordered_set<T> s(v.begin(), v.end());
   return std::vector<T>(s.begin(), s.end());
 }
 
-template <typename T>
-struct _reversed {
+template <typename T> struct _reversed {
   T &iter;
 
-  auto begin() const {
-    return iter.rbegin();
-  }
+  auto begin() const { return iter.rbegin(); }
 
-  auto end() const {
-    return iter.rend();
-  }
+  auto end() const { return iter.rend(); }
 };
 
-template <typename T>
-_reversed<T> reversed(T &&iter) {
+template <typename T> _reversed<T> reversed(T &&iter) {
   return _reversed<T>{iter};
 }
 

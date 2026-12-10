@@ -49,7 +49,8 @@ size_t DTensor::get_owner_independent_hash() const {
   return ret;
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 cpu::CTensor DTensor::copy_fingerprint_to_ctensor() const {
   cpu::CTensor ctensor;
   ctensor.data_type = data_type;
@@ -64,8 +65,7 @@ cpu::CTensor DTensor::copy_fingerprint_to_ctensor() const {
        ++device_id) {
     ctensor.fp_ptr[device_id] = new type::FPType[ctensor.num_elements()];
     size_t size_of_fp = ctensor.num_elements() * sizeof(type::FPType);
-    memcpy(ctensor.fp_ptr[device_id],
-           dmm->fp_base_ptr[device_id] + fp_offset,
+    memcpy(ctensor.fp_ptr[device_id], dmm->fp_base_ptr[device_id] + fp_offset,
            size_of_fp);
   }
   return ctensor;
@@ -89,7 +89,7 @@ bool DTensor::has_same_fingerprint(cpu::CTensor const &ref) const {
 
   // Safety check: fp_offset should be non-negative after allocation
   if (fp_offset < 0) {
-    std::cerr << "[ERROR] has_same_fingerprint: fp_offset is negative (" 
+    std::cerr << "[ERROR] has_same_fingerprint: fp_offset is negative ("
               << fp_offset << "), tensor not properly allocated!" << std::endl;
     return false;
   }
@@ -100,7 +100,9 @@ bool DTensor::has_same_fingerprint(cpu::CTensor const &ref) const {
 
   // Safety check: ensure fp_base_ptr is valid
   if (dmm == nullptr || dmm->fp_base_ptr[0] == nullptr) {
-    std::cerr << "[ERROR] has_same_fingerprint: DeviceMemoryManager not initialized!" << std::endl;
+    std::cerr
+        << "[ERROR] has_same_fingerprint: DeviceMemoryManager not initialized!"
+        << std::endl;
     return false;
   }
 

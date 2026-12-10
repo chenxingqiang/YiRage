@@ -29,14 +29,10 @@ namespace kn = yirage::kernel;
 namespace tb = yirage::threadblock;
 namespace trans = yirage::transpiler;
 
-template <typename T>
-inline T ceil_div(T a, T b) {
-  return (a + b - 1) / b;
-}
+template <typename T> inline T ceil_div(T a, T b) { return (a + b - 1) / b; }
 
 // Round to the next multiple
-template <typename T>
-inline T round_to_multiple(T value, T multiple) {
+template <typename T> inline T round_to_multiple(T value, T multiple) {
   return ((value + multiple - 1) / multiple) * multiple;
 }
 
@@ -98,9 +94,7 @@ public:
     CHECK_CUDA(cudaEventDestroy(stop_event));
   }
 
-  void start() {
-    CHECK_CUDA(cudaEventRecord(start_event, 0));
-  }
+  void start() { CHECK_CUDA(cudaEventRecord(start_event, 0)); }
 
   float stop() {
     CHECK_CUDA(cudaEventRecord(stop_event, 0));
@@ -112,15 +106,12 @@ public:
 };
 
 // Checking whether two numbers are the same
-template <typename T>
-inline bool is_equal(T const &a, T const &b) {
+template <typename T> inline bool is_equal(T const &a, T const &b) {
   return a == b;
 }
 
 template <typename T>
-inline bool is_equal_helper(T const &a_,
-                            T const &b_,
-                            float max_abs_err,
+inline bool is_equal_helper(T const &a_, T const &b_, float max_abs_err,
                             float max_rel_err) {
   float a = (float)a_, b = (float)b_;
   float abs_err = std::abs(a - b);
@@ -128,8 +119,7 @@ inline bool is_equal_helper(T const &a_,
   return abs_err <= max_abs_err || rel_err <= max_rel_err;
 }
 
-template <>
-inline bool is_equal(half const &a, half const &b) {
+template <> inline bool is_equal(half const &a, half const &b) {
   return is_equal_helper(a, b, 2e-2, 5e-2);
 }
 
@@ -169,8 +159,7 @@ struct IOTensor {
   vector<half> data;
 
   IOTensor() {}
-  IOTensor(vector<int> const &dims,
-           vector<size_t> const &strides,
+  IOTensor(vector<int> const &dims, vector<size_t> const &strides,
            vector<half> const &data)
       : dims(dims), strides(strides), data(data) {
     assert(data.empty() || data.size() == numel());
@@ -292,15 +281,12 @@ public:
   }
 
   // Remove the generated .so file
-  void remove_so_file() {
-    remove(so_file_path.c_str());
-  }
+  void remove_so_file() { remove(so_file_path.c_str()); }
 
   // Create a new input to the graph, and add the input to the `inputs` list
   // If `strides_` is not provided, will infer a row-major layout
   template <typename generator_t>
-  kn::DTensor new_input(vector<int> const &dims,
-                        generator_t const &generator,
+  kn::DTensor new_input(vector<int> const &dims, generator_t const &generator,
                         optional<vector<size_t>> const &strides_ = nullopt) {
     vector<size_t> strides;
     if (strides_.has_value()) {
@@ -321,8 +307,7 @@ public:
     return result;
   }
 
-  void mark_output(kn::DTensor const &dtensor,
-                   vector<int> const &dims,
+  void mark_output(kn::DTensor const &dtensor, vector<int> const &dims,
                    vector<half> const &std_answer) {
     // def print_tensor(t): print(','.join(map(lambda x: "%.3f"%x,
     // t.flatten().tolist())))
@@ -339,9 +324,9 @@ public:
 
   template <int NUM_OUTPUTS>
   array<kn::DTensor, NUM_OUTPUTS>
-      add_custom_op(vector<kn::DTensor> const &inputs,
-                    std::function<add_custom_op_ret_t<NUM_OUTPUTS>(
-                        vector<kn::DTensor> const &)> const &constructor) {
+  add_custom_op(vector<kn::DTensor> const &inputs,
+                std::function<add_custom_op_ret_t<NUM_OUTPUTS>(
+                    vector<kn::DTensor> const &)> const &constructor) {
     auto [tb_graph_ptr, result_dtensors] = constructor(inputs);
     std::vector<kn::DTensor> output_dtensors =
         this->g->customized(inputs, *tb_graph_ptr);
@@ -372,13 +357,11 @@ private:
 
     // Print transpiled result
     printf("Code: see %s\n", cu_file_path.c_str());
-    printf("Buf size: %lu B (%.2f GB)\n",
-           trans_result.buf_size,
+    printf("Buf size: %lu B (%.2f GB)\n", trans_result.buf_size,
            (float)trans_result.buf_size / (1l << 30));
     printf("Output tensor data:\n");
     for (auto const &output_directive : trans_result.output_directives) {
-      printf("  phy_size: %lu B (%lu elems), ",
-             output_directive.alloc_size,
+      printf("  phy_size: %lu B (%lu elems), ", output_directive.alloc_size,
              output_directive.alloc_size / sizeof(half));
       printf("shape: [");
       for (size_t x : output_directive.shape) {
@@ -405,10 +388,8 @@ private:
     }
     fprintf(fp, "%s\n", code.c_str());
     fclose(fp);
-    printf("Compiling subcase %s (%s -> %s)...\n",
-           subcase_name.c_str(),
-           cu_file_path.c_str(),
-           so_file_path.c_str());
+    printf("Compiling subcase %s (%s -> %s)...\n", subcase_name.c_str(),
+           cu_file_path.c_str(), so_file_path.c_str());
     vector<string> compile_options = {
         "-o " + so_file_path,
         "-shared",
@@ -435,8 +416,7 @@ private:
   // Run the testcase
   RunResult run(trans::TranspileResult const &trans_result) {
     // Import the symbol
-    printf("Running subcase %s (%s)...\n",
-           subcase_name.c_str(),
+    printf("Running subcase %s (%s)...\n", subcase_name.c_str(),
            cu_file_path.c_str());
     printf("Loading generated CUDA program...\n");
     static int so_file_idx =
@@ -497,10 +477,8 @@ private:
           // Copy the answer to the host
           half *output_ptr_h = output.allocate_space_host();
           size_t phy_size = output.get_physical_size() * sizeof(half);
-          CHECK_CUDA(cudaMemcpy(output_ptr_h,
-                                output_ptrs_d[output_idx],
-                                phy_size,
-                                cudaMemcpyDeviceToHost));
+          CHECK_CUDA(cudaMemcpy(output_ptr_h, output_ptrs_d[output_idx],
+                                phy_size, cudaMemcpyDeviceToHost));
 
           // Create the standard answer on the host
           half *std_answer_h = output.allocate_space_host();
@@ -515,8 +493,7 @@ private:
             }
           }
           printf("%lu out of %lu (%.2f%%) mismatched.\n",
-                 mismatch_indexes.size(),
-                 numel,
+                 mismatch_indexes.size(), numel,
                  (float)mismatch_indexes.size() / numel * 100.0);
           for (size_t i = 0; i < std::min(10ul, mismatch_indexes.size()); ++i) {
             size_t logical_pos = mismatch_indexes[i];
@@ -528,17 +505,13 @@ private:
             float rel_err =
                 abs_err / std::max(std::abs(truth), std::abs(answer));
             printf("Mismatch at index %lu, phy index %lu, coord: [",
-                   logical_pos,
-                   phy_pos);
+                   logical_pos, phy_pos);
             for (size_t x : coord) {
               printf("%lu,", x);
             }
             printf("\b]:\n");
-            printf("  expected %f, got %f (abs: %f, rel: %.2f%%)\n",
-                   truth,
-                   answer,
-                   abs_err,
-                   rel_err * 100);
+            printf("  expected %f, got %f (abs: %f, rel: %.2f%%)\n", truth,
+                   answer, abs_err, rel_err * 100);
           }
           if (mismatch_indexes.size() < numel * 0.01) {
             printf("\e[97;42;1m Passed. \e[0m\n");
@@ -599,8 +572,7 @@ public:
   vector<Subcase> subcases;
   vector<Subcase::RunResult> run_results;
 
-  Testcase(string const &name,
-           vector<string> const &tags,
+  Testcase(string const &name, vector<string> const &tags,
            string const &description,
            std::function<void(Testcase *)> const &logic)
       : name(name), tags(tags), description(description), logic(logic) {}
@@ -621,10 +593,8 @@ public:
           std::min(start_subcase + num_compile_threads, num_subcases);
       printf(
           "================================================================\n");
-      printf("Processing subcase %d ~ %d (%d in total)\n",
-             start_subcase,
-             end_subcase - 1,
-             num_subcases);
+      printf("Processing subcase %d ~ %d (%d in total)\n", start_subcase,
+             end_subcase - 1, num_subcases);
       // Transpile them one by one (serial)
       printf("Step 0: Transpile\n");
       for (int i = start_subcase; i < end_subcase; ++i) {
@@ -652,9 +622,7 @@ public:
   }
 
   // APIs for the `logic()` function to call
-  void add_subcase(Subcase &subcase) {
-    subcases.emplace_back(subcase);
-  }
+  void add_subcase(Subcase &subcase) { subcases.emplace_back(subcase); }
 };
 
 vector<Testcase> all_testcases;

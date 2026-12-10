@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "search/backend_strategies/cpu_strategy.h"
 
 #ifdef YIRAGE_BACKEND_CPU_ENABLED
@@ -32,7 +31,7 @@ namespace search {
 
 CPUSearchStrategy::CPUSearchStrategy(int num_cores)
     : num_cores_(num_cores > 0 ? num_cores
-                                : std::thread::hardware_concurrency()) {
+                               : std::thread::hardware_concurrency()) {
   simd_type_ = kernel::cpu::CPUOptimizer::detect_simd_support();
 }
 
@@ -68,7 +67,9 @@ CPUSearchStrategy::generate_candidates(kernel::Graph const &graph) {
           // Keep the largest GEMM dimensions
           if (static_cast<size_t>(cand_m) * cand_n * cand_k >
               static_cast<size_t>(m) * n * k) {
-            m = cand_m; k = cand_k; n = cand_n;
+            m = cand_m;
+            k = cand_k;
+            n = cand_n;
           }
           // Detect MoE weight tensors: 3-D means [num_experts, rows, cols]
           if (rhs.num_dims == 3) {
@@ -126,7 +127,7 @@ CPUSearchStrategy::generate_candidates(kernel::Graph const &graph) {
         // Set other parameters
         config->use_openmp = (num_threads > 1);
         config->use_prefetch = true;
-        config->unroll_factor = 
+        config->unroll_factor =
             kernel::cpu::CPUOptimizer::compute_unroll_factor(k, simd);
 
         if (is_valid_config(*config)) {
@@ -153,12 +154,10 @@ float CPUSearchStrategy::evaluate_candidate(CandidateConfig &candidate,
   float cache_score = evaluate_cache_efficiency(*cpu_config, m, n, k);
   float vectorization_score =
       evaluate_vectorization_efficiency(*cpu_config, problem_size);
-  float load_balance_score =
-      evaluate_load_balance(*cpu_config, problem_size);
+  float load_balance_score = evaluate_load_balance(*cpu_config, problem_size);
 
   // Weighted combination
-  float score = 0.4f * cache_score + 
-                0.3f * vectorization_score +
+  float score = 0.4f * cache_score + 0.3f * vectorization_score +
                 0.3f * load_balance_score;
 
   candidate.score = score;
@@ -177,11 +176,11 @@ kernel::KernelConfig *CPUSearchStrategy::select_best_config(
     return nullptr;
   }
 
-  auto best_it = std::max_element(
-      candidates.begin(), candidates.end(),
-      [](CandidateConfig const &a, CandidateConfig const &b) {
-        return a.score < b.score;
-      });
+  auto best_it =
+      std::max_element(candidates.begin(), candidates.end(),
+                       [](CandidateConfig const &a, CandidateConfig const &b) {
+                         return a.score < b.score;
+                       });
 
   return best_it->config.get();
 }
@@ -228,17 +227,15 @@ CPUSearchStrategy::generate_tile_configs(int m, int n, int k) {
   std::vector<int> tile_sizes = {32, 64, 128, 256};
 
   for (int tile : tile_sizes) {
-    configs.emplace_back(
-        std::min(m, tile),
-        std::min(n, tile),
-        std::min(k, tile));
+    configs.emplace_back(std::min(m, tile), std::min(n, tile),
+                         std::min(k, tile));
   }
 
   return configs;
 }
 
-std::vector<int> CPUSearchStrategy::generate_thread_configs(
-    size_t problem_size) {
+std::vector<int>
+CPUSearchStrategy::generate_thread_configs(size_t problem_size) {
   std::vector<int> configs;
 
   // Try power-of-2 thread counts up to num_cores
@@ -268,24 +265,21 @@ std::vector<kernel::cpu::SIMDType> CPUSearchStrategy::generate_simd_configs() {
 }
 
 float CPUSearchStrategy::evaluate_cache_efficiency(
-    kernel::cpu::CPUKernelConfig const &config,
-    int m, int n, int k) {
+    kernel::cpu::CPUKernelConfig const &config, int m, int n, int k) {
   // Use optimizer to estimate cache efficiency
-  return kernel::cpu::CPUOptimizer::estimate_cache_efficiency(
-      config, m, n, k, sizeof(float));
+  return kernel::cpu::CPUOptimizer::estimate_cache_efficiency(config, m, n, k,
+                                                              sizeof(float));
 }
 
 float CPUSearchStrategy::evaluate_vectorization_efficiency(
-    kernel::cpu::CPUKernelConfig const &config,
-    size_t problem_size) {
+    kernel::cpu::CPUKernelConfig const &config, size_t problem_size) {
   // Use optimizer to estimate vectorization efficiency
   return kernel::cpu::CPUOptimizer::estimate_vectorization_efficiency(
       config, problem_size);
 }
 
 float CPUSearchStrategy::evaluate_load_balance(
-    kernel::cpu::CPUKernelConfig const &config,
-    size_t problem_size) {
+    kernel::cpu::CPUKernelConfig const &config, size_t problem_size) {
   if (config.num_threads <= 1) {
     return 1.0f; // Perfect balance with single thread
   }
@@ -318,8 +312,3 @@ bool CPUSearchStrategy::is_valid_config(
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CPU_ENABLED
-
-
-
-
-

@@ -13,7 +13,7 @@
  * limitations under the License.
  *
  * Intel XPU Search Strategy
- * 
+ *
  * Search strategy for Intel Data Center GPU Max (Ponte Vecchio) and Arc.
  * Uses oneAPI/SYCL programming model.
  * Key features:
@@ -24,8 +24,8 @@
 
 #pragma once
 
-#include "search/common/search_strategy.h"
 #include "kernel/xpu/xpu_kernel_config.h"
+#include "search/common/search_strategy.h"
 
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
 
@@ -37,44 +37,45 @@ namespace search {
  */
 class XPUSearchStrategy : public SearchStrategy {
 public:
-    XPUSearchStrategy();
-    explicit XPUSearchStrategy(kernel::xpu::XPUArch arch);
-    
-    bool initialize(SearchConfig const& config) override;
-    
-    std::vector<CandidateConfig> generate_candidates(
-        kernel::Graph const& graph) override;
-    
-    float evaluate_candidate(CandidateConfig& candidate,
-                            kernel::Graph const& graph) override;
-    
-    kernel::KernelConfig* select_best_config(
-        std::vector<CandidateConfig>& candidates) override;
-    
-    std::unique_ptr<kernel::KernelConfig> optimize(
-        kernel::Graph const& graph) override;
-    
-    std::string get_statistics() const override;
+  XPUSearchStrategy();
+  explicit XPUSearchStrategy(kernel::xpu::XPUArch arch);
+
+  bool initialize(SearchConfig const &config) override;
+
+  std::vector<CandidateConfig>
+  generate_candidates(kernel::Graph const &graph) override;
+
+  float evaluate_candidate(CandidateConfig &candidate,
+                           kernel::Graph const &graph) override;
+
+  kernel::KernelConfig *
+  select_best_config(std::vector<CandidateConfig> &candidates) override;
+
+  std::unique_ptr<kernel::KernelConfig>
+  optimize(kernel::Graph const &graph) override;
+
+  std::string get_statistics() const override;
 
 private:
-    kernel::xpu::XPUArch arch_;
-    int total_eus_;
-    size_t slm_size_;
-    int num_tiles_;
-    
-    int total_candidates_ = 0;
-    int evaluated_candidates_ = 0;
-    float best_score_ = 0.0f;
-    
-    std::vector<kernel::xpu::XPUKernelConfig> generate_xmx_configs(int m, int n, int k);
-    float evaluate_xmx_utilization(kernel::xpu::XPUKernelConfig const& config);
-    float evaluate_slm_efficiency(kernel::xpu::XPUKernelConfig const& config);
-    float evaluate_occupancy(kernel::xpu::XPUKernelConfig const& config);
-    bool is_valid_config(kernel::xpu::XPUKernelConfig const& config);
-    void configure_for_arch();
+  kernel::xpu::XPUArch arch_;
+  int total_eus_;
+  size_t slm_size_;
+  int num_tiles_;
+
+  int total_candidates_ = 0;
+  int evaluated_candidates_ = 0;
+  float best_score_ = 0.0f;
+
+  std::vector<kernel::xpu::XPUKernelConfig> generate_xmx_configs(int m, int n,
+                                                                 int k);
+  float evaluate_xmx_utilization(kernel::xpu::XPUKernelConfig const &config);
+  float evaluate_slm_efficiency(kernel::xpu::XPUKernelConfig const &config);
+  float evaluate_occupancy(kernel::xpu::XPUKernelConfig const &config);
+  bool is_valid_config(kernel::xpu::XPUKernelConfig const &config);
+  void configure_for_arch();
 };
 
-}  // namespace search
-}  // namespace yirage
+} // namespace search
+} // namespace yirage
 
-#endif  // YIRAGE_BACKEND_XPU_ENABLED
+#endif // YIRAGE_BACKEND_XPU_ENABLED

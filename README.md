@@ -8,6 +8,10 @@
 [![Python](https://img.shields.io/badge/Python-3.8+-green.svg)](https://www.python.org/)
 [![GitHub](https://img.shields.io/badge/GitHub-YiRage-blue)](https://github.com/chenxingqiang/YiRage)
 
+<img src="docs/yirage-architecture.drawio.svg" alt="YiRage Architecture: RuntimeFusion embedded in vLLM/SGLang with multi-backend search and execution" width="100%" />
+
+*Architecture source (editable in [draw.io](https://app.diagrams.net/)): [`docs/yirage-architecture.drawio`](docs/yirage-architecture.drawio)*
+
 </div>
 
 ---
@@ -19,6 +23,8 @@
 **YiRage** (Yield Revolutionary AGile Engine) provides comprehensive **multi-backend support** for LLM inference optimization across diverse hardware platforms.
 
 ### Multi-Backend Optimization Focus
+
+YiRage embeds **RuntimeFusion (RF)** into inference engines (vLLM / SGLang): the engine keeps scheduling and KV ownership; RF selects **FusionCapsule** blocks per decode step from cached **FusionPlan** search results, with same-backend search/profile/execute across CUDA, MACA, CPU, and other targets.
 
 - Unified optimization workflow across CUDA, ROCm, CPU, MPS, Ascend, MACA, TPU, XPU, FPGA, Triton, NKI, and MLIR backends
 - **Same-backend hardware optimization**: search, profile, cache, and execute on the **installed target** (CPU on CPU, CUDA on GPU)—not cross-backend mixes such as CPU search with CUDA execution
@@ -316,11 +322,15 @@ YIRAGE_BACKEND=<your-backend> pip install -e . -v
 
 | Platform | Backends | Status |
 |----------|----------|--------|
-| Linux x86_64 | CUDA, ROCm, CPU | ✅ Full support |
-| Linux aarch64 | Ascend, CPU | ✅ Full support |
-| macOS arm64 | MPS, CPU | ✅ Full support |
-| macOS x86_64 | CPU | ✅ CPU only |
-| Windows x86_64 | CUDA, CPU | 🔧 Experimental |
+| Linux x86_64 | CUDA, ROCm, CPU | Partial — CPU cert only; CUDA and ROCm are not release-complete |
+| Linux aarch64 | Ascend, CPU | Partial — CPU cert only; Ascend is experimental |
+| macOS arm64 | MPS, CPU | Partial — MPS implementation exists; no required Apple runner |
+| macOS x86_64 | CPU | Partial — CPU only |
+| Windows x86_64 | CUDA, CPU | Experimental |
+
+Tiers live in [`docs/backend_capabilities.yaml`](docs/backend_capabilities.yaml).
+`python scripts/check_backend_matrix.py` rejects a "Full support" claim that the manifest does not back.
+A backend is release-complete only when its tier is `complete` and `device_ci` is true. None are, today.
 
 📖 **[Full Installation Guide](docs/INSTALLATION.md)** — all backends, options, and advanced configuration.
 
@@ -1527,6 +1537,8 @@ For a complete example with local validation, benchmarking, and YiRage superopti
 ## 🤝 Contributing
 
 We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+**Cloud Agent / autonomous loops:** follow [AGENTS.md](AGENTS.md) § [Agent Development Protocol](AGENTS.md#agent-development-protocolmandatory) (TDD, phased Design→Verification, real-environment validation, no mock/smoke cert paths, minimal file creation, human approval for critical changes).
 
 ### Adding a New Backend
 

@@ -22,15 +22,13 @@ public:
     return lower[dim] <= l && upper[dim] >= r;
   }
 
-  template <typename Tensor>
-  bool is_all(Tensor const &tensor, int dim) const {
+  template <typename Tensor> bool is_all(Tensor const &tensor, int dim) const {
     assert(dim >= 0);
     assert(dim < tensor.num_dims);
     return is_all(0, tensor.dim[dim], dim);
   }
 
-  template <typename Tensor>
-  Range truncate(Tensor const &tensor) const {
+  template <typename Tensor> Range truncate(Tensor const &tensor) const {
     std::vector<int> new_lower, new_upper;
     for (size_t i = 0; i < lower.size(); ++i) {
       new_lower.push_back(std::max(lower[i], 0));

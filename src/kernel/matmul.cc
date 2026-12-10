@@ -72,7 +72,8 @@ DTensor Graph::matmul(DTensor const &A, DTensor const &B) {
   KNOperator *op = create_matmul_op(A, B);
   if (op == nullptr) {
     throw std::invalid_argument(
-        "kernel::Graph::matmul: incompatible operands (inner dimension or batch "
+        "kernel::Graph::matmul: incompatible operands (inner dimension or "
+        "batch "
         "shape mismatch, dtype/layout issue, or output allocation failed)");
   }
   operators.push_back(op);
@@ -84,7 +85,8 @@ DTensor *Graph::matmul(DTensor const *A, DTensor const *B) {
   KNOperator *op = create_matmul_op(*A, *B);
   if (op == nullptr) {
     throw std::invalid_argument(
-        "kernel::Graph::matmul: incompatible operands (inner dimension or batch "
+        "kernel::Graph::matmul: incompatible operands (inner dimension or "
+        "batch "
         "shape mismatch, dtype/layout issue, or output allocation failed)");
   }
   operators.push_back(op);
@@ -140,16 +142,17 @@ void from_json(json const &j, KNMatmulOp &op) {
   j.at("output_tensors").get_to(op.output_tensors);
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNMatmulOp::fingerprint(void) {
   DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
-  
+
   // Safety check: ensure fp_offset is valid for all tensors
-  if (input_tensors[0].fp_offset < 0 || input_tensors[1].fp_offset < 0 || 
+  if (input_tensors[0].fp_offset < 0 || input_tensors[1].fp_offset < 0 ||
       output_tensors[0].fp_offset < 0) {
     std::cerr << "[ERROR] KNMatmulOp::fingerprint: Invalid fp_offset detected "
-              << "(A=" << input_tensors[0].fp_offset 
-              << ", B=" << input_tensors[1].fp_offset 
+              << "(A=" << input_tensors[0].fp_offset
+              << ", B=" << input_tensors[1].fp_offset
               << ", C=" << output_tensors[0].fp_offset << ")" << std::endl;
     return false;
   }

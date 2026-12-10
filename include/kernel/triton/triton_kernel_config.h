@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "kernel/common/kernel_interface.h"
@@ -30,7 +29,7 @@ namespace triton {
 
 /**
  * @brief Triton-specific kernel configuration
- * 
+ *
  * Triton is a compiler-based approach, so configuration focuses on
  * compiler hints and block-level parameters.
  */
@@ -63,7 +62,7 @@ struct TritonKernelConfig : public KernelConfig {
 
 /**
  * @brief Triton kernel optimizer
- * 
+ *
  * Provides utilities for configuring Triton kernels
  */
 class TritonOptimizer {
@@ -77,8 +76,8 @@ public:
    * @param config Output configuration
    */
   static void compute_optimal_blocks(int m, int n, int k,
-                                    int compute_capability,
-                                    TritonKernelConfig &config);
+                                     int compute_capability,
+                                     TritonKernelConfig &config);
 
   /**
    * @brief Select optimal number of warps
@@ -88,7 +87,7 @@ public:
    * @return Optimal number of warps
    */
   static int select_num_warps(int block_size_m, int block_size_n,
-                             int compute_capability);
+                              int compute_capability);
 
   /**
    * @brief Select optimal number of stages
@@ -112,4 +111,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_TRITON_ENABLED
-

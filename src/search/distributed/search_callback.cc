@@ -15,8 +15,8 @@
 
 #include "search/distributed/search_callback.h"
 
-#include <iostream>
 #include <iomanip>
+#include <iostream>
 
 namespace yirage {
 namespace search {
@@ -33,10 +33,10 @@ void FeedbackCollector::on_state_explored(SearchContext const &ctx, int depth) {
   current_depth_ = depth;
 }
 
-void FeedbackCollector::on_candidate_generated(
-    dim3 grid_dim, dim3 block_dim,
-    std::vector<int3> const &imaps, int3 omap, int frange) {
-  
+void FeedbackCollector::on_candidate_generated(dim3 grid_dim, dim3 block_dim,
+                                               std::vector<int3> const &imaps,
+                                               int3 omap, int frange) {
+
   current_candidate_ = CandidateInfo();
   current_candidate_.candidate_id = feedback_.candidates_generated;
   current_candidate_.grid_dim = grid_dim;
@@ -45,45 +45,43 @@ void FeedbackCollector::on_candidate_generated(
   current_candidate_.omap = omap;
   current_candidate_.frange = frange;
   current_candidate_.search_depth = current_depth_;
-  
+
   feedback_.candidates_generated++;
 }
 
 void FeedbackCollector::on_verification_result(
-    kernel::Graph const &graph, bool verified,
-    double fingerprint_time_ms,
+    kernel::Graph const &graph, bool verified, double fingerprint_time_ms,
     std::string const &rejection_reason) {
-  
+
   current_candidate_.verified = verified;
   current_candidate_.fingerprint_time_ms = fingerprint_time_ms;
   current_candidate_.rejection_reason = rejection_reason;
-  
+
   // Count operators
   current_candidate_.operator_count = graph.operators.size();
-  
+
   feedback_.candidates.push_back(current_candidate_);
   feedback_.candidates_verified++;
-  
+
   if (!verified) {
     feedback_.candidates_rejected++;
   }
-  
+
   feedback_.verification_time_seconds += fingerprint_time_ms / 1000.0;
 }
 
-void FeedbackCollector::on_valid_graph_found(
-    kernel::Graph const &graph,
-    double estimated_performance) {
-  
+void FeedbackCollector::on_valid_graph_found(kernel::Graph const &graph,
+                                             double estimated_performance) {
+
   feedback_.valid_graphs_found++;
-  
+
   // Update the last candidate
   if (!feedback_.candidates.empty()) {
     auto &last = feedback_.candidates.back();
     last.estimated_performance_ms = estimated_performance;
-    
+
     feedback_.valid_candidate_ids.push_back(last.candidate_id);
-    
+
     if (estimated_performance < feedback_.best_performance_ms) {
       feedback_.best_performance_ms = estimated_performance;
       feedback_.best_candidate_id = last.candidate_id;
@@ -110,50 +108,45 @@ void ProgressLogger::on_state_explored(SearchContext const &ctx, int depth) {
   states_since_log_++;
 }
 
-void ProgressLogger::on_valid_graph_found(
-    kernel::Graph const &graph,
-    double estimated_performance) {
+void ProgressLogger::on_valid_graph_found(kernel::Graph const &graph,
+                                          double estimated_performance) {
   if (verbose_) {
     std::cout << "[Search] Valid graph found! "
               << "Ops: " << graph.operators.size()
-              << ", Est. perf: " << estimated_performance << " ms"
-              << std::endl;
+              << ", Est. perf: " << estimated_performance << " ms" << std::endl;
   }
 }
 
-bool ProgressLogger::on_progress(
-    int states_explored, int valid_found, double elapsed_seconds) {
-  
+bool ProgressLogger::on_progress(int states_explored, int valid_found,
+                                 double elapsed_seconds) {
+
   if (states_since_log_ >= log_interval_) {
     double rate = states_explored / elapsed_seconds;
     std::cout << "\r[Search] States: " << states_explored
-              << ", Valid: " << valid_found
-              << ", Time: " << std::fixed << std::setprecision(1) << elapsed_seconds << "s"
-              << ", Rate: " << std::fixed << std::setprecision(0) << rate << " states/s"
-              << std::flush;
+              << ", Valid: " << valid_found << ", Time: " << std::fixed
+              << std::setprecision(1) << elapsed_seconds << "s"
+              << ", Rate: " << std::fixed << std::setprecision(0) << rate
+              << " states/s" << std::flush;
     states_since_log_ = 0;
   }
-  
+
   return true;
 }
 
 // ============ EarlyTerminator ============
 
-EarlyTerminator::EarlyTerminator(
-    int max_valid_graphs,
-    double max_time_seconds,
-    double target_performance)
-    : max_valid_graphs_(max_valid_graphs),
-      max_time_seconds_(max_time_seconds),
+EarlyTerminator::EarlyTerminator(int max_valid_graphs, double max_time_seconds,
+                                 double target_performance)
+    : max_valid_graphs_(max_valid_graphs), max_time_seconds_(max_time_seconds),
       target_performance_(target_performance) {}
 
-bool EarlyTerminator::on_progress(
-    int states_explored, int valid_found, double elapsed_seconds) {
-  
+bool EarlyTerminator::on_progress(int states_explored, int valid_found,
+                                  double elapsed_seconds) {
+
   if (should_terminate_) {
     return false;
   }
-  
+
   // Check max valid graphs
   if (max_valid_graphs_ > 0 && valid_found >= max_valid_graphs_) {
     std::cout << "\n[Search] Early termination: found " << valid_found
@@ -161,7 +154,7 @@ bool EarlyTerminator::on_progress(
     should_terminate_ = true;
     return false;
   }
-  
+
   // Check timeout
   if (max_time_seconds_ > 0 && elapsed_seconds >= max_time_seconds_) {
     std::cout << "\n[Search] Early termination: timeout after "
@@ -169,7 +162,7 @@ bool EarlyTerminator::on_progress(
     should_terminate_ = true;
     return false;
   }
-  
+
   // Check target performance
   if (target_performance_ > 0 && best_performance_ <= target_performance_) {
     std::cout << "\n[Search] Early termination: target performance "
@@ -177,14 +170,13 @@ bool EarlyTerminator::on_progress(
     should_terminate_ = true;
     return false;
   }
-  
+
   return true;
 }
 
-void EarlyTerminator::on_valid_graph_found(
-    kernel::Graph const &graph,
-    double estimated_performance) {
-  
+void EarlyTerminator::on_valid_graph_found(kernel::Graph const &graph,
+                                           double estimated_performance) {
+
   if (estimated_performance < best_performance_) {
     best_performance_ = estimated_performance;
   }
@@ -202,37 +194,36 @@ void CompositeCallback::on_state_explored(SearchContext const &ctx, int depth) {
   }
 }
 
-void CompositeCallback::on_candidate_generated(
-    dim3 grid_dim, dim3 block_dim,
-    std::vector<int3> const &imaps, int3 omap, int frange) {
-  
+void CompositeCallback::on_candidate_generated(dim3 grid_dim, dim3 block_dim,
+                                               std::vector<int3> const &imaps,
+                                               int3 omap, int frange) {
+
   for (auto &cb : callbacks_) {
     cb->on_candidate_generated(grid_dim, block_dim, imaps, omap, frange);
   }
 }
 
 void CompositeCallback::on_verification_result(
-    kernel::Graph const &graph, bool verified,
-    double fingerprint_time_ms,
+    kernel::Graph const &graph, bool verified, double fingerprint_time_ms,
     std::string const &rejection_reason) {
-  
+
   for (auto &cb : callbacks_) {
-    cb->on_verification_result(graph, verified, fingerprint_time_ms, rejection_reason);
+    cb->on_verification_result(graph, verified, fingerprint_time_ms,
+                               rejection_reason);
   }
 }
 
-void CompositeCallback::on_valid_graph_found(
-    kernel::Graph const &graph,
-    double estimated_performance) {
-  
+void CompositeCallback::on_valid_graph_found(kernel::Graph const &graph,
+                                             double estimated_performance) {
+
   for (auto &cb : callbacks_) {
     cb->on_valid_graph_found(graph, estimated_performance);
   }
 }
 
-bool CompositeCallback::on_progress(
-    int states_explored, int valid_found, double elapsed_seconds) {
-  
+bool CompositeCallback::on_progress(int states_explored, int valid_found,
+                                    double elapsed_seconds) {
+
   bool continue_search = true;
   for (auto &cb : callbacks_) {
     if (!cb->on_progress(states_explored, valid_found, elapsed_seconds)) {

@@ -27,7 +27,7 @@ bool DimVarAssignments::has_assignment(
 }
 
 DimVarAssignments
-    DimVarAssignments::combine(DimVarAssignments const &rhs) const {
+DimVarAssignments::combine(DimVarAssignments const &rhs) const {
   DimVarAssignments combined_assignments;
   for (auto const &kv : assignments) {
     combined_assignments.assign(kv.first, kv.second);

@@ -58,10 +58,8 @@ KNOperator *Graph::create_output_op(DTensor const &A,
   return op;
 }
 
-KNOutputOp::KNOutputOp(Graph *_kgraph,
-                       DTensor const &A,
-                       std::vector<size_t> const &strides,
-                       int3 _output_map)
+KNOutputOp::KNOutputOp(Graph *_kgraph, DTensor const &A,
+                       std::vector<size_t> const &strides, int3 _output_map)
     : KNOperator(_kgraph, yirage::type::KN_OUTPUT_OP, A),
       output_strides(strides), output_map(_output_map) {}
 
@@ -75,7 +73,8 @@ KNOutputOp::operator json() const {
               {"output_tensors", output_tensors}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNOutputOp::fingerprint(void) {
   // This operator does not have a fingerprint
   return true;

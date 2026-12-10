@@ -77,10 +77,10 @@ public:
   DTensor *sigmoid(DTensor const *input);
   DTensor log(DTensor const &input);
   DTensor *log(DTensor const *input);
-  DTensor
-      clamp(DTensor const &input, float const &min_val, float const &max_val);
-  DTensor *
-      clamp(DTensor const *input, float const &min_val, float const &max_val);
+  DTensor clamp(DTensor const &input, float const &min_val,
+                float const &max_val);
+  DTensor *clamp(DTensor const *input, float const &min_val,
+                 float const &max_val);
   DTensor mul_scalar(DTensor const &input, float const &scalar);
   DTensor *mul_scalar(DTensor const *input, float const &scalar);
   DTensor elementunary(DTensor const &input,
@@ -92,11 +92,9 @@ public:
                                      yirage::type::KNOperatorType _type,
                                      float scalar = 0.0f);
 
-  DTensor elementunary_clamp(DTensor const &input,
-                             float const &min_val,
+  DTensor elementunary_clamp(DTensor const &input, float const &min_val,
                              float const &max_val);
-  DTensor *elementunary_clamp(DTensor const *input,
-                              float const &min_val,
+  DTensor *elementunary_clamp(DTensor const *input, float const &min_val,
                               float const &max_val);
 
   KNOperator *create_elementunary_clamp_op(DTensor const &input,
@@ -115,11 +113,9 @@ public:
   DTensor *div(DTensor const *input1, DTensor const *input2);
   DTensor *pow(DTensor const *input1, DTensor const *input2);
 
-  DTensor elementbinary(DTensor const &input1,
-                        DTensor const &input2,
+  DTensor elementbinary(DTensor const &input1, DTensor const &input2,
                         yirage::type::KNOperatorType _type);
-  DTensor *elementbinary(DTensor const *input1,
-                         DTensor const *input2,
+  DTensor *elementbinary(DTensor const *input1, DTensor const *input2,
                          yirage::type::KNOperatorType _type);
   KNOperator *create_elementbinary_op(DTensor const &input1,
                                       DTensor const &input2,
@@ -135,11 +131,9 @@ public:
                     std::vector<int> const &normalized_shape);
   KNOperator *create_rms_norm_op(DTensor const &input,
                                  std::vector<int> const &normalized_shape);
-  DTensor rms_norm(DTensor const &input,
-                   DTensor const &elementwise_afffine,
+  DTensor rms_norm(DTensor const &input, DTensor const &elementwise_afffine,
                    std::vector<int> const &normalized_shape);
-  DTensor *rms_norm(DTensor const *input,
-                    DTensor const *elementwise_affine,
+  DTensor *rms_norm(DTensor const *input, DTensor const *elementwise_affine,
                     std::vector<int> const &normalized_shape);
   KNOperator *create_rms_norm_op(DTensor const &input,
                                  DTensor const &elementwise_affine,
@@ -148,47 +142,43 @@ public:
   DTensor all_reduce(DTensor const &input, bool inplace = true);
   DTensor *all_reduce(DTensor const *input, bool inplace = true);
   KNOperator *create_all_reduce_op(DTensor const &input, bool inplace);
-  
+
   // ==========================================================================
   // COMET Collective Operations
   // ==========================================================================
   // Additional collective operations for distributed compound operations.
   // Reference: COMET paper (Negi et al.)
-  
+
   // AllGather: Gather data from all participants
-  DTensor all_gather(DTensor const &input, int num_participants, int gather_dim);
-  KNOperator *create_all_gather_op(DTensor const &input, 
-                                   int num_participants, 
+  DTensor all_gather(DTensor const &input, int num_participants,
+                     int gather_dim);
+  KNOperator *create_all_gather_op(DTensor const &input, int num_participants,
                                    int gather_dim);
-  
+
   // ReduceScatter: Reduce then scatter result
-  DTensor reduce_scatter(DTensor const &input, 
-                         int num_participants, 
-                         int scatter_dim,
-                         yirage::type::CollectiveReduceOp reduce_op = 
-                             yirage::type::REDUCE_SUM);
-  KNOperator *create_reduce_scatter_op(DTensor const &input,
-                                       int num_participants,
-                                       int scatter_dim,
-                                       yirage::type::CollectiveReduceOp reduce_op);
-  
+  DTensor reduce_scatter(
+      DTensor const &input, int num_participants, int scatter_dim,
+      yirage::type::CollectiveReduceOp reduce_op = yirage::type::REDUCE_SUM);
+  KNOperator *
+  create_reduce_scatter_op(DTensor const &input, int num_participants,
+                           int scatter_dim,
+                           yirage::type::CollectiveReduceOp reduce_op);
+
   // Broadcast: One-to-all distribution
-  DTensor broadcast(DTensor const &input, int num_participants, int source_rank = 0);
-  KNOperator *create_broadcast_op(DTensor const &input,
-                                  int num_participants,
+  DTensor broadcast(DTensor const &input, int num_participants,
+                    int source_rank = 0);
+  KNOperator *create_broadcast_op(DTensor const &input, int num_participants,
                                   int source_rank);
-  
+
   // Point-to-point: Send/Recv
   void p2p_send(DTensor const &input, int dest_rank);
   KNOperator *create_p2p_send_op(DTensor const &input, int dest_rank);
-  
-  DTensor p2p_recv(std::vector<int> const &dims, 
-                   yirage::type::DataType dtype,
+
+  DTensor p2p_recv(std::vector<int> const &dims, yirage::type::DataType dtype,
                    int source_rank);
   KNOperator *create_p2p_recv_op(std::vector<int> const &dims,
-                                 yirage::type::DataType dtype,
-                                 int source_rank);
-  
+                                 yirage::type::DataType dtype, int source_rank);
+
   // split operator (1 input -> 2 outputs along dim)
   std::vector<DTensor> split(DTensor const &input, int split_size, int dim);
   int split(DTensor const *input, int split_size, int dim);
@@ -196,8 +186,7 @@ public:
   // concat operator
   DTensor concat(DTensor const &input1, DTensor const &input2, int concat_dim);
   DTensor *concat(DTensor const *input1, DTensor const *input2, int concat_dim);
-  KNOperator *create_concat_op(DTensor const &input1,
-                               DTensor const &input2,
+  KNOperator *create_concat_op(DTensor const &input1, DTensor const &input2,
                                int concat_dim);
   // chunk operator
   std::vector<DTensor> chunk(DTensor const &input, int chunk_size, int dim);
@@ -207,56 +196,34 @@ public:
   DTensor transpose01(DTensor const &input);
   DTensor *transpose01(DTensor const *input);
   KNOperator *create_transpose01_op(DTensor const &input);
-  // conv2d operator (NCHW input, OIHW weight; matches torch.nn.functional.conv2d)
-  DTensor conv2d(DTensor const &input,
-                 DTensor const &weight,
-                 int stride_h,
-                 int stride_w,
-                 int padding_h,
-                 int padding_w,
-                 int dilation_h,
-                 int dilation_w,
-                 int groups = 1);
-  DTensor *conv2d(DTensor const *input,
-                  DTensor const *weight,
-                  int stride_h,
-                  int stride_w,
-                  int padding_h,
-                  int padding_w,
-                  int dilation_h,
-                  int dilation_w,
-                  int groups = 1);
-  KNOperator *create_conv2d_op(DTensor const &input,
-                               DTensor const &weight,
-                               int stride_h,
-                               int stride_w,
-                               int padding_h,
-                               int padding_w,
-                               int dilation_h,
-                               int dilation_w,
+  // conv2d operator (NCHW input, OIHW weight; matches
+  // torch.nn.functional.conv2d)
+  DTensor conv2d(DTensor const &input, DTensor const &weight, int stride_h,
+                 int stride_w, int padding_h, int padding_w, int dilation_h,
+                 int dilation_w, int groups = 1);
+  DTensor *conv2d(DTensor const *input, DTensor const *weight, int stride_h,
+                  int stride_w, int padding_h, int padding_w, int dilation_h,
+                  int dilation_w, int groups = 1);
+  KNOperator *create_conv2d_op(DTensor const &input, DTensor const &weight,
+                               int stride_h, int stride_w, int padding_h,
+                               int padding_w, int dilation_h, int dilation_w,
                                int groups = 1);
   // customized operator
   std::vector<DTensor> customized(std::vector<DTensor> const &inputs,
                                   yirage::threadblock::Graph const &_graph);
-  int customized(std::vector<DTensor const *> inputs,
-                 DTensor **outputs,
+  int customized(std::vector<DTensor const *> inputs, DTensor **outputs,
                  yirage::threadblock::Graph const *bgraph);
   KNOperator *create_customized_op(std::vector<DTensor> const &inputs,
                                    yirage::threadblock::Graph const &_graph);
   // persistent kernel functions
-  void attach_torch_tensor(DTensor const *input,
-                           void *torch_ptr,
+  void attach_torch_tensor(DTensor const *input, void *torch_ptr,
                            char const *name);
   void attach_cuda_tensor(DTensor const *input, char const *name);
   void attach_nvshmem_tensor(DTensor const *input, char const *name);
-  DTensor *fuse_tensors(std::vector<DTensor const *> inputs,
-                        int fused_dim,
-                        int num_groups,
-                        char const *name);
+  DTensor *fuse_tensors(std::vector<DTensor const *> inputs, int fused_dim,
+                        int num_groups, char const *name);
   DTensor *shuffle_tensors(std::vector<DTensor const *> inputs,
-                           int shuffled_dim,
-                           int num_groups,
-                           char const *name);
+                           int shuffled_dim, int num_groups, char const *name);
   void register_task(char const *task_type, std::vector<int> params);
   runtime::TaskGraphResult generate_task_graph(int num_gpus, int my_gpu_id);
 
@@ -264,8 +231,7 @@ public:
   int get_num_input_dtensors() const;
   int get_num_output_dtensors() const;
   int get_input_dtensors(DTensor **inputs) const;
-  int get_input_dtensor_shape_and_stride(DTensor const *input,
-                                         int *strides,
+  int get_input_dtensor_shape_and_stride(DTensor const *input, int *strides,
                                          int *dims) const;
   void generate_triton_program(char const *filepath);
 

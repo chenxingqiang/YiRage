@@ -27,7 +27,7 @@ namespace yirage {
 namespace persistent_kernel {
 namespace mps {
 
-constexpr const char* LINEAR_KERNEL_SOURCE = R"(
+constexpr const char *LINEAR_KERNEL_SOURCE = R"(
 // Generic GEMM kernel: C = A @ B
 // A: [M, K], B: [K, N], C: [M, N]
 kernel void gemm_kernel(
@@ -137,6 +137,6 @@ kernel void linear_bias_kernel(
 }
 )";
 
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

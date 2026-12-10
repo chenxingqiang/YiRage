@@ -39,10 +39,9 @@ SearchPartition::create_partitions(GeneratorConfig const &config,
   auto const &franges = config.frange_to_explore;
 
   // Calculate total configurations
-  size_t total_configs = grid_dims.size() * block_dims.size() *
-                         std::max(size_t(1), imaps.size()) *
-                         std::max(size_t(1), omaps.size()) *
-                         std::max(size_t(1), franges.size());
+  size_t total_configs =
+      grid_dims.size() * block_dims.size() * std::max(size_t(1), imaps.size()) *
+      std::max(size_t(1), omaps.size()) * std::max(size_t(1), franges.size());
 
   // Primary partitioning by grid_dim (usually has most impact on search)
   size_t grids_per_partition =
@@ -55,7 +54,8 @@ SearchPartition::create_partitions(GeneratorConfig const &config,
 
     // Assign grid dimensions to this partition
     size_t start_idx = i * grids_per_partition;
-    size_t end_idx = std::min(start_idx + grids_per_partition, grid_dims.size());
+    size_t end_idx =
+        std::min(start_idx + grids_per_partition, grid_dims.size());
 
     if (start_idx >= grid_dims.size()) {
       // No more grid dims to assign - empty partition
@@ -76,11 +76,11 @@ SearchPartition::create_partitions(GeneratorConfig const &config,
     partition.frange_range = franges;
 
     // Estimate candidates in this partition
-    partition.estimated_candidates = partition.grid_dim_range.size() *
-                                     partition.block_dim_range.size() *
-                                     std::max(size_t(1), partition.imap_range.size()) *
-                                     std::max(size_t(1), partition.omap_range.size()) *
-                                     std::max(size_t(1), partition.frange_range.size());
+    partition.estimated_candidates =
+        partition.grid_dim_range.size() * partition.block_dim_range.size() *
+        std::max(size_t(1), partition.imap_range.size()) *
+        std::max(size_t(1), partition.omap_range.size()) *
+        std::max(size_t(1), partition.frange_range.size());
 
     partitions.push_back(partition);
   }

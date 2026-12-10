@@ -20,10 +20,9 @@ namespace yirage {
 namespace threadblock {
 
 yirage::kernel::DTensor
-    Graph::mark_output(STensor const &stensor,
-                       int3 output_map,
-                       int output_forloop_dim,
-                       yirage::type::TBEpilogueType epilogue) {
+Graph::mark_output(STensor const &stensor, int3 output_map,
+                   int output_forloop_dim,
+                   yirage::type::TBEpilogueType epilogue) {
   TBOperator *op =
       create_output_op(stensor, output_map, output_forloop_dim, epilogue);
   assert(op != nullptr);
@@ -32,10 +31,9 @@ yirage::kernel::DTensor
 }
 
 yirage::kernel::DTensor *
-    Graph::new_output(STensor const *stensor,
-                      int3 output_map,
-                      int output_forloop_dim,
-                      yirage::type::TBEpilogueType epilogue) {
+Graph::new_output(STensor const *stensor, int3 output_map,
+                  int output_forloop_dim,
+                  yirage::type::TBEpilogueType epilogue) {
   TBOperator *op =
       create_output_op(*stensor, output_map, output_forloop_dim, epilogue);
   assert(op != nullptr);
@@ -43,8 +41,7 @@ yirage::kernel::DTensor *
   return &(static_cast<TBOutputOp *>(op)->dtensor);
 }
 
-TBOperator *Graph::create_output_op(STensor const &stensor,
-                                    int3 output_map,
+TBOperator *Graph::create_output_op(STensor const &stensor, int3 output_map,
                                     int forloop_dim,
                                     yirage::type::TBEpilogueType epilogue) {
   // Validate that output tensor has been accumulated before saving
@@ -59,11 +56,8 @@ TBOperator *Graph::create_output_op(STensor const &stensor,
   return op;
 }
 
-TBOutputOp::TBOutputOp(Graph *_graph,
-                       STensor const &input,
-                       int3 _output_map,
-                       int _forloop_dim,
-                       yirage::type::TBEpilogueType _epilogue)
+TBOutputOp::TBOutputOp(Graph *_graph, STensor const &input, int3 _output_map,
+                       int _forloop_dim, yirage::type::TBEpilogueType _epilogue)
     : TBOperator(_graph, yirage::type::TB_OUTPUT_OP, input),
       output_map(_output_map), forloop_dim(_forloop_dim), epilogue(_epilogue) {
   // Output saver should not have any output stensors
@@ -116,9 +110,7 @@ TBOutputOp::operator json() const {
               {"output_map", output_map}};
 }
 
-size_t TBOutputOp::get_dtensor_guid() {
-  return dtensor.guid;
-}
+size_t TBOutputOp::get_dtensor_guid() { return dtensor.guid; }
 
 } // namespace threadblock
 } // namespace yirage

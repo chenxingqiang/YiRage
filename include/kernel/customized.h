@@ -27,8 +27,7 @@ namespace kernel {
 
 class KNCustomizedOp : public yirage::kernel::KNOperator {
 public:
-  KNCustomizedOp(Graph *_kgraph,
-                 std::vector<DTensor> const &inputs,
+  KNCustomizedOp(Graph *_kgraph, std::vector<DTensor> const &inputs,
                  yirage::threadblock::Graph const &_graph);
   virtual ~KNCustomizedOp();
   bool fingerprint(void);

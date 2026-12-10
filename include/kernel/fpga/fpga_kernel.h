@@ -13,7 +13,7 @@
  * limitations under the License.
  *
  * FPGA Kernel Interface
- * 
+ *
  * Main header for FPGA kernel implementations.
  * Corresponds to source files in src/kernel/fpga/
  */
@@ -37,7 +37,7 @@ namespace fpga {
 
 /**
  * @brief FPGA kernel code generator
- * 
+ *
  * Generates HLS C++ or OpenCL code for FPGA kernels
  */
 class FPGAKernelGenerator {
@@ -49,20 +49,20 @@ public:
    * @return Generated kernel code
    */
   static std::string generate_kernel_code(Graph const &graph,
-                                         FPGAKernelConfig const &config);
-  
+                                          FPGAKernelConfig const &config);
+
   /**
    * @brief Generate header includes
    */
   static std::string generate_includes(FPGAKernelConfig const &config);
-  
+
   /**
    * @brief Generate matmul kernel (corresponds to matmul_kernel.cpp)
    * Uses systolic array pattern for FPGA
    */
   static std::string generate_matmul_kernel(int m, int n, int k,
-                                           FPGAKernelConfig const &config);
-  
+                                            FPGAKernelConfig const &config);
+
   /**
    * @brief Generate attention kernel (corresponds to attention_kernel.cpp)
    * Implements flash attention pattern for FPGA
@@ -70,31 +70,32 @@ public:
   static std::string generate_attention_kernel(int num_heads, int head_dim,
                                                int seq_len,
                                                FPGAKernelConfig const &config);
-  
+
   /**
    * @brief Generate embedding kernel (corresponds to embedding_kernel.cpp)
    */
   static std::string generate_embedding_kernel(int vocab_size, int embed_dim,
-                                              FPGAKernelConfig const &config);
-  
+                                               FPGAKernelConfig const &config);
+
   /**
    * @brief Generate softmax kernel (corresponds to softmax_kernel.cpp)
    */
   static std::string generate_softmax_kernel(int dim,
-                                            FPGAKernelConfig const &config);
-  
+                                             FPGAKernelConfig const &config);
+
   /**
    * @brief Generate element-wise kernel
    */
-  static std::string generate_elementwise_kernel(std::string const &op_type,
-                                                FPGAKernelConfig const &config);
-  
+  static std::string
+  generate_elementwise_kernel(std::string const &op_type,
+                              FPGAKernelConfig const &config);
+
   /**
    * @brief Generate reduction kernel
    */
   static std::string generate_reduction_kernel(int dim, std::string const &op,
-                                              FPGAKernelConfig const &config);
-  
+                                               FPGAKernelConfig const &config);
+
   /**
    * @brief Generate RMS normalization kernel
    */
@@ -107,7 +108,7 @@ public:
 
 /**
  * @brief FPGA kernel compiler
- * 
+ *
  * Compiles HLS C++/OpenCL to FPGA bitstream using vendor tools
  */
 class FPGAKernelCompiler {
@@ -120,38 +121,39 @@ public:
    * @return true if compilation succeeded
    */
   static bool compile_kernel(std::string const &code,
-                            FPGAKernelConfig const &config,
-                            std::string const &output_path);
-  
+                             FPGAKernelConfig const &config,
+                             std::string const &output_path);
+
   /**
    * @brief Run HLS synthesis (C++ to RTL)
    */
   static bool run_hls_synthesis(std::string const &code,
-                               FPGAKernelConfig const &config,
-                               std::string const &output_path);
-  
+                                FPGAKernelConfig const &config,
+                                std::string const &output_path);
+
   /**
    * @brief Run place and route
    */
   static bool run_place_and_route(std::string const &rtl_path,
-                                 FPGAKernelConfig const &config,
-                                 std::string const &output_path);
-  
+                                  FPGAKernelConfig const &config,
+                                  std::string const &output_path);
+
   /**
    * @brief Get compiler command (Vitis/Quartus)
    */
   static std::string get_compiler_command(FPGAVendor vendor);
-  
+
   /**
    * @brief Get compiler flags
    */
-  static std::vector<std::string> get_compiler_flags(FPGAKernelConfig const &config);
-  
+  static std::vector<std::string>
+  get_compiler_flags(FPGAKernelConfig const &config);
+
   /**
    * @brief Check if compiler is available
    */
   static bool is_compiler_available(FPGAVendor vendor);
-  
+
   /**
    * @brief Estimate compilation time
    */
@@ -164,28 +166,28 @@ public:
 
 /**
  * @brief FPGA kernel executor
- * 
+ *
  * Loads and executes compiled kernels on FPGA
  */
 class FPGAKernelExecutor {
 public:
   FPGAKernelExecutor();
   ~FPGAKernelExecutor();
-  
+
   /**
    * @brief Initialize FPGA runtime (XRT/OpenCL)
    * @param device_id Device ID
    * @return true if initialization succeeded
    */
   bool initialize(int device_id = 0);
-  
+
   /**
    * @brief Load FPGA bitstream
    * @param xclbin_path Path to compiled bitstream (.xclbin/.aocx)
    * @return true if load succeeded
    */
   bool load_bitstream(std::string const &xclbin_path);
-  
+
   /**
    * @brief Execute kernel with inputs
    * @param kernel_name Kernel function name
@@ -194,20 +196,19 @@ public:
    * @return true if execution succeeded
    */
   bool execute(std::string const &kernel_name,
-              std::vector<void*> const &inputs,
-              std::vector<void*> &outputs);
-  
+               std::vector<void *> const &inputs, std::vector<void *> &outputs);
+
   /**
    * @brief Synchronize device
    */
   void synchronize();
-  
+
   /**
    * @brief Get execution time
    * @return Execution time in milliseconds
    */
   float get_execution_time() const;
-  
+
   /**
    * @brief Get device info
    */
@@ -215,9 +216,9 @@ public:
 
 private:
   int device_id_;
-  void *context_;         // OpenCL context
-  void *queue_;           // Command queue
-  void *program_;         // Loaded program
+  void *context_; // OpenCL context
+  void *queue_;   // Command queue
+  void *program_; // Loaded program
   float last_exec_time_;
   bool initialized_;
 };
@@ -235,45 +236,45 @@ public:
    * @brief Initialize FPGA device
    */
   static bool initialize_device(int device_id);
-  
+
   /**
    * @brief Finalize FPGA device
    */
   static void finalize_device();
-  
+
   /**
    * @brief Allocate device memory (DDR/HBM)
    * @param size Size in bytes
    * @param memory_bank Memory bank index (for multi-channel memory)
    * @return Pointer to allocated memory
    */
-  static void* allocate(size_t size, int memory_bank = 0);
-  
+  static void *allocate(size_t size, int memory_bank = 0);
+
   /**
    * @brief Free device memory
    */
   static void free(void *ptr);
-  
+
   /**
    * @brief Copy data from host to device
    */
   static bool copy_host_to_device(void *dst, void const *src, size_t size);
-  
+
   /**
    * @brief Copy data from device to host
    */
   static bool copy_device_to_host(void *dst, void const *src, size_t size);
-  
+
   /**
    * @brief Get available memory on device
    */
   static size_t get_available_memory(int memory_bank = -1);
-  
+
   /**
    * @brief Get total memory on device
    */
   static size_t get_total_memory();
-  
+
   /**
    * @brief Get number of memory banks (DDR channels / HBM stacks)
    */

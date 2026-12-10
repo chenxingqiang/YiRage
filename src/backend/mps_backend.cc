@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/mps_backend.h"
 
 #ifdef YIRAGE_BACKEND_MPS_ENABLED
@@ -54,21 +53,15 @@ bool MPSBackend::check_mps_availability() {
 #endif
 }
 
-type::BackendType MPSBackend::get_type() const {
-  return type::BT_MPS;
-}
+type::BackendType MPSBackend::get_type() const { return type::BT_MPS; }
 
-std::string MPSBackend::get_name() const {
-  return "mps";
-}
+std::string MPSBackend::get_name() const { return "mps"; }
 
 std::string MPSBackend::get_display_name() const {
   return "Metal Performance Shaders";
 }
 
-bool MPSBackend::is_available() const {
-  return is_available_;
-}
+bool MPSBackend::is_available() const { return is_available_; }
 
 type::BackendInfo MPSBackend::get_info() const {
   type::BackendInfo info;
@@ -90,13 +83,9 @@ std::string MPSBackend::get_compile_flags() const {
   return "-std=c++17 -O2 -framework Metal -framework MetalPerformanceShaders";
 }
 
-std::vector<std::string> MPSBackend::get_include_dirs() const {
-  return {};
-}
+std::vector<std::string> MPSBackend::get_include_dirs() const { return {}; }
 
-std::vector<std::string> MPSBackend::get_library_dirs() const {
-  return {};
-}
+std::vector<std::string> MPSBackend::get_library_dirs() const { return {}; }
 
 std::vector<std::string> MPSBackend::get_link_libraries() const {
   return {"Metal", "MetalPerformanceShaders"};
@@ -132,7 +121,7 @@ bool MPSBackend::copy_to_host(void *dst, void const *src, size_t size) {
 }
 
 bool MPSBackend::copy_device_to_device(void *dst, void const *src,
-                                        size_t size) {
+                                       size_t size) {
   std::memcpy(dst, src, size);
   return true;
 }
@@ -215,13 +204,9 @@ bool MPSBackend::set_device(int device_id) {
   return device_id == 0;
 }
 
-int MPSBackend::get_device() const {
-  return 0;
-}
+int MPSBackend::get_device() const { return 0; }
 
-int MPSBackend::get_device_count() const {
-  return is_available_ ? 1 : 0;
-}
+int MPSBackend::get_device_count() const { return is_available_ ? 1 : 0; }
 
 // Register MPS backend
 REGISTER_BACKEND(MPSBackend);
@@ -230,4 +215,3 @@ REGISTER_BACKEND(MPSBackend);
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MPS_ENABLED
-

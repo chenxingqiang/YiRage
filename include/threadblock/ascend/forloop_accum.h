@@ -41,44 +41,38 @@ using namespace yirage::utils;
 class TBForloopAccumFingerprinter {
 public:
   ASCEND_AICORE
-  TBForloopAccumFingerprinter(TBOperatorType type,
-                              FPType *input_ptr,
-                              FPType *output_ptr,
-                              int input_smem_offset,
-                              int output_smem_offset,
-                              int num_elements,
+  TBForloopAccumFingerprinter(TBOperatorType type, FPType *input_ptr,
+                              FPType *output_ptr, int input_smem_offset,
+                              int output_smem_offset, int num_elements,
                               FPType *div_p_lookup_table,
-                              FPType *div_q_lookup_table,
-                              int forloop_dim,
-                              int forloop_range,
-                              int thread_id,
+                              FPType *div_q_lookup_table, int forloop_dim,
+                              int forloop_range, int thread_id,
                               int num_threads) {
     // Accumulate values across forloop iterations
     DISPATCH_TBOPERATOR_TYPE(type, [&] {
       for (int i = thread_id; i < num_elements; i += num_threads) {
         FPType input_val = input_ptr[input_smem_offset + i];
         FPType output_val = output_ptr[output_smem_offset + i];
-        
+
         // Apply accumulation based on operator type
         if constexpr (TB_OP_TYPE == TB_FORLOOP_ACCUM_NO_RED_OP) {
           // No reduction, just copy
           output_ptr[output_smem_offset + i] = input_val;
         } else if constexpr (TB_OP_TYPE == TB_FORLOOP_ACCUM_RED_LD_SUM_OP ||
-                            TB_OP_TYPE == TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP) {
+                             TB_OP_TYPE == TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP) {
           // Sum reduction
-          output_ptr[output_smem_offset + i] = 
+          output_ptr[output_smem_offset + i] =
               compute_add_fingerprint(output_val, input_val);
         } else if constexpr (TB_OP_TYPE == TB_FORLOOP_ACCUM_RED_LD_MEAN_OP) {
           // Mean reduction (sum then divide by range)
           FPType sum = compute_add_fingerprint(output_val, input_val);
           FPType divisor = static_cast<FPType>(forloop_range);
-          output_ptr[output_smem_offset + i] = 
-              compute_div_fingerprint(sum, divisor, 
-                                      div_p_lookup_table, div_q_lookup_table);
+          output_ptr[output_smem_offset + i] = compute_div_fingerprint(
+              sum, divisor, div_p_lookup_table, div_q_lookup_table);
         } else if constexpr (TB_OP_TYPE == TB_FORLOOP_ACCUM_RED_LD_RMS_OP) {
           // RMS reduction (square, sum, sqrt)
           FPType squared = compute_mul_fingerprint(input_val, input_val);
-          output_ptr[output_smem_offset + i] = 
+          output_ptr[output_smem_offset + i] =
               compute_add_fingerprint(output_val, squared);
         }
       }
@@ -90,4 +84,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_ASCEND
-

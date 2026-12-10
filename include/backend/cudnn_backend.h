@@ -17,12 +17,15 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
-#include "backend/cuda_backend.h"
+// CUDNNBackend extends CUDABackend. Both compile macros must be set;
+// defining only YIRAGE_BACKEND_CUDNN_ENABLED leaves CUDABackend incomplete
+// and the registration unique_ptr conversion fails.
+#if defined(YIRAGE_BACKEND_CUDNN_ENABLED) &&                                   \
+    defined(YIRAGE_BACKEND_CUDA_ENABLED)
 
-#ifdef YIRAGE_BACKEND_CUDNN_ENABLED
+#include "backend/cuda_backend.h"
 
 namespace yirage {
 namespace backend {
@@ -48,7 +51,7 @@ public:
 
 private:
   bool check_cudnn_availability();
-  
+
   bool cudnn_available_;
   int cudnn_version_;
 };
@@ -56,5 +59,4 @@ private:
 } // namespace backend
 } // namespace yirage
 
-#endif // YIRAGE_BACKEND_CUDNN_ENABLED
-
+#endif // YIRAGE_BACKEND_CUDNN_ENABLED && YIRAGE_BACKEND_CUDA_ENABLED

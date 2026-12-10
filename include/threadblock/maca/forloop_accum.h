@@ -20,8 +20,8 @@
 
 #ifdef YIRAGE_FINGERPRINT_USE_MACA
 
-#include "utils/maca_helper.h"
 #include "utils/fingerprint_functions.h"
+#include "utils/maca_helper.h"
 
 #ifndef MACA_DEVICE
 #define MACA_DEVICE __device__
@@ -37,21 +37,13 @@ using namespace yirage::utils;
 class TBForloopAccumFingerprinter {
 public:
   MACA_DEVICE
-  TBForloopAccumFingerprinter(TBOperatorType type,
-                              FPType *input_ptr,
-                              FPType *output_ptr,
-                              FPType *div_p_lookup_table,
-                              FPType *div_q_lookup_table,
-                              FPType *sqrt_p_lookup_table,
-                              FPType *sqrt_q_lookup_table,
-                              int output_num_elements,
-                              int per_iter_reduction_degree,
-                              int inner_range,
-                              int num_forloop_iters,
-                              bool reset_output,
-                              bool post_process,
-                              int thread_id,
-                              int num_threads) {
+  TBForloopAccumFingerprinter(
+      TBOperatorType type, FPType *input_ptr, FPType *output_ptr,
+      FPType *div_p_lookup_table, FPType *div_q_lookup_table,
+      FPType *sqrt_p_lookup_table, FPType *sqrt_q_lookup_table,
+      int output_num_elements, int per_iter_reduction_degree, int inner_range,
+      int num_forloop_iters, bool reset_output, bool post_process,
+      int thread_id, int num_threads) {
     // For non-reduction accumulation: inner_range = 1, reduction_degree = 1
     if (type == yirage::type::TB_FORLOOP_ACCUM_NO_RED_OP) {
       for (int idx = thread_id; idx < output_num_elements; idx += num_threads) {
@@ -84,17 +76,17 @@ public:
         if (post_process && type == TB_FORLOOP_ACCUM_RED_LD_MEAN_OP) {
           FPType x = output_ptr[idx];
           FPType n = (num_forloop_iters * per_iter_reduction_degree) % FP_PQ;
-          FPType z = compute_div_fingerprint(
-              x, n, div_p_lookup_table, div_q_lookup_table);
+          FPType z = compute_div_fingerprint(x, n, div_p_lookup_table,
+                                             div_q_lookup_table);
           output_ptr[idx] = z;
         }
         if (post_process && type == TB_FORLOOP_ACCUM_RED_LD_RMS_OP) {
           FPType x = output_ptr[idx];
           FPType n = (num_forloop_iters * per_iter_reduction_degree) % FP_PQ;
-          FPType z = compute_div_fingerprint(
-              x, n, div_p_lookup_table, div_q_lookup_table);
-          z = compute_sqrt_fingerprint(
-              z, sqrt_p_lookup_table, sqrt_q_lookup_table);
+          FPType z = compute_div_fingerprint(x, n, div_p_lookup_table,
+                                             div_q_lookup_table);
+          z = compute_sqrt_fingerprint(z, sqrt_p_lookup_table,
+                                       sqrt_q_lookup_table);
           output_ptr[idx] = z;
         }
       }
@@ -108,4 +100,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_MACA
-

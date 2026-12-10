@@ -30,13 +30,9 @@ using namespace yirage::utils;
 class TBReductionFingerprinter {
 public:
   CUTLASS_DEVICE
-  TBReductionFingerprinter(yirage::type::TBOperatorType type,
-                           FPType *input_ptr,
-                           FPType *output_ptr,
-                           int output_num_elements,
-                           int reduction_degree,
-                           int inner_range,
-                           int thread_id,
+  TBReductionFingerprinter(yirage::type::TBOperatorType type, FPType *input_ptr,
+                           FPType *output_ptr, int output_num_elements,
+                           int reduction_degree, int inner_range, int thread_id,
                            int num_threads) {
     // for a reduction_dim, inner_range is calculated as follows
     // inner_range = 1;

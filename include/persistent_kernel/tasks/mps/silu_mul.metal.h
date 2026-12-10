@@ -29,7 +29,7 @@ namespace yirage {
 namespace persistent_kernel {
 namespace mps {
 
-constexpr const char* SILU_MUL_KERNEL_SOURCE = R"(
+constexpr const char *SILU_MUL_KERNEL_SOURCE = R"(
 // SiLU (Swish) activation with element-wise multiply
 // output = SiLU(gate) * up = gate * sigmoid(gate) * up
 kernel void silu_mul_kernel(
@@ -77,6 +77,6 @@ kernel void gelu_kernel(
 }
 )";
 
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

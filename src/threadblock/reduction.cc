@@ -99,9 +99,7 @@ TBOperator *Graph::create_reduction_max_op(STensor const &input, int dim) {
   }
 }
 
-TBReductionOp::TBReductionOp(Graph *bgraph,
-                             STensor const &input,
-                             int dim,
+TBReductionOp::TBReductionOp(Graph *bgraph, STensor const &input, int dim,
                              int size)
     : TBOperator(bgraph,
                  size == 1 ? (yirage::type::TBOperatorType)(
@@ -133,9 +131,7 @@ TBReductionOp::TBReductionOp(Graph *bgraph,
   }
 }
 
-TBReductionOp::~TBReductionOp() {
-  bgraph->free_fingerprint(output_tensors);
-}
+TBReductionOp::~TBReductionOp() { bgraph->free_fingerprint(output_tensors); }
 
 TBReductionOp::operator json() const {
   return json{{"op_type", op_type},

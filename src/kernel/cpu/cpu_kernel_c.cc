@@ -15,9 +15,9 @@
 namespace {
 
 using yirage::kernel::cpu::CPUOptimizer;
-using yirage::kernel::cpu::SIMDType;
 using yirage::kernel::cpu::gemm_f32;
 using yirage::kernel::cpu::rms_matmul_f32;
+using yirage::kernel::cpu::SIMDType;
 
 void gemm_parallel_simd_f32(const float *A, const float *B, float *C, int M,
                             int N, int K, float alpha, float beta,
@@ -43,9 +43,8 @@ void gemm_parallel_simd_f32(const float *A, const float *B, float *C, int M,
     const float *a_sub = A + start_row * K;
     float *c_sub = C + start_row * N;
 
-    threads.emplace_back([=]() {
-      gemm_f32(a_sub, B, c_sub, sub_m, N, K, alpha, beta, simd);
-    });
+    threads.emplace_back(
+        [=]() { gemm_f32(a_sub, B, c_sub, sub_m, N, K, alpha, beta, simd); });
   }
 
   for (auto &th : threads) {

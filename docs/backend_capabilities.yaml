@@ -1,0 +1,70 @@
+# Machine-checked support tiers. A backend is release-complete only when
+# tier is complete AND device_ci is true. README "Full support" is not allowed
+# unless every backend on that platform meets that bar.
+#
+# Tiers: complete, partial, experimental, unavailable.
+
+backends:
+  cuda:
+    tier: partial
+    device_ci: false
+    note: CUDA search and kernels exist. Build Test is not a green device gate.
+  cpu:
+    tier: partial
+    device_ci: true
+    note: CPU certification workflow exists. It is not a release-complete claim.
+  mps:
+    tier: partial
+    device_ci: false
+    note: MPS search, optimizer, and numeric suite exist. No required Apple runner yet.
+  rocm:
+    tier: experimental
+    device_ci: false
+  ascend:
+    tier: experimental
+    device_ci: false
+  maca:
+    tier: experimental
+    device_ci: false
+  tpu:
+    tier: experimental
+    device_ci: false
+  xpu:
+    tier: experimental
+    device_ci: false
+  fpga:
+    tier: experimental
+    device_ci: false
+  triton:
+    tier: experimental
+    device_ci: false
+  nki:
+    tier: experimental
+    device_ci: false
+  mlir:
+    tier: experimental
+    device_ci: false
+  cudnn:
+    tier: experimental
+    device_ci: false
+  mkl:
+    tier: partial
+    device_ci: false
+    note: Used as a CPU baseline library, not a standalone certified backend.
+
+platforms:
+  linux_x86_64:
+    backends: [cuda, rocm, cpu]
+    readme_status: "Partial — CPU cert only; CUDA and ROCm are not release-complete"
+  linux_aarch64:
+    backends: [ascend, cpu]
+    readme_status: "Partial — CPU cert only; Ascend is experimental"
+  macos_arm64:
+    backends: [mps, cpu]
+    readme_status: "Partial — MPS implementation exists; no required Apple runner"
+  macos_x86_64:
+    backends: [cpu]
+    readme_status: "Partial — CPU only"
+  windows_x86_64:
+    backends: [cuda, cpu]
+    readme_status: "Experimental"

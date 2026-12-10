@@ -84,24 +84,21 @@ STensor *Graph::log(STensor const *input) {
   return elementunary(input, yirage::type::TB_LOG_OP);
 }
 
-STensor Graph::clamp(STensor const &input,
-                     float const &min_val,
+STensor Graph::clamp(STensor const &input, float const &min_val,
                      float const &max_val) {
   type::CLAMP_MIN_MAX["min_val"] = min_val;
   type::CLAMP_MIN_MAX["max_val"] = max_val;
   return elementunary_clamp(input, min_val, max_val);
 }
 
-STensor *Graph::clamp(STensor const *input,
-                      float const &min_val,
+STensor *Graph::clamp(STensor const *input, float const &min_val,
                       float const &max_val) {
   type::CLAMP_MIN_MAX["min_val"] = min_val;
   type::CLAMP_MIN_MAX["max_val"] = max_val;
   return elementunary_clamp(input, min_val, max_val);
 }
 
-STensor Graph::elementunary_clamp(STensor const &input,
-                                  float const &min_val,
+STensor Graph::elementunary_clamp(STensor const &input, float const &min_val,
                                   float const &max_val) {
   TBOperator *op = create_elementunary_clamp_op(input, min_val, max_val);
   assert(op != nullptr);
@@ -109,8 +106,7 @@ STensor Graph::elementunary_clamp(STensor const &input,
   return op->output_tensors[0];
 }
 
-STensor *Graph::elementunary_clamp(STensor const *input,
-                                   float const &min_val,
+STensor *Graph::elementunary_clamp(STensor const *input, float const &min_val,
                                    float const &max_val) {
   TBOperator *op = create_elementunary_clamp_op(*input, min_val, max_val);
   assert(op != nullptr);
@@ -158,15 +154,12 @@ TBOperator *Graph::create_elementunary_op(STensor const &input,
   return op;
 }
 
-TBClampUnaryOp::TBClampUnaryOp(Graph *_graph,
-                               STensor const &input,
-                               float const &min_val,
-                               float const &max_val)
+TBClampUnaryOp::TBClampUnaryOp(Graph *_graph, STensor const &input,
+                               float const &min_val, float const &max_val)
     : TBElementUnaryOp(_graph, input, yirage::type::TB_CLAMP_OP, 0.0f),
       min_val(min_val), max_val(max_val) {}
 
-TBElementUnaryOp::TBElementUnaryOp(Graph *_graph,
-                                   STensor const &input,
+TBElementUnaryOp::TBElementUnaryOp(Graph *_graph, STensor const &input,
                                    yirage::type::TBOperatorType _type,
                                    float const &scalar)
     : TBOperator(_graph, _type, input), scalar(scalar) {
@@ -205,8 +198,7 @@ TBClampUnaryOp::operator json() const {
               {"max_val", max_val}};
 }
 
-bool tb_operator_clamp_bounds(TBOperator const *op,
-                              float *min_val,
+bool tb_operator_clamp_bounds(TBOperator const *op, float *min_val,
                               float *max_val) {
   if (op == nullptr || op->op_type != yirage::type::TB_CLAMP_OP) {
     return false;

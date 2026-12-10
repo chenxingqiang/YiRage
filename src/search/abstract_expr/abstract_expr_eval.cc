@@ -5,9 +5,9 @@
 #include "kernel/split.h"
 #include "search/op_utils.h"
 #include "search/symbolic_graph/op_args.h"
+#include "threadblock/chunk.h"
 #include "threadblock/concat.h"
 #include "threadblock/split.h"
-#include "threadblock/chunk.h"
 
 namespace yirage {
 namespace search {
@@ -15,8 +15,7 @@ namespace search {
 namespace {
 
 bool try_register_tb_concat_then_matmul(
-    threadblock::Graph const &g,
-    size_t i,
+    threadblock::Graph const &g, size_t i,
     std::unordered_map<type::GuidType, std::shared_ptr<AbstractExpr const>>
         &exprs) {
   if (i + 2 >= g.operators.size()) {
@@ -79,8 +78,7 @@ bool try_register_tb_concat_then_matmul(
   exprs.insert(
       {matmul->output_tensors[0].guid,
        get_abstract_expr(type::TBOperatorType::TB_CONCAT_THEN_MATMUL_OP,
-                         input_tensors,
-                         input_exprs)});
+                         input_tensors, input_exprs)});
   return true;
 }
 
@@ -96,8 +94,7 @@ kernel::KNOperator *find_kn_producer(kernel::Graph const &g, DTensor const &t) {
 }
 
 bool try_register_kn_concat_matmul_fused_expr(
-    kernel::Graph const &g,
-    kernel::KNOperator *matmul_op,
+    kernel::Graph const &g, kernel::KNOperator *matmul_op,
     std::unordered_map<type::GuidType, std::shared_ptr<AbstractExpr const>>
         &exprs) {
   if (matmul_op->op_type != type::KNOperatorType::KN_MATMUL_OP) {
@@ -149,8 +146,7 @@ bool try_register_kn_concat_matmul_fused_expr(
   exprs.insert(
       {matmul_op->output_tensors[0].guid,
        get_abstract_expr(type::KNOperatorType::KN_CONCAT_THEN_MATMUL_OP,
-                         input_tensors,
-                         input_exprs)});
+                         input_tensors, input_exprs)});
   return true;
 }
 
@@ -201,14 +197,10 @@ void abstract_expr_eval(
         int dim = (int)op->op_type - (int)type::TBOperatorType::TB_SPLIT_0_OP;
         std::shared_ptr<AbstractExpr const> input_expr = input_exprs[0];
         exprs.insert({op->output_tensors[0].guid,
-                      abstract_expr_make_split(dim,
-                                               split_op->split_size,
-                                               0,
+                      abstract_expr_make_split(dim, split_op->split_size, 0,
                                                input_expr)});
         exprs.insert({op->output_tensors[1].guid,
-                      abstract_expr_make_split(dim,
-                                               split_op->split_size,
-                                               1,
+                      abstract_expr_make_split(dim, split_op->split_size, 1,
                                                input_expr)});
       } else if (op->op_type >= type::TBOperatorType::TB_CHUNK_0_OP &&
                  op->op_type <= type::TBOperatorType::TB_CHUNK_2_OP) {
@@ -216,12 +208,11 @@ void abstract_expr_eval(
             static_cast<threadblock::TBChunkOp const *>(op);
         int dim = (int)op->op_type - (int)type::TBOperatorType::TB_CHUNK_0_OP;
         std::shared_ptr<AbstractExpr const> input_expr = input_exprs[0];
-        int part_width =
-            op->input_tensors[0].dim[dim] / chunk_op->chunk_size;
+        int part_width = op->input_tensors[0].dim[dim] / chunk_op->chunk_size;
         for (size_t i = 0; i < op->output_tensors.size(); ++i) {
-          exprs.insert({op->output_tensors[i].guid,
-                        abstract_expr_make_split(dim, part_width, (int)i,
-                                                 input_expr)});
+          exprs.insert(
+              {op->output_tensors[i].guid,
+               abstract_expr_make_split(dim, part_width, (int)i, input_expr)});
         }
       } else {
         exprs.insert({op->output_tensors[0].guid, output_expr});
@@ -265,29 +256,22 @@ void abstract_expr_eval(
         int dim = (int)op->op_type - (int)type::KNOperatorType::KN_SPLIT_0_OP;
         std::shared_ptr<AbstractExpr const> input_expr = input_exprs[0];
         exprs.insert({op->output_tensors[0].guid,
-                      abstract_expr_make_split(dim,
-                                               split_op->split_size,
-                                               0,
+                      abstract_expr_make_split(dim, split_op->split_size, 0,
                                                input_expr)});
         exprs.insert({op->output_tensors[1].guid,
-                      abstract_expr_make_split(dim,
-                                               split_op->split_size,
-                                               1,
+                      abstract_expr_make_split(dim, split_op->split_size, 1,
                                                input_expr)});
       } else if (op->op_type >= type::KNOperatorType::KN_CHUNK_0_OP &&
                  op->op_type <= type::KNOperatorType::KN_CHUNK_2_OP) {
         kernel::KNChunkOp const *chunk_op =
             static_cast<kernel::KNChunkOp const *>(op);
         int dim = (int)op->op_type - (int)type::KNOperatorType::KN_CHUNK_0_OP;
-        int part_width =
-            op->input_tensors[0].dim[dim] / chunk_op->chunk_size;
+        int part_width = op->input_tensors[0].dim[dim] / chunk_op->chunk_size;
         std::shared_ptr<AbstractExpr const> input_expr = input_exprs[0];
         for (size_t i = 0; i < op->output_tensors.size(); ++i) {
-          exprs.insert({op->output_tensors[i].guid,
-                        abstract_expr_make_split(dim,
-                                                 part_width,
-                                                 (int)i,
-                                                 input_expr)});
+          exprs.insert(
+              {op->output_tensors[i].guid,
+               abstract_expr_make_split(dim, part_width, (int)i, input_expr)});
         }
       } else if (op->op_type == type::KNOperatorType::KN_MATMUL_OP &&
                  try_register_kn_concat_matmul_fused_expr(g, op, exprs)) {
@@ -332,10 +316,10 @@ void abstract_expr_eval(
             std::static_pointer_cast<KNSplitOpArgs const>(
                 kn_graph.operators[i].args);
         std::shared_ptr<AbstractExpr const> input_expr = input_exprs[0];
-        exprs.push_back(abstract_expr_make_split(
-            dim, args->split_size, 0, input_expr));
-        exprs.push_back(abstract_expr_make_split(
-            dim, args->split_size, 1, input_expr));
+        exprs.push_back(
+            abstract_expr_make_split(dim, args->split_size, 0, input_expr));
+        exprs.push_back(
+            abstract_expr_make_split(dim, args->split_size, 1, input_expr));
       } else if (op_type >= type::KNOperatorType::KN_CHUNK_0_OP &&
                  op_type <= type::KNOperatorType::KN_CHUNK_2_OP) {
         int dim = (int)op_type - (int)type::KNOperatorType::KN_CHUNK_0_OP;
@@ -347,12 +331,12 @@ void abstract_expr_eval(
         int part_width = axis / args->num_chunks;
         std::shared_ptr<AbstractExpr const> input_expr = input_exprs[0];
         for (int part = 0; part < args->num_chunks; ++part) {
-          exprs.push_back(abstract_expr_make_split(
-              dim, part_width, part, input_expr));
+          exprs.push_back(
+              abstract_expr_make_split(dim, part_width, part, input_expr));
         }
       } else {
-        exprs.push_back(get_abstract_expr(
-            op_type, input_tensors, input_exprs, kn_graph));
+        exprs.push_back(
+            get_abstract_expr(op_type, input_tensors, input_exprs, kn_graph));
       }
     } else {
       // Evaluate the expression for customized operators
@@ -389,8 +373,8 @@ void abstract_expr_eval(
       std::vector<std::shared_ptr<AbstractExpr const>> input_exprs = vector_map(
           tb_graph.input_indices[i], [&](int i) { return exprs[i]; });
       type::TBOperatorType op_type = tb_graph.operators[i].op_type;
-      std::shared_ptr<AbstractExpr const> expr = get_abstract_expr(
-          op_type, input_tensors, input_exprs, tb_graph);
+      std::shared_ptr<AbstractExpr const> expr =
+          get_abstract_expr(op_type, input_tensors, input_exprs, tb_graph);
       if (op_type >= type::TBOperatorType::TB_REDUCTION_0_MAX_OP &&
           op_type <= type::TBOperatorType::TB_REDUCTION_2_MAX_OP) {
         exprs.push_back(expr);
@@ -402,10 +386,10 @@ void abstract_expr_eval(
             std::static_pointer_cast<TBSplitOpArgs const>(
                 tb_graph.operators[i].args);
         std::shared_ptr<AbstractExpr const> input_expr = input_exprs[0];
-        exprs.push_back(abstract_expr_make_split(
-            dim, args->split_size, 0, input_expr));
-        exprs.push_back(abstract_expr_make_split(
-            dim, args->split_size, 1, input_expr));
+        exprs.push_back(
+            abstract_expr_make_split(dim, args->split_size, 0, input_expr));
+        exprs.push_back(
+            abstract_expr_make_split(dim, args->split_size, 1, input_expr));
       } else if (op_type >= type::TBOperatorType::TB_CHUNK_0_OP &&
                  op_type <= type::TBOperatorType::TB_CHUNK_2_OP) {
         int dim = (int)op_type - (int)type::TBOperatorType::TB_CHUNK_0_OP;
@@ -417,8 +401,8 @@ void abstract_expr_eval(
         int axis = input_tensors[0].dims[dim].dim_expr->get_value(empty);
         int part_width = axis / args->num_chunks;
         for (int part = 0; part < args->num_chunks; ++part) {
-          exprs.push_back(abstract_expr_make_split(
-              dim, part_width, part, input_expr));
+          exprs.push_back(
+              abstract_expr_make_split(dim, part_width, part, input_expr));
         }
       } else {
         exprs.push_back(expr);

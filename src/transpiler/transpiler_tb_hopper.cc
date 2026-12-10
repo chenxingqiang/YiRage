@@ -50,13 +50,11 @@ static string get_cute_layout(vector<int> dims, vector<size_t> strides) {
   assert(dims.size() == strides.size());
   std::reverse(dims.begin(), dims.end());
   std::reverse(strides.begin(), strides.end());
-  return fmt("Layout<Shape<$>, Stride<$>>",
-             map_to_cute_int(dims),
+  return fmt("Layout<Shape<$>, Stride<$>>", map_to_cute_int(dims),
              map_to_cute_int(strides));
 }
 
-static auto get_cute_layout_array(vector<int> dims,
-                                  vector<size_t> strides,
+static auto get_cute_layout_array(vector<int> dims, vector<size_t> strides,
                                   bool swap01 = true)
     -> std::pair<std::vector<int>, std::vector<size_t>> {
   assert(dims.size() == strides.size());
@@ -72,22 +70,20 @@ static auto get_cute_layout_array(vector<int> dims,
 static string get_reversed_cute_layout(vector<int> dims,
                                        vector<size_t> strides) {
   assert(dims.size() == strides.size());
-  return fmt("Layout<Shape<$>, Stride<$>>",
-             map_to_cute_int(dims),
+  return fmt("Layout<Shape<$>, Stride<$>>", map_to_cute_int(dims),
              map_to_cute_int(strides));
 }
 
 template <typename Tensor_T, typename Meta_T>
-static string
-    get_cute_layout(Tensor_T const &tensor, Meta_T const &meta, int start_dim) {
+static string get_cute_layout(Tensor_T const &tensor, Meta_T const &meta,
+                              int start_dim) {
   return get_cute_layout(
       vector<int>(tensor.dim + start_dim, tensor.dim + tensor.num_dims),
       vector<size_t>(meta.strides + start_dim, meta.strides + tensor.num_dims));
 }
 
 template <typename Tensor_T, typename Meta_T>
-static string get_swap_01_layout(Tensor_T const &tensor,
-                                 Meta_T const &meta,
+static string get_swap_01_layout(Tensor_T const &tensor, Meta_T const &meta,
                                  int start_dim) {
   return get_reversed_cute_layout(
       vector<int>(tensor.dim + start_dim, tensor.dim + tensor.num_dims),
@@ -108,8 +104,7 @@ static std::vector<T> mov_to_last(T const *vec, size_t numel, int idx) {
 
 // Get the layout of a STensor
 static string get_stensor_layout(tb::STensor const &stensor,
-                                 STensorMeta const &meta,
-                                 int start_dim = 0,
+                                 STensorMeta const &meta, int start_dim = 0,
                                  bool swap01 = true) {
 
   if (!swap01) {
@@ -121,10 +116,8 @@ static string get_stensor_layout(tb::STensor const &stensor,
     } else {
       // XOR-based swizzling
       return fmt(
-          "decltype(composition(Swizzle<$, $, $>{}, ${}))",
-          meta.xor_swizzle_b,
-          meta.xor_swizzle_m,
-          meta.xor_swizzle_s,
+          "decltype(composition(Swizzle<$, $, $>{}, ${}))", meta.xor_swizzle_b,
+          meta.xor_swizzle_m, meta.xor_swizzle_s,
           get_layout_detail::get_swap_01_layout(stensor, meta, start_dim));
     }
   }
@@ -136,9 +129,7 @@ static string get_stensor_layout(tb::STensor const &stensor,
     return get_layout_detail::get_cute_layout(stensor, meta, start_dim);
   } else {
     return fmt("decltype(composition(Swizzle<$, $, $>{}, ${}))",
-               meta.xor_swizzle_b,
-               meta.xor_swizzle_m,
-               meta.xor_swizzle_s,
+               meta.xor_swizzle_b, meta.xor_swizzle_m, meta.xor_swizzle_s,
                get_layout_detail::get_cute_layout(stensor, meta, start_dim));
   }
 }
@@ -211,8 +202,7 @@ static string get_dtensor_tile_layout(kn::DTensor const &dtensor,
                                       int d_innermost_dim) {
   using namespace get_layout_detail;
   return get_cute_layout(
-      mov_to_last(stensor.dim,
-                  dtensor.num_dims,
+      mov_to_last(stensor.dim, dtensor.num_dims,
                   d_innermost_dim), // Here we use stensor.dim
       mov_to_last(d_meta.strides, dtensor.num_dims, d_innermost_dim));
 }
@@ -242,24 +232,24 @@ static string append_epilogue_scalars(
 static string get_tb_op_str(type::TBOperatorType type) {
   auto toString = [](type::TBOperatorType type) -> string {
     switch (type) {
-      case type::TB_EXP_OP:
-        return "EXP";
-      case type::TB_SQUARE_OP:
-        return "SQUARE";
-      case type::TB_SQRT_OP:
-        return "SQRT";
-      case type::TB_MUL_SCALAR_OP:
-        return "MULSCALAR";
-      case type::TB_SILU_OP:
-        return "SILU";
-      case type::TB_GELU_OP:
-        return "GELU";
-      case type::TB_RELU_OP:
-        return "RELU";
-      case type::TB_CLAMP_OP:
-        return "CLAMP";
-      default:
-        assert(0);
+    case type::TB_EXP_OP:
+      return "EXP";
+    case type::TB_SQUARE_OP:
+      return "SQUARE";
+    case type::TB_SQRT_OP:
+      return "SQRT";
+    case type::TB_MUL_SCALAR_OP:
+      return "MULSCALAR";
+    case type::TB_SILU_OP:
+      return "SILU";
+    case type::TB_GELU_OP:
+      return "GELU";
+    case type::TB_RELU_OP:
+      return "RELU";
+    case type::TB_CLAMP_OP:
+      return "CLAMP";
+    default:
+      assert(0);
     }
   };
 
@@ -267,11 +257,9 @@ static string get_tb_op_str(type::TBOperatorType type) {
 }
 
 static std::pair<bool, std::vector<int64_t>>
-    add_loop_node_consumer_wait_if_need(
-        tb::TBOperator const *op,
-        CodeKeeper &code,
-        bool is_in_loop,
-        std::map<int64_t, tb::TBInputOp const *> &pipeline_inputs) {
+add_loop_node_consumer_wait_if_need(
+    tb::TBOperator const *op, CodeKeeper &code, bool is_in_loop,
+    std::map<int64_t, tb::TBInputOp const *> &pipeline_inputs) {
   if (!is_in_loop) {
     return {false, {}};
   }
@@ -281,8 +269,7 @@ static std::pair<bool, std::vector<int64_t>>
     int64_t input_id = op->input_tensors.at(i).guid;
     if (pipeline_inputs.find(input_id) != pipeline_inputs.end()) {
       code.e("int read_idx_$ = hopper_async_pipeline_$.consumer_wait();",
-             input_id,
-             input_id);
+             input_id, input_id);
       // only wait once
       pipeline_inputs.erase(input_id);
       input_ids_waited.push_back(input_id);
@@ -300,7 +287,7 @@ static std::pair<bool, std::vector<int64_t>>
 // Will return a CustomOPTranspileResult object. See comments in transpiler.h
 // for more details
 CustomOPTranspileResult
-    Transpiler::transpile_kn_custom_op_hopper(kn::KNCustomizedOp const *op) {
+Transpiler::transpile_kn_custom_op_hopper(kn::KNCustomizedOp const *op) {
   bool profiling = config.profiling;
 
   tb::Graph const &g = op->bgraph;
@@ -349,8 +336,7 @@ CustomOPTranspileResult
   string thread_idx;
   if (g.block_dim.y > 1 || g.block_dim.z > 1) {
     thread_idx = fmt("threadIdx.x + threadIdx.y * $ + threadIdx.z * $",
-                     g.block_dim.x,
-                     g.block_dim.x * g.block_dim.y);
+                     g.block_dim.x, g.block_dim.x * g.block_dim.y);
   } else {
     thread_idx = "threadIdx.x";
   }
@@ -366,10 +352,8 @@ CustomOPTranspileResult
   size_t barrier_addr = mem_plan.smem_size;
   for (auto [guid, addr] : mem_plan.addrs) {
     code.e("$ *stensor$_ptr = ($*)(buf + $);",
-           get_datatype_str(op->input_tensors[0].data_type),
-           guid,
-           get_datatype_str(op->input_tensors[0].data_type),
-           addr);
+           get_datatype_str(op->input_tensors[0].data_type), guid,
+           get_datatype_str(op->input_tensors[0].data_type), addr);
   }
 
   // Define G2SCopy for all input STensors
@@ -398,8 +382,7 @@ CustomOPTranspileResult
       assert(dtensor.num_dims == stensor.num_dims);
       assert(dtensor.data_type == stensor.data_type);
 
-      code.e("// Copy for G->S: dtensor $ -> stensor $",
-             dtensor.guid,
+      code.e("// Copy for G->S: dtensor $ -> stensor $", dtensor.guid,
              stensor.guid);
 
       // Get the starting address of my tile
@@ -415,8 +398,7 @@ CustomOPTranspileResult
           int num_tbs = dim == 0   ? g.grid_dim.x
                         : dim == 1 ? g.grid_dim.y
                                    : g.grid_dim.z;
-          offset += fmt(" + blockIdx.$*$*$",
-                        (char)"xyz"[dim],
+          offset += fmt(" + blockIdx.$*$*$", (char)"xyz"[dim],
                         dtensor.dim[div_dim] / num_tbs,
                         dtensor_meta.strides[div_dim]);
         }
@@ -428,9 +410,7 @@ CustomOPTranspileResult
 
       if (!(use_chunked_copy) || (!use_async_copy)) {
         code.e("const $ *dtensor$_tile_ptr = dtensor$_ptr $;",
-               get_datatype_str(dtensor.data_type),
-               dtensor.guid,
-               dtensor.guid,
+               get_datatype_str(dtensor.data_type), dtensor.guid, dtensor.guid,
                offset);
       }
 
@@ -440,9 +420,9 @@ CustomOPTranspileResult
       // TMA enables hardware-accelerated async bulk memory operations
       // Swizzled layouts optimize shared memory bank access patterns
       bool use_tma = use_async_copy && (stensor.num_dims >= 2);
-      bool use_swizzled = (stensor.num_dims >= 2) && 
-                          (stensor_meta.swizzle_mode != 0);
-      
+      bool use_swizzled =
+          (stensor.num_dims >= 2) && stensor_meta.is_xor_swizzled;
+
       if (use_tma && use_chunked_copy) {
         // TMA copy path for Hopper
         // Uses cp.async.bulk for efficient memory transfers
@@ -450,42 +430,40 @@ CustomOPTranspileResult
         code.e("// Using TMA for efficient bulk memory transfer (Hopper+)");
         code.e("// TMA descriptor: $", tma_descriptor);
       }
-      
+
       if (use_swizzled) {
         // Swizzled shared memory layout
-        int swizzle_bits = 3;  // 8-byte swizzle (common for fp16)
+        int swizzle_bits = 3; // 8-byte swizzle (common for fp16)
         code.e("// Swizzled layout: $-bit swizzle for bank conflict avoidance",
                1 << swizzle_bits);
       }
-      
+
       if (!use_chunked_copy) {
         int d_innermost_dim = dtensor_meta.innermost_dim;
         assert(!use_async_copy);
         string dtensor_tile_layout = get_dtensor_tile_layout(
             dtensor, dtensor_meta, stensor, stensor_meta, d_innermost_dim);
-        code.e(
-            "using DTensor$TileLayout = $;", dtensor.guid, dtensor_tile_layout);
+        code.e("using DTensor$TileLayout = $;", dtensor.guid,
+               dtensor_tile_layout);
         // Non-chunked, synchronous copy
         code.e(
             "using STensor$InputAtom = tb::InputNonChunkedSyncCopy<$, "
             "$, DTensor$TileLayout, NUM_THREADS>;",
-            stensor.guid,
-            get_datatype_str(stensor.data_type),
+            stensor.guid, get_datatype_str(stensor.data_type),
             mov_last_get_stensor_layout(stensor, stensor_meta, d_innermost_dim),
             dtensor.guid);
       } else {
         string dtensor_tile_layout = get_dtensor_tile_layout(
             dtensor, dtensor_meta, stensor, stensor_meta, real_innermost_dim);
-        code.e(
-            "using DTensor$TileLayout = $;", dtensor.guid, dtensor_tile_layout);
+        code.e("using DTensor$TileLayout = $;", dtensor.guid,
+               dtensor_tile_layout);
         if (!use_async_copy) {
           // Chunked, synchronous copy
           code.e("using STensor$InputAtom = tb::InputChunkedSyncCopy<$, "
                  "$, DTensor$TileLayout, NUM_THREADS>;",
-                 stensor.guid,
-                 get_datatype_str(stensor.data_type),
-                 mov_last_get_stensor_layout(
-                     stensor, stensor_meta, real_innermost_dim),
+                 stensor.guid, get_datatype_str(stensor.data_type),
+                 mov_last_get_stensor_layout(stensor, stensor_meta,
+                                             real_innermost_dim),
                  dtensor.guid);
         } else {
           pipelined_input_ops.insert(cur_op);
@@ -516,22 +494,16 @@ CustomOPTranspileResult
               imap.z >= 0 ? (dtensor.num_dims - 1 - imap.z) : -1};
 
           string SrcMNKLayout = generate_partitioned_and_expanded_layout(
-              dim3(g.grid_dim.x, g.grid_dim.y, g.grid_dim.z),
-              dims,
-              strides,
-              partition_logic,
-              g.forloop_range,
+              dim3(g.grid_dim.x, g.grid_dim.y, g.grid_dim.z), dims, strides,
+              partition_logic, g.forloop_range,
               m_input ? forloop_dim : (dtensor.num_dims - 1 - forloop_dim));
           code.e(
               "tb::HopperAsyncPipeline<$> "
               "hopper_async_pipeline_$((void *) (buf + $), (tb::warpgroup_id() "
               "== $ && tb::warp_id() % yirage::config::NUM_WARPS_PER_GROUP == "
               "0), tb::warpgroup_id() < $, $, $);",
-              config.pipeline_stages,
-              stensor.guid,
-              barrier_addr,
-              config.num_consumer_wgs,
-              config.num_consumer_wgs,
+              config.pipeline_stages, stensor.guid, barrier_addr,
+              config.num_consumer_wgs, config.num_consumer_wgs,
               stensor_meta.num_phy_elems *
                   type::get_datatype_size(stensor.data_type),
               config.num_consumer_wgs);
@@ -539,13 +511,8 @@ CustomOPTranspileResult
           code.e(
               "using STensor$InputAtom = tb::InputTMAAsyncCopy<$, $, "
               "$, decltype(tma_$), decltype(hopper_async_pipeline_$), $, $>;",
-              stensor.guid,
-              get_datatype_str(stensor.data_type),
-              smem_layout,
-              SrcMNKLayout,
-              dtensor.guid,
-              stensor.guid,
-              stensor_meta.m_input,
+              stensor.guid, get_datatype_str(stensor.data_type), smem_layout,
+              SrcMNKLayout, dtensor.guid, stensor.guid, stensor_meta.m_input,
               g.forloop_range);
           pipe_index++;
           barrier_addr += tma_barrier_size;
@@ -553,18 +520,9 @@ CustomOPTranspileResult
           pipeline_inputs[stensor.guid] = cur_op;
 
           tmaParamsList.push_back((TMAParams(
-              dtensor_meta.input_idx,
-              dtensor.guid,
-              stensor.guid,
-              SrcMNKLayout,
-              smem_layout,
-              stensor_meta.m_input,
-              fmt("shape(${})", smem_layout),
-              {1, 1, 1},
-              dims,
-              strides,
-              partition_logic,
-              g.forloop_range,
+              dtensor_meta.input_idx, dtensor.guid, stensor.guid, SrcMNKLayout,
+              smem_layout, stensor_meta.m_input, fmt("shape(${})", smem_layout),
+              {1, 1, 1}, dims, strides, partition_logic, g.forloop_range,
               m_input ? forloop_dim : (dtensor.num_dims - 1 - forloop_dim))));
         }
       }
@@ -600,41 +558,33 @@ CustomOPTranspileResult
       code.e_front(
           "__global__ void  __launch_bounds__($) "
           "$($ $, $, uint64_t *profiler_buffer) {",
-          num_threads,
-          func_name,
-          tma,
-          map<kn::DTensor, string>(op->output_tensors,
-                                   [](kn::DTensor const &dtensor) -> string {
-                                     return fmt(
-                                         "$* dtensor$_ptr",
-                                         get_datatype_str(dtensor.data_type),
-                                         dtensor.guid);
-                                   }),
+          num_threads, func_name, tma,
+          map<kn::DTensor, string>(
+              op->output_tensors,
+              [](kn::DTensor const &dtensor) -> string {
+                return fmt("$* dtensor$_ptr",
+                           get_datatype_str(dtensor.data_type), dtensor.guid);
+              }),
           map<kn::DTensor, string>(
               op->input_tensors, [](kn::DTensor const &dtensor) -> string {
                 return fmt("$ const* dtensor$_ptr",
-                           get_datatype_str(dtensor.data_type),
-                           dtensor.guid);
+                           get_datatype_str(dtensor.data_type), dtensor.guid);
               }));
     } else {
       code.e_front(
           "__global__ void  __launch_bounds__($) "
           "$($ $, $) {",
-          num_threads,
-          func_name,
-          tma,
-          map<kn::DTensor, string>(op->output_tensors,
-                                   [](kn::DTensor const &dtensor) -> string {
-                                     return fmt(
-                                         "$* dtensor$_ptr",
-                                         get_datatype_str(dtensor.data_type),
-                                         dtensor.guid);
-                                   }),
+          num_threads, func_name, tma,
+          map<kn::DTensor, string>(
+              op->output_tensors,
+              [](kn::DTensor const &dtensor) -> string {
+                return fmt("$* dtensor$_ptr",
+                           get_datatype_str(dtensor.data_type), dtensor.guid);
+              }),
           map<kn::DTensor, string>(
               op->input_tensors, [](kn::DTensor const &dtensor) -> string {
                 return fmt("$ const* dtensor$_ptr",
-                           get_datatype_str(dtensor.data_type),
-                           dtensor.guid);
+                           get_datatype_str(dtensor.data_type), dtensor.guid);
               }));
     }
 
@@ -670,9 +620,7 @@ CustomOPTranspileResult
     code.e("STensor$InputAtom::run(stensor$_ptr, "
            "dtensor$_tile_ptr, "
            "thread_idx);",
-           stensor.guid,
-           stensor.guid,
-           cur_op->dtensor.guid);
+           stensor.guid, stensor.guid, cur_op->dtensor.guid);
   }
   code.e("");
 
@@ -692,8 +640,7 @@ CustomOPTranspileResult
       assert(dtensor.num_dims == stensor.num_dims);
       assert(dtensor.data_type == stensor.data_type);
 
-      code.e("// Copy for S->G: stensor $ -> dtensor $",
-             stensor.guid,
+      code.e("// Copy for S->G: stensor $ -> dtensor $", stensor.guid,
              dtensor.guid);
 
       // Get the starting address of my tile
@@ -711,16 +658,13 @@ CustomOPTranspileResult
           // The output tensor MUST be divided along this dimension, as stated
           // in the paper
           assert(div_dim >= 0);
-          offset += fmt(" + blockIdx.$*$*$",
-                        (char)"xyz"[dim],
+          offset += fmt(" + blockIdx.$*$*$", (char)"xyz"[dim],
                         dtensor.dim[div_dim] / num_tbs,
                         dtensor_meta.strides[div_dim]);
         }
       }
       code.e("$ *dtensor$_tile_ptr = dtensor$_ptr $;",
-             get_datatype_str(dtensor.data_type),
-             dtensor.guid,
-             dtensor.guid,
+             get_datatype_str(dtensor.data_type), dtensor.guid, dtensor.guid,
              offset);
 
       bool use_chunked_copy = op_meta.is_chunked_output;
@@ -730,27 +674,23 @@ CustomOPTranspileResult
         int d_innermost_dim = dtensor_meta.innermost_dim;
         string dtensor_tile_layout = get_dtensor_tile_layout(
             dtensor, dtensor_meta, stensor, stensor_meta, d_innermost_dim);
-        code.e(
-            "using DTensor$TileLayout = $;", dtensor.guid, dtensor_tile_layout);
+        code.e("using DTensor$TileLayout = $;", dtensor.guid,
+               dtensor_tile_layout);
         code.e("using STensor$OutputAtom = tb::OutputNonChunkedSyncCopy<$, "
                "DTensor$TileLayout, $, NUM_THREADS>;",
-               stensor.guid,
-               get_datatype_str(dtensor.data_type),
-               dtensor.guid,
-               mov_last_get_stensor_layout(
-                   stensor, stensor_meta, d_innermost_dim));
+               stensor.guid, get_datatype_str(dtensor.data_type), dtensor.guid,
+               mov_last_get_stensor_layout(stensor, stensor_meta,
+                                           d_innermost_dim));
       } else {
         string dtensor_tile_layout = get_dtensor_tile_layout(
             dtensor, dtensor_meta, stensor, stensor_meta, real_innermost_dim);
-        code.e(
-            "using DTensor$TileLayout = $;", dtensor.guid, dtensor_tile_layout);
+        code.e("using DTensor$TileLayout = $;", dtensor.guid,
+               dtensor_tile_layout);
         code.e("using STensor$OutputAtom = tb::OutputChunkedSyncCopy<$, "
                "DTensor$TileLayout, $, NUM_THREADS>;",
-               stensor.guid,
-               get_datatype_str(dtensor.data_type),
-               dtensor.guid,
-               mov_last_get_stensor_layout(
-                   stensor, stensor_meta, real_innermost_dim));
+               stensor.guid, get_datatype_str(dtensor.data_type), dtensor.guid,
+               mov_last_get_stensor_layout(stensor, stensor_meta,
+                                           real_innermost_dim));
       }
       // TODO(intlsy) Support TMA
     }
@@ -779,9 +719,7 @@ CustomOPTranspileResult
       }
       code.e("tb::ClearAccumlatorKernel<$, $, "
              "NUM_THREADS>::run(stensor$_ptr, thread_idx);",
-             get_datatype_str(accum.data_type),
-             num_elems,
-             accum.guid);
+             get_datatype_str(accum.data_type), num_elems, accum.guid);
       num_clear_accums += 1;
     }
   }
@@ -806,9 +744,7 @@ CustomOPTranspileResult
       }
       code.e("tb::InitMaxAccumulatorKernel<$, $, "
              "NUM_THREADS>::run(stensor$_ptr, thread_idx);",
-             get_datatype_str(accum.data_type),
-             num_elems,
-             accum.guid);
+             get_datatype_str(accum.data_type), num_elems, accum.guid);
       num_init_max_accums += 1;
     }
   }
@@ -865,37 +801,26 @@ CustomOPTranspileResult
       // For threadblock matmul, cute requires 2-d matrices as inputs / outputs,
       // we assert that all other leading dimensions are of size 1, and only use
       // the last two dimensions when generating layouts
-      code.e("using Matmul$LayoutA = $;",
-             output.guid,
+      code.e("using Matmul$LayoutA = $;", output.guid,
              get_stensor_layout(input0, meta0, num_dims - 2 /*start_dim*/));
-      code.e("using Matmul$LayoutB = $;",
-             output.guid,
+      code.e("using Matmul$LayoutB = $;", output.guid,
              get_stensor_layout(input1, meta1, num_dims - 2 /*start_dim*/));
-      code.e("using Matmul$LayoutC = $;",
-             output.guid,
+      code.e("using Matmul$LayoutC = $;", output.guid,
              get_stensor_layout(output, meta2, num_dims - 2 /*start_dim*/));
 
       code.e("using Matmul$Kernel = tb::Hopper_Matmul<$, "
              "$, $, Matmul$LayoutA, Matmul$LayoutB, "
              "Matmul$LayoutC, NUM_THREADS, "
              "$, $, $, $, $, $>;",
-             output.guid,
-             get_datatype_str(input0.data_type),
-             is_ldmatrix_avail,
-             is_stmatrix_avail,
-             output.guid,
-             output.guid,
-             output.guid,
-             num_exps_before_store,
-             is_accum_in_reg ? false : is_store_accum,
+             output.guid, get_datatype_str(input0.data_type), is_ldmatrix_avail,
+             is_stmatrix_avail, output.guid, output.guid, output.guid,
+             num_exps_before_store, is_accum_in_reg ? false : is_store_accum,
              config.num_consumer_wgs > 1 ? true : false,
-             meta0.is_pipelined_input,
-             meta1.is_pipelined_input,
+             meta0.is_pipelined_input, meta1.is_pipelined_input,
              config.pipeline_stages);
       if (is_accum_in_reg) {
         code.e("auto matmul_$_accum = Matmul$Kernel::get_mma_rC(thread_idx);",
-               output.guid,
-               output.guid);
+               output.guid, output.guid);
       }
       code.e("");
     }
@@ -931,22 +856,15 @@ CustomOPTranspileResult
            g.forloop_range);
     for (auto const &[stensor_id, op] : pipeline_inputs) {
       if (profiling) {
-        code.e("PROFILER_EVENT_START($, $);",
-               (op->op_type - type::TB_UNKOWN),
+        code.e("PROFILER_EVENT_START($, $);", (op->op_type - type::TB_UNKOWN),
                "static_cast<uint32_t>(for_idx)");
       }
       code.e(fmt("STensor$InputAtom::run(tma_$, stensor$_ptr, "
                  " $, $, $, for_idx, hopper_async_pipeline_$);",
-                 stensor_id,
-                 op->dtensor.guid,
-                 stensor_id,
-                 op->input_map.x,
-                 op->input_map.y,
-                 op->input_map.z,
-                 stensor_id));
+                 stensor_id, op->dtensor.guid, stensor_id, op->input_map.x,
+                 op->input_map.y, op->input_map.z, stensor_id));
       if (profiling) {
-        code.e("PROFILER_EVENT_END($, $);",
-               (op->op_type - type::TB_UNKOWN),
+        code.e("PROFILER_EVENT_END($, $);", (op->op_type - type::TB_UNKOWN),
                "static_cast<uint32_t>(for_idx)");
       }
     }
@@ -1021,424 +939,385 @@ CustomOPTranspileResult
       code.e("// OP type: $", op_type_str);
 
       auto [need_advance_pipeline, pipe_ids] =
-          add_loop_node_consumer_wait_if_need(
-              op, code, is_in_loop, pipeline_inputs);
+          add_loop_node_consumer_wait_if_need(op, code, is_in_loop,
+                                              pipeline_inputs);
 
       // define
       if (pipe_tma && profiling) {
         // 2000 - 2999
-        code.e("PROFILER_EVENT_START($, $);",
-               (op->op_type - type::TB_UNKOWN),
+        code.e("PROFILER_EVENT_START($, $);", (op->op_type - type::TB_UNKOWN),
                is_in_loop ? "static_cast<uint32_t>(for_idx)"
                           : "static_cast<uint32_t>(0)");
       }
 
       switch (op->op_type) {
-        case type::TB_OUTPUT_OP: {
-          assert(sched_node.ops.size() == 1); // Should not be fused
-          tb::TBOutputOp const *cur_op =
-              dynamic_cast<tb::TBOutputOp const *>(op);
-          // Currently in YiRage core, an output op must have forloop_dim = -1
-          assert(!is_in_loop);
-          assert(cur_op->forloop_dim == -1);
-          if (cur_op->forloop_dim >= 0) {
-            assert(0);
-          } else {
-            tb::STensor const &stensor = cur_op->input_tensors.at(0);
-            kn::DTensor const &dtensor = cur_op->dtensor;
-            code.e("STensor$OutputAtom::run(dtensor$_tile_ptr, stensor$_ptr, "
-                   "thread_idx);",
-                   stensor.guid,
-                   dtensor.guid,
-                   stensor.guid);
-          }
-          break;
-        }
-        case type::TB_MATMUL_OP: {
-          tb::STensor const &input0 = op->input_tensors.at(0);
-          tb::STensor const &input1 = op->input_tensors.at(1);
-          tb::STensor const &output = output_op->output_tensors.at(0);
-          sguid_t output_guid = output.guid;
-
-          // always pipeline for MMA
-          if (need_advance_pipeline) {
-            smem_read_output_guids.push_back(output_guid);
-            // code.e(fmt("PipelineState smem_pipe_read_$;", output_guid));
-            if (output_op_meta.is_accum_in_reg) {
-              // Accumulator is in register
-              code.e("Matmul$Kernel::run(matmul_$_accum, stensor$_ptr, "
-                     "stensor$_ptr, (char*)(buf+0), thread_idx, read_idx_$);",
-                     output_guid,
-                     output_guid,
-                     input0.guid,
-                     input1.guid,
-                     pipe_ids.at(0));
-            } else {
-              code.e("auto mma_rC = Matmul$Kernel::get_mma_rC(thread_idx);",
-                     output_guid);
-              code.e("Matmul$Kernel::run(mma_rC, stensor$_ptr, stensor$_ptr, "
-                     "(char*)(buf+0), thread_idx, read_idx_$);",
-                     output_guid,
-                     input0.guid,
-                     input1.guid,
-                     pipe_ids.at(0));
-              code.e("Matmul$Kernel::write_back_mma_rC(stensor$_ptr, mma_rC, "
-                     "thread_idx);",
-                     output_guid,
-                     output_guid);
-            }
-          } else {
-            if (output_op_meta.is_accum_in_reg) {
-              code.e("Matmul$Kernel::run(matmul_$_accum, stensor$_ptr, "
-                     "stensor$_ptr, (char*)(buf+0), thread_idx);",
-                     output_guid,
-                     output_guid,
-                     input0.guid,
-                     input1.guid);
-            } else {
-              code.e("auto mma_rC = Matmul$Kernel::get_mma_rC(thread_idx);",
-                     output_guid);
-              code.e("Matmul$Kernel::run(mma_rC, stensor$_ptr, stensor$_ptr, "
-                     "(char*)(buf+0), thread_idx);",
-                     output_guid,
-                     input0.guid,
-                     input1.guid);
-              code.e("Matmul$Kernel::write_back_mma_rC(stensor$_ptr, mma_rC, "
-                     "thread_idx);",
-                     output_guid,
-                     output_guid);
-            }
-          }
-
-          break;
-        }
-        case type::TB_EXP_OP:
-        case type::TB_SILU_OP:
-        case type::TB_GELU_OP:
-        case type::TB_RELU_OP:
-        case type::TB_CLAMP_OP:
-        case type::TB_SQUARE_OP:
-        case type::TB_SQRT_OP:
-        case type::TB_MUL_SCALAR_OP: {
-          tb::TBElementUnaryOp const *cur_op =
-              dynamic_cast<tb::TBElementUnaryOp const *>(op);
-          tb::STensor const &input = cur_op->input_tensors.at(0);
-          tb::STensor const &output = output_op->output_tensors.at(0);
-          assert(input.num_dims == output.num_dims);
-          int num_dims = input.num_dims;
-          // Find the iteration dim
-          int iter_dim = -1;
-
-          // at least one dim exists that fullfill the requirement:
-          // dim i in input&output tensor == meta.innermost_dim or
-          // meta.swizzled_dim
-          for (int i = 0; i < num_dims; ++i) {
-            bool failed = false;
-            for (tb::STensor const &stensor : {input, output}) {
-              STensorMeta meta = stensor_metas.at(stensor.guid);
-              if (i != meta.innermost_dim && meta.swizzled_dim != i) {
-                failed = true;
-                break;
-              }
-            }
-            if (!failed) {
-              iter_dim = i;
-              break;
-            }
-          }
-          assert(iter_dim != -1);
-          // Define layouts
-          string in_layout = mov_last_get_stensor_layout(
-              input, stensor_metas.at(input.guid), iter_dim);
-          string final_out_layout = mov_last_get_stensor_layout(
-              output, stensor_metas.at(output.guid), iter_dim);
-          code.e("using InLayout = $;", in_layout);
-          code.e("using OutLayout = $;", final_out_layout);
-          // Get the epilogue
-          string epilogue = transpile_fusion_epilogue(
-              sched_node.ops, get_datatype_str(input.data_type));
-          // Define and run the kernel
-          code.e("using Kernel = tb::ElementUnaryKernel<$, "
-                 "tb::ElementUnaryOpType::$, OutLayout, InLayout, "
-                 "CONSUMER_NUM_THREADS, $>;",
-                 get_datatype_str(input.data_type),
-                 get_tb_op_str(cur_op->op_type),
-                 epilogue);
-          code.e(append_epilogue_scalars(sched_node.ops));
-          code.e("Kernel::run(stensor$_ptr, stensor$_ptr, thread_idx, $, "
-                 "scalars);",
-                 output.guid,
-                 input.guid,
-                 cur_op->scalar);
-          break;
-        }
-        case type::TB_ADD_OP:
-        case type::TB_MUL_OP:
-        case type::TB_DIV_OP:
-        case type::TB_SUB_OP:
-        case type::TB_POW_OP: {
-          tb::STensor const &input0 = op->input_tensors.at(0);
-          tb::STensor const &input1 = op->input_tensors.at(1);
-          tb::STensor const &output = output_op->output_tensors.at(0);
-          assert(input0.num_dims == input1.num_dims &&
-                 input0.num_dims == output.num_dims);
-          int num_dims = input0.num_dims;
-          // Find the iteration dim
-          int iter_dim = -1;
-          for (int i = 0; i < num_dims; ++i) {
-            bool failed = false;
-            for (tb::STensor const &stensor : {input0, input1, output}) {
-              STensorMeta meta = stensor_metas.at(stensor.guid);
-              if (i != meta.innermost_dim && meta.swizzled_dim != i) {
-                failed = true;
-                break;
-              }
-            }
-            if (!failed) {
-              iter_dim = i;
-              break;
-            }
-          }
-          assert(iter_dim != -1);
-          // Define op type
-          string op_type_str = op->op_type == type::TB_ADD_OP   ? "ADD"
-                               : op->op_type == type::TB_MUL_OP ? "MUL"
-                               : op->op_type == type::TB_DIV_OP ? "DIV"
-                               : op->op_type == type::TB_SUB_OP ? "SUB"
-                               : op->op_type == type::TB_POW_OP ? "POW"
-                                                                : "";
-          assert(op_type_str != "");
-          // Define layouts
-          string in0_layout = mov_last_get_stensor_layout(
-              input0, stensor_metas.at(input0.guid), iter_dim);
-          string in1_layout = mov_last_get_stensor_layout(
-              input1, stensor_metas.at(input1.guid), iter_dim);
-          string final_out_layout = mov_last_get_stensor_layout(
-              output, stensor_metas.at(output.guid), iter_dim);
-          code.e("using In0Layout = $;", in0_layout);
-          code.e("using In1Layout = $;", in1_layout);
-          code.e("using OutLayout = $;", final_out_layout);
-          // Get the epilogue
-          string epilogue = transpile_fusion_epilogue(
-              sched_node.ops, get_datatype_str(input0.data_type));
-          // Define and run the kernel
-          code.e("using Kernel = tb::ElementBinaryKernel<$, "
-                 "tb::ElementBinaryOpType::$, OutLayout, In0Layout, In1Layout, "
-                 "CONSUMER_NUM_THREADS, $>;",
-                 get_datatype_str(input0.data_type),
-                 op_type_str,
-                 epilogue);
-          code.e(append_epilogue_scalars(sched_node.ops));
-          code.e("Kernel::run(stensor$_ptr, stensor$_ptr, stensor$_ptr, "
-                 "thread_idx, scalars);",
-                 output.guid,
-                 input0.guid,
-                 input1.guid);
-          break;
-        }
-        case type::TB_REDUCTION_0_OP:
-        case type::TB_REDUCTION_1_OP:
-        case type::TB_REDUCTION_2_OP:
-        case type::TB_REDUCTION_0_TO_DIMX_OP:
-        case type::TB_REDUCTION_1_TO_DIMX_OP:
-        case type::TB_REDUCTION_2_TO_DIMX_OP: {
-          tb::STensor const &input = op->input_tensors.at(0);
-          tb::STensor const &output = output_op->output_tensors.at(0);
-          STensorMeta input_meta = stensor_metas.at(input.guid);
-          STensorMeta final_output_meta = stensor_metas.at(output.guid);
-          assert(input.num_dims == output.num_dims);
-          int num_dims = input.num_dims;
-          int reduc_dim = op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
-                              ? op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
-                              : op->op_type - type::TB_REDUCTION_0_OP;
-          assert(0 <= reduc_dim && reduc_dim < num_dims);
-          // Find the iteration dim
-          int iter_dim = -1;
-          for (int i = 0; i < num_dims; ++i) {
-            if (i == reduc_dim) {
-              continue;
-            }
-            bool failed = false;
-            for (tb::STensor const &stensor : {input, output}) {
-              STensorMeta meta = stensor_metas.at(stensor.guid);
-              if (i != meta.innermost_dim && meta.swizzled_dim != i) {
-                failed = true;
-                break;
-              }
-            }
-            if (!failed) {
-              iter_dim = i;
-              break;
-            }
-          }
-          assert(iter_dim != -1);
-          assert(iter_dim != reduc_dim);
-          // Define layouts
-          string in_layout =
-              mov_last_get_stensor_layout(input, input_meta, iter_dim);
-          string final_out_layout =
-              mov_last_get_stensor_layout(output, final_output_meta, iter_dim);
-          int cute_reduc_dim = reduc_dim < iter_dim ? num_dims - 1 - reduc_dim
-                                                    : num_dims - reduc_dim;
-          code.e("using InLayout = $;", in_layout);
-          code.e("using OutLayout = $;", final_out_layout);
-          // Get the epilogue
-          string epilogue = transpile_fusion_epilogue(
-              sched_node.ops, get_datatype_str(input.data_type));
-          // Define and run the kernel
-          code.e("using Kernel = tb::ReductionKernel<$, "
-                 "OutLayout, InLayout, $, CONSUMER_NUM_THREADS, $>;",
-                 get_datatype_str(input.data_type),
-                 cute_reduc_dim,
-                 epilogue);
-          code.e(append_epilogue_scalars(sched_node.ops));
-          code.e(
-              "Kernel::run(stensor$_ptr, stensor$_ptr, thread_idx, scalars);",
-              output.guid,
-              input.guid);
-          break;
-        }
-        case type::TB_FORLOOP_ACCUM_NO_RED_OP: {
-          assert(sched_node.ops.size() == 1); // Should not be fused
-          assert(is_in_loop);
-          tb::STensor const &input = op->input_tensors.at(0);
-          tb::STensor const &accum = op->output_tensors.at(0);
-          int num_dims = input.num_dims;
-          // Find the iteration dim
-          int iter_dim = -1;
-          for (int i = 0; i < num_dims; ++i) {
-            bool failed = false;
-            for (tb::STensor const &stensor : {input, accum}) {
-              STensorMeta meta = stensor_metas.at(stensor.guid);
-              if (i != meta.innermost_dim && meta.swizzled_dim != i) {
-                failed = true;
-                break;
-              }
-            }
-            if (!failed) {
-              iter_dim = i;
-              break;
-            }
-          }
-          assert(iter_dim != -1);
-          // Define layouts
-          string in_layout = mov_last_get_stensor_layout(
-              input, stensor_metas.at(input.guid), iter_dim);
-          string accum_layout = mov_last_get_stensor_layout(
-              accum, stensor_metas.at(accum.guid), iter_dim);
-          code.e("using Kernel = tb::ForloopAccumKernel<$, $, $, "
-                 "NUM_THREADS>;",
-                 get_datatype_str(input.data_type),
-                 accum_layout,
-                 in_layout);
-          code.e("Kernel::run(stensor$_ptr, stensor$_ptr, thread_idx);",
-                 accum.guid,
-                 input.guid);
-          break;
-        }
-        case type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
-          assert(sched_node.ops.size() == 1); // Should not be fused
-          assert(is_in_loop);
-          tb::STensor const &input = op->input_tensors.at(0);
-          tb::STensor const &rescale = op->input_tensors.at(1);
-          tb::STensor const &accum = op->output_tensors.at(0);
-          int num_dims = input.num_dims;
-          // Find the iteration dim
-          int iter_dim = -1;
-          for (int i = 0; i < num_dims; ++i) {
-            bool failed = false;
-            for (tb::STensor const &stensor : {input, rescale, accum}) {
-              STensorMeta meta = stensor_metas.at(stensor.guid);
-              if (i != meta.innermost_dim && meta.swizzled_dim != i) {
-                failed = true;
-                break;
-              }
-            }
-            if (!failed) {
-              iter_dim = i;
-              break;
-            }
-          }
-          assert(iter_dim != -1);
-          // Define layouts
-          string in_layout = mov_last_get_stensor_layout(
-              input, stensor_metas.at(input.guid), iter_dim);
-          string rescale_layout = mov_last_get_stensor_layout(
-              rescale, stensor_metas.at(rescale.guid), iter_dim);
-          string accum_layout = mov_last_get_stensor_layout(
-              accum, stensor_metas.at(accum.guid), iter_dim);
-          code.e("using Kernel = tb::ForloopAccumRescaleKernel<$, $, $, $, "
-                 "NUM_THREADS>;",
-                 get_datatype_str(input.data_type),
-                 accum_layout,
-                 in_layout,
-                 rescale_layout);
-          code.e("Kernel::run(stensor$_ptr, stensor$_ptr, stensor$_ptr, "
+      case type::TB_OUTPUT_OP: {
+        assert(sched_node.ops.size() == 1); // Should not be fused
+        tb::TBOutputOp const *cur_op = dynamic_cast<tb::TBOutputOp const *>(op);
+        // Currently in YiRage core, an output op must have forloop_dim = -1
+        assert(!is_in_loop);
+        assert(cur_op->forloop_dim == -1);
+        if (cur_op->forloop_dim >= 0) {
+          assert(0);
+        } else {
+          tb::STensor const &stensor = cur_op->input_tensors.at(0);
+          kn::DTensor const &dtensor = cur_op->dtensor;
+          code.e("STensor$OutputAtom::run(dtensor$_tile_ptr, stensor$_ptr, "
                  "thread_idx);",
-                 accum.guid,
-                 input.guid,
-                 rescale.guid);
-          break;
+                 stensor.guid, dtensor.guid, stensor.guid);
         }
-        case type::TB_FORLOOP_ACCUM_MAX_OP: {
-          assert(sched_node.ops.size() == 1); // Should not be fused
-          assert(is_in_loop);
-          tb::STensor const &input = op->input_tensors.at(0);
-          tb::STensor const &accum = op->output_tensors.at(0);
-          int num_dims = input.num_dims;
-          // Find the iteration dim
-          int iter_dim = -1;
-          for (int i = 0; i < num_dims; ++i) {
-            bool failed = false;
-            for (tb::STensor const &stensor : {input, accum}) {
-              STensorMeta meta = stensor_metas.at(stensor.guid);
-              if (i != meta.innermost_dim && meta.swizzled_dim != i) {
-                failed = true;
-                break;
-              }
-            }
-            if (!failed) {
-              iter_dim = i;
+        break;
+      }
+      case type::TB_MATMUL_OP: {
+        tb::STensor const &input0 = op->input_tensors.at(0);
+        tb::STensor const &input1 = op->input_tensors.at(1);
+        tb::STensor const &output = output_op->output_tensors.at(0);
+        sguid_t output_guid = output.guid;
+
+        // always pipeline for MMA
+        if (need_advance_pipeline) {
+          smem_read_output_guids.push_back(output_guid);
+          // code.e(fmt("PipelineState smem_pipe_read_$;", output_guid));
+          if (output_op_meta.is_accum_in_reg) {
+            // Accumulator is in register
+            code.e("Matmul$Kernel::run(matmul_$_accum, stensor$_ptr, "
+                   "stensor$_ptr, (char*)(buf+0), thread_idx, read_idx_$);",
+                   output_guid, output_guid, input0.guid, input1.guid,
+                   pipe_ids.at(0));
+          } else {
+            code.e("auto mma_rC = Matmul$Kernel::get_mma_rC(thread_idx);",
+                   output_guid);
+            code.e("Matmul$Kernel::run(mma_rC, stensor$_ptr, stensor$_ptr, "
+                   "(char*)(buf+0), thread_idx, read_idx_$);",
+                   output_guid, input0.guid, input1.guid, pipe_ids.at(0));
+            code.e("Matmul$Kernel::write_back_mma_rC(stensor$_ptr, mma_rC, "
+                   "thread_idx);",
+                   output_guid, output_guid);
+          }
+        } else {
+          if (output_op_meta.is_accum_in_reg) {
+            code.e("Matmul$Kernel::run(matmul_$_accum, stensor$_ptr, "
+                   "stensor$_ptr, (char*)(buf+0), thread_idx);",
+                   output_guid, output_guid, input0.guid, input1.guid);
+          } else {
+            code.e("auto mma_rC = Matmul$Kernel::get_mma_rC(thread_idx);",
+                   output_guid);
+            code.e("Matmul$Kernel::run(mma_rC, stensor$_ptr, stensor$_ptr, "
+                   "(char*)(buf+0), thread_idx);",
+                   output_guid, input0.guid, input1.guid);
+            code.e("Matmul$Kernel::write_back_mma_rC(stensor$_ptr, mma_rC, "
+                   "thread_idx);",
+                   output_guid, output_guid);
+          }
+        }
+
+        break;
+      }
+      case type::TB_EXP_OP:
+      case type::TB_SILU_OP:
+      case type::TB_GELU_OP:
+      case type::TB_RELU_OP:
+      case type::TB_CLAMP_OP:
+      case type::TB_SQUARE_OP:
+      case type::TB_SQRT_OP:
+      case type::TB_MUL_SCALAR_OP: {
+        tb::TBElementUnaryOp const *cur_op =
+            dynamic_cast<tb::TBElementUnaryOp const *>(op);
+        tb::STensor const &input = cur_op->input_tensors.at(0);
+        tb::STensor const &output = output_op->output_tensors.at(0);
+        assert(input.num_dims == output.num_dims);
+        int num_dims = input.num_dims;
+        // Find the iteration dim
+        int iter_dim = -1;
+
+        // at least one dim exists that fullfill the requirement:
+        // dim i in input&output tensor == meta.innermost_dim or
+        // meta.swizzled_dim
+        for (int i = 0; i < num_dims; ++i) {
+          bool failed = false;
+          for (tb::STensor const &stensor : {input, output}) {
+            STensorMeta meta = stensor_metas.at(stensor.guid);
+            if (i != meta.innermost_dim && meta.swizzled_dim != i) {
+              failed = true;
               break;
             }
           }
-          assert(iter_dim != -1);
-          // Define layouts
-          string in_layout = mov_last_get_stensor_layout(
-              input, stensor_metas.at(input.guid), iter_dim);
-          string accum_layout = mov_last_get_stensor_layout(
-              accum, stensor_metas.at(accum.guid), iter_dim);
-          code.e(
-              "using Kernel = tb::ForloopAccumMaxKernel<$, $, $, NUM_THREADS>;",
-              get_datatype_str(input.data_type),
-              accum_layout,
-              in_layout);
-          code.e("Kernel::run(stensor$_ptr, stensor$_ptr, thread_idx);",
-                 accum.guid,
-                 input.guid);
-          break;
+          if (!failed) {
+            iter_dim = i;
+            break;
+          }
         }
-        case type::TB_CONCAT_0_OP:
-        case type::TB_CONCAT_1_OP:
-        case type::TB_CONCAT_2_OP: {
-          assert(0 && "Not implemented");
-          break;
+        assert(iter_dim != -1);
+        // Define layouts
+        string in_layout = mov_last_get_stensor_layout(
+            input, stensor_metas.at(input.guid), iter_dim);
+        string final_out_layout = mov_last_get_stensor_layout(
+            output, stensor_metas.at(output.guid), iter_dim);
+        code.e("using InLayout = $;", in_layout);
+        code.e("using OutLayout = $;", final_out_layout);
+        // Get the epilogue
+        string epilogue = transpile_fusion_epilogue(
+            sched_node.ops, get_datatype_str(input.data_type));
+        // Define and run the kernel
+        code.e("using Kernel = tb::ElementUnaryKernel<$, "
+               "tb::ElementUnaryOpType::$, OutLayout, InLayout, "
+               "CONSUMER_NUM_THREADS, $>;",
+               get_datatype_str(input.data_type),
+               get_tb_op_str(cur_op->op_type), epilogue);
+        code.e(append_epilogue_scalars(sched_node.ops));
+        code.e("Kernel::run(stensor$_ptr, stensor$_ptr, thread_idx, $, "
+               "scalars);",
+               output.guid, input.guid, cur_op->scalar);
+        break;
+      }
+      case type::TB_ADD_OP:
+      case type::TB_MUL_OP:
+      case type::TB_DIV_OP:
+      case type::TB_SUB_OP:
+      case type::TB_POW_OP: {
+        tb::STensor const &input0 = op->input_tensors.at(0);
+        tb::STensor const &input1 = op->input_tensors.at(1);
+        tb::STensor const &output = output_op->output_tensors.at(0);
+        assert(input0.num_dims == input1.num_dims &&
+               input0.num_dims == output.num_dims);
+        int num_dims = input0.num_dims;
+        // Find the iteration dim
+        int iter_dim = -1;
+        for (int i = 0; i < num_dims; ++i) {
+          bool failed = false;
+          for (tb::STensor const &stensor : {input0, input1, output}) {
+            STensorMeta meta = stensor_metas.at(stensor.guid);
+            if (i != meta.innermost_dim && meta.swizzled_dim != i) {
+              failed = true;
+              break;
+            }
+          }
+          if (!failed) {
+            iter_dim = i;
+            break;
+          }
         }
-        case type::TB_CONCAT_THEN_MATMUL_OP: {
-          assert(0 && "Not implemented");
-          break;
+        assert(iter_dim != -1);
+        // Define op type
+        string op_type_str = op->op_type == type::TB_ADD_OP   ? "ADD"
+                             : op->op_type == type::TB_MUL_OP ? "MUL"
+                             : op->op_type == type::TB_DIV_OP ? "DIV"
+                             : op->op_type == type::TB_SUB_OP ? "SUB"
+                             : op->op_type == type::TB_POW_OP ? "POW"
+                                                              : "";
+        assert(op_type_str != "");
+        // Define layouts
+        string in0_layout = mov_last_get_stensor_layout(
+            input0, stensor_metas.at(input0.guid), iter_dim);
+        string in1_layout = mov_last_get_stensor_layout(
+            input1, stensor_metas.at(input1.guid), iter_dim);
+        string final_out_layout = mov_last_get_stensor_layout(
+            output, stensor_metas.at(output.guid), iter_dim);
+        code.e("using In0Layout = $;", in0_layout);
+        code.e("using In1Layout = $;", in1_layout);
+        code.e("using OutLayout = $;", final_out_layout);
+        // Get the epilogue
+        string epilogue = transpile_fusion_epilogue(
+            sched_node.ops, get_datatype_str(input0.data_type));
+        // Define and run the kernel
+        code.e("using Kernel = tb::ElementBinaryKernel<$, "
+               "tb::ElementBinaryOpType::$, OutLayout, In0Layout, In1Layout, "
+               "CONSUMER_NUM_THREADS, $>;",
+               get_datatype_str(input0.data_type), op_type_str, epilogue);
+        code.e(append_epilogue_scalars(sched_node.ops));
+        code.e("Kernel::run(stensor$_ptr, stensor$_ptr, stensor$_ptr, "
+               "thread_idx, scalars);",
+               output.guid, input0.guid, input1.guid);
+        break;
+      }
+      case type::TB_REDUCTION_0_OP:
+      case type::TB_REDUCTION_1_OP:
+      case type::TB_REDUCTION_2_OP:
+      case type::TB_REDUCTION_0_TO_DIMX_OP:
+      case type::TB_REDUCTION_1_TO_DIMX_OP:
+      case type::TB_REDUCTION_2_TO_DIMX_OP: {
+        tb::STensor const &input = op->input_tensors.at(0);
+        tb::STensor const &output = output_op->output_tensors.at(0);
+        STensorMeta input_meta = stensor_metas.at(input.guid);
+        STensorMeta final_output_meta = stensor_metas.at(output.guid);
+        assert(input.num_dims == output.num_dims);
+        int num_dims = input.num_dims;
+        int reduc_dim = op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
+                            ? op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
+                            : op->op_type - type::TB_REDUCTION_0_OP;
+        assert(0 <= reduc_dim && reduc_dim < num_dims);
+        // Find the iteration dim
+        int iter_dim = -1;
+        for (int i = 0; i < num_dims; ++i) {
+          if (i == reduc_dim) {
+            continue;
+          }
+          bool failed = false;
+          for (tb::STensor const &stensor : {input, output}) {
+            STensorMeta meta = stensor_metas.at(stensor.guid);
+            if (i != meta.innermost_dim && meta.swizzled_dim != i) {
+              failed = true;
+              break;
+            }
+          }
+          if (!failed) {
+            iter_dim = i;
+            break;
+          }
         }
-        case type::TB_CUSTOMIZED_OP: {
-          assert(0 && "Not implemented");
-          break;
+        assert(iter_dim != -1);
+        assert(iter_dim != reduc_dim);
+        // Define layouts
+        string in_layout =
+            mov_last_get_stensor_layout(input, input_meta, iter_dim);
+        string final_out_layout =
+            mov_last_get_stensor_layout(output, final_output_meta, iter_dim);
+        int cute_reduc_dim = reduc_dim < iter_dim ? num_dims - 1 - reduc_dim
+                                                  : num_dims - reduc_dim;
+        code.e("using InLayout = $;", in_layout);
+        code.e("using OutLayout = $;", final_out_layout);
+        // Get the epilogue
+        string epilogue = transpile_fusion_epilogue(
+            sched_node.ops, get_datatype_str(input.data_type));
+        // Define and run the kernel
+        code.e("using Kernel = tb::ReductionKernel<$, "
+               "OutLayout, InLayout, $, CONSUMER_NUM_THREADS, $>;",
+               get_datatype_str(input.data_type), cute_reduc_dim, epilogue);
+        code.e(append_epilogue_scalars(sched_node.ops));
+        code.e("Kernel::run(stensor$_ptr, stensor$_ptr, thread_idx, scalars);",
+               output.guid, input.guid);
+        break;
+      }
+      case type::TB_FORLOOP_ACCUM_NO_RED_OP: {
+        assert(sched_node.ops.size() == 1); // Should not be fused
+        assert(is_in_loop);
+        tb::STensor const &input = op->input_tensors.at(0);
+        tb::STensor const &accum = op->output_tensors.at(0);
+        int num_dims = input.num_dims;
+        // Find the iteration dim
+        int iter_dim = -1;
+        for (int i = 0; i < num_dims; ++i) {
+          bool failed = false;
+          for (tb::STensor const &stensor : {input, accum}) {
+            STensorMeta meta = stensor_metas.at(stensor.guid);
+            if (i != meta.innermost_dim && meta.swizzled_dim != i) {
+              failed = true;
+              break;
+            }
+          }
+          if (!failed) {
+            iter_dim = i;
+            break;
+          }
         }
-        default: {
-          assert(fmt("Unknown TB op: $", op->op_type).c_str());
+        assert(iter_dim != -1);
+        // Define layouts
+        string in_layout = mov_last_get_stensor_layout(
+            input, stensor_metas.at(input.guid), iter_dim);
+        string accum_layout = mov_last_get_stensor_layout(
+            accum, stensor_metas.at(accum.guid), iter_dim);
+        code.e("using Kernel = tb::ForloopAccumKernel<$, $, $, "
+               "NUM_THREADS>;",
+               get_datatype_str(input.data_type), accum_layout, in_layout);
+        code.e("Kernel::run(stensor$_ptr, stensor$_ptr, thread_idx);",
+               accum.guid, input.guid);
+        break;
+      }
+      case type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
+        assert(sched_node.ops.size() == 1); // Should not be fused
+        assert(is_in_loop);
+        tb::STensor const &input = op->input_tensors.at(0);
+        tb::STensor const &rescale = op->input_tensors.at(1);
+        tb::STensor const &accum = op->output_tensors.at(0);
+        int num_dims = input.num_dims;
+        // Find the iteration dim
+        int iter_dim = -1;
+        for (int i = 0; i < num_dims; ++i) {
+          bool failed = false;
+          for (tb::STensor const &stensor : {input, rescale, accum}) {
+            STensorMeta meta = stensor_metas.at(stensor.guid);
+            if (i != meta.innermost_dim && meta.swizzled_dim != i) {
+              failed = true;
+              break;
+            }
+          }
+          if (!failed) {
+            iter_dim = i;
+            break;
+          }
         }
+        assert(iter_dim != -1);
+        // Define layouts
+        string in_layout = mov_last_get_stensor_layout(
+            input, stensor_metas.at(input.guid), iter_dim);
+        string rescale_layout = mov_last_get_stensor_layout(
+            rescale, stensor_metas.at(rescale.guid), iter_dim);
+        string accum_layout = mov_last_get_stensor_layout(
+            accum, stensor_metas.at(accum.guid), iter_dim);
+        code.e("using Kernel = tb::ForloopAccumRescaleKernel<$, $, $, $, "
+               "NUM_THREADS>;",
+               get_datatype_str(input.data_type), accum_layout, in_layout,
+               rescale_layout);
+        code.e("Kernel::run(stensor$_ptr, stensor$_ptr, stensor$_ptr, "
+               "thread_idx);",
+               accum.guid, input.guid, rescale.guid);
+        break;
+      }
+      case type::TB_FORLOOP_ACCUM_MAX_OP: {
+        assert(sched_node.ops.size() == 1); // Should not be fused
+        assert(is_in_loop);
+        tb::STensor const &input = op->input_tensors.at(0);
+        tb::STensor const &accum = op->output_tensors.at(0);
+        int num_dims = input.num_dims;
+        // Find the iteration dim
+        int iter_dim = -1;
+        for (int i = 0; i < num_dims; ++i) {
+          bool failed = false;
+          for (tb::STensor const &stensor : {input, accum}) {
+            STensorMeta meta = stensor_metas.at(stensor.guid);
+            if (i != meta.innermost_dim && meta.swizzled_dim != i) {
+              failed = true;
+              break;
+            }
+          }
+          if (!failed) {
+            iter_dim = i;
+            break;
+          }
+        }
+        assert(iter_dim != -1);
+        // Define layouts
+        string in_layout = mov_last_get_stensor_layout(
+            input, stensor_metas.at(input.guid), iter_dim);
+        string accum_layout = mov_last_get_stensor_layout(
+            accum, stensor_metas.at(accum.guid), iter_dim);
+        code.e(
+            "using Kernel = tb::ForloopAccumMaxKernel<$, $, $, NUM_THREADS>;",
+            get_datatype_str(input.data_type), accum_layout, in_layout);
+        code.e("Kernel::run(stensor$_ptr, stensor$_ptr, thread_idx);",
+               accum.guid, input.guid);
+        break;
+      }
+      case type::TB_CONCAT_0_OP:
+      case type::TB_CONCAT_1_OP:
+      case type::TB_CONCAT_2_OP: {
+        assert(0 && "Not implemented");
+        break;
+      }
+      case type::TB_CONCAT_THEN_MATMUL_OP: {
+        assert(0 && "Not implemented");
+        break;
+      }
+      case type::TB_CUSTOMIZED_OP: {
+        assert(0 && "Not implemented");
+        break;
+      }
+      default: {
+        assert(fmt("Unknown TB op: $", op->op_type).c_str());
+      }
       }
       if (pipe_tma && profiling) {
-        code.e("PROFILER_EVENT_END($, $);",
-               (op->op_type - type::TB_UNKOWN),
+        code.e("PROFILER_EVENT_END($, $);", (op->op_type - type::TB_UNKOWN),
                is_in_loop ? "static_cast<uint32_t>(for_idx)"
                           : "static_cast<uint32_t>(0)");
       }
@@ -1512,9 +1391,7 @@ CustomOPTranspileResult
       tb::STensor const &accum = accum_op->output_tensors.at(0);
       in_reg_writeback.e("Matmul$Kernel::write_back_mma_rC(stensor$_ptr, "
                          "matmul_$_accum, thread_idx);",
-                         accum.guid,
-                         accum.guid,
-                         accum.guid);
+                         accum.guid, accum.guid, accum.guid);
 
       num_in_reg_accums += 1;
     }
@@ -1548,12 +1425,9 @@ CustomOPTranspileResult
   code.e("}"); // kernel
 
   // mem_plan.smem_size += tmaParamsList.size() * config.pipeline_stages * 16;
-  return CustomOPTranspileResult{CUDA_T_SUCCESS,
-                                 func_name,
-                                 mem_plan.smem_size,
-                                 profiler_buf_size,
-                                 code.to_string(),
-                                 tmaParamsList};
+  return CustomOPTranspileResult{CUDA_T_SUCCESS,     func_name,
+                                 mem_plan.smem_size, profiler_buf_size,
+                                 code.to_string(),   tmaParamsList};
 }
 
 } // namespace transpiler

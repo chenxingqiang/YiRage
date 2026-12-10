@@ -30,12 +30,9 @@ namespace pk {
 // Constructor / Destructor
 // =============================================================================
 
-XPUPKBackend::XPUPKBackend()
-    : is_initialized_(false), device_id_(0) {}
+XPUPKBackend::XPUPKBackend() : is_initialized_(false), device_id_(0) {}
 
-XPUPKBackend::~XPUPKBackend() {
-    shutdown();
-}
+XPUPKBackend::~XPUPKBackend() { shutdown(); }
 
 // =============================================================================
 // Initialization
@@ -43,99 +40,97 @@ XPUPKBackend::~XPUPKBackend() {
 
 bool XPUPKBackend::initialize(int device_id) {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    if (is_initialized_) {
-        return true;
+  if (is_initialized_) {
+    return true;
+  }
+
+  try {
+    // Find Intel GPU
+    auto gpu_selector = sycl::gpu_selector_v;
+    device_ = sycl::device(gpu_selector);
+
+    std::string vendor = device_.get_info<sycl::info::device::vendor>();
+    if (vendor.find("Intel") == std::string::npos) {
+      return false;
     }
-    
-    try {
-        // Find Intel GPU
-        auto gpu_selector = sycl::gpu_selector_v;
-        device_ = sycl::device(gpu_selector);
-        
-        std::string vendor = device_.get_info<sycl::info::device::vendor>();
-        if (vendor.find("Intel") == std::string::npos) {
-            return false;
-        }
-        
-        queue_ = std::make_unique<sycl::queue>(device_);
-        device_id_ = device_id;
-        is_initialized_ = true;
-        return true;
-        
-    } catch (const sycl::exception& e) {
-        std::cerr << "XPU PK init error: " << e.what() << std::endl;
-        return false;
-    }
-#else
+
+    queue_ = std::make_unique<sycl::queue>(device_);
+    device_id_ = device_id;
+    is_initialized_ = true;
+    return true;
+
+  } catch (const sycl::exception &e) {
+    std::cerr << "XPU PK init error: " << e.what() << std::endl;
     return false;
+  }
+#else
+  return false;
 #endif
 }
 
 void XPUPKBackend::shutdown() {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    if (queue_) {
-        queue_->wait();
-    }
-    queue_.reset();
-    is_initialized_ = false;
+  if (queue_) {
+    queue_->wait();
+  }
+  queue_.reset();
+  is_initialized_ = false;
 #endif
 }
 
-bool XPUPKBackend::is_initialized() const {
-    return is_initialized_;
-}
+bool XPUPKBackend::is_initialized() const { return is_initialized_; }
 
 // =============================================================================
 // Memory Management
 // =============================================================================
 
-void* XPUPKBackend::allocate_device(size_t size) {
+void *XPUPKBackend::allocate_device(size_t size) {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    return sycl::malloc_device(size, *queue_);
+  return sycl::malloc_device(size, *queue_);
 #else
-    return nullptr;
+  return nullptr;
 #endif
 }
 
-void* XPUPKBackend::allocate_shared(size_t size) {
+void *XPUPKBackend::allocate_shared(size_t size) {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    return sycl::malloc_shared(size, *queue_);
+  return sycl::malloc_shared(size, *queue_);
 #else
-    return nullptr;
+  return nullptr;
 #endif
 }
 
-void XPUPKBackend::free_memory(void* ptr) {
+void XPUPKBackend::free_memory(void *ptr) {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    if (ptr && queue_) {
-        sycl::free(ptr, *queue_);
-    }
+  if (ptr && queue_) {
+    sycl::free(ptr, *queue_);
+  }
 #endif
 }
 
-bool XPUPKBackend::copy_to_device(void* dst, const void* src, size_t size) {
+bool XPUPKBackend::copy_to_device(void *dst, const void *src, size_t size) {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    try {
-        queue_->memcpy(dst, src, size).wait();
-        return true;
-    } catch (...) {
-        return false;
-    }
-#else
+  try {
+    queue_->memcpy(dst, src, size).wait();
+    return true;
+  } catch (...) {
     return false;
+  }
+#else
+  return false;
 #endif
 }
 
-bool XPUPKBackend::copy_to_host(void* dst, const void* src, size_t size) {
+bool XPUPKBackend::copy_to_host(void *dst, const void *src, size_t size) {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    try {
-        queue_->memcpy(dst, src, size).wait();
-        return true;
-    } catch (...) {
-        return false;
-    }
-#else
+  try {
+    queue_->memcpy(dst, src, size).wait();
+    return true;
+  } catch (...) {
     return false;
+  }
+#else
+  return false;
 #endif
 }
 
@@ -143,21 +138,21 @@ bool XPUPKBackend::copy_to_host(void* dst, const void* src, size_t size) {
 // Kernel Execution
 // =============================================================================
 
-bool XPUPKBackend::launch_kernel(const PKKernelConfig& config) {
+bool XPUPKBackend::launch_kernel(const PKKernelConfig &config) {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    // Launch SYCL kernel
-    // This would be implemented with queue_->submit([&](sycl::handler& h) {...})
-    return true;
+  // Launch SYCL kernel
+  // This would be implemented with queue_->submit([&](sycl::handler& h) {...})
+  return true;
 #else
-    return false;
+  return false;
 #endif
 }
 
 void XPUPKBackend::synchronize() {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    if (queue_) {
-        queue_->wait();
-    }
+  if (queue_) {
+    queue_->wait();
+  }
 #endif
 }
 
@@ -167,36 +162,34 @@ void XPUPKBackend::synchronize() {
 
 int XPUPKBackend::get_subgroup_size() const {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    auto sizes = device_.get_info<sycl::info::device::sub_group_sizes>();
-    // Prefer 16 for Arc, 32 for Max
-    return sizes.empty() ? 16 : sizes.back();
+  auto sizes = device_.get_info<sycl::info::device::sub_group_sizes>();
+  // Prefer 16 for Arc, 32 for Max
+  return sizes.empty() ? 16 : sizes.back();
 #else
-    return 16;
+  return 16;
 #endif
 }
 
 bool XPUPKBackend::has_xmx() const {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    std::string name = device_.get_info<sycl::info::device::name>();
-    return name.find("Arc") != std::string::npos ||
-           name.find("Max") != std::string::npos;
+  std::string name = device_.get_info<sycl::info::device::name>();
+  return name.find("Arc") != std::string::npos ||
+         name.find("Max") != std::string::npos;
 #else
-    return false;
+  return false;
 #endif
 }
 
 size_t XPUPKBackend::get_slm_size() const {
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-    return device_.get_info<sycl::info::device::local_mem_size>();
+  return device_.get_info<sycl::info::device::local_mem_size>();
 #else
-    return 128 * 1024;  // 128KB typical
+  return 128 * 1024; // 128KB typical
 #endif
 }
 
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
-sycl::queue& XPUPKBackend::get_queue() {
-    return *queue_;
-}
+sycl::queue &XPUPKBackend::get_queue() { return *queue_; }
 #endif
 
 // =============================================================================
@@ -205,14 +198,14 @@ sycl::queue& XPUPKBackend::get_queue() {
 
 #ifdef YIRAGE_BACKEND_XPU_ENABLED
 namespace {
-    struct XPUPKBackendRegistrar {
-        XPUPKBackendRegistrar() {
-            // PKBackendFactory::register_backend(PKBackendType::XPU, ...);
-        }
-    };
-    static XPUPKBackendRegistrar xpu_pk_registrar;
-}
+struct XPUPKBackendRegistrar {
+  XPUPKBackendRegistrar() {
+    // PKBackendFactory::register_backend(PKBackendType::XPU, ...);
+  }
+};
+static XPUPKBackendRegistrar xpu_pk_registrar;
+} // namespace
 #endif
 
-}  // namespace pk
-}  // namespace yirage
+} // namespace pk
+} // namespace yirage

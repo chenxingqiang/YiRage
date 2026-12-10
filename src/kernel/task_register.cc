@@ -74,10 +74,8 @@ int TaskRegister::register_embedding_task(threadblock::Graph const &bgraph,
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::embedding_kernel<bfloat16, $, $, $>(",
-         batch_size,
-         output_size,
-         output_stride);
+  code.e("kernel::embedding_kernel<bfloat16, $, $, $>(", batch_size,
+         output_size, output_stride);
   if (params[0] == 0) {
     code.e("    runtime_config.tokens + runtime_config.step[0], ");
   } else if (params[0] == 1) {
@@ -154,11 +152,8 @@ int TaskRegister::register_rmsnorm_linear_task(threadblock::Graph const &bgraph,
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::norm_linear_task_impl<bfloat16, $, $, $, $>(",
-         batch_size,
-         output_size,
-         reduction_size,
-         output_stride);
+  code.e("kernel::norm_linear_task_impl<bfloat16, $, $, $, $>(", batch_size,
+         output_size, reduction_size, output_stride);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->input_ptrs[2],");
@@ -204,10 +199,7 @@ int TaskRegister::register_attention_task(threadblock::Graph const &bgraph,
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
   code.e("kernel::single_batch_decoding_kernel<bfloat16, $, $, $, $>(",
-         num_q_heads / num_kv_heads,
-         1,
-         head_dim,
-         kv_stride);
+         num_q_heads / num_kv_heads, 1, head_dim, kv_stride);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->input_ptrs[2],");
@@ -267,15 +259,8 @@ int TaskRegister::register_paged_attention_task(
   code.inc_indent();
   code.e("kernel::multitoken_paged_attention_task_impl<bfloat16, $, $, $, $, "
          "$, $, $, $, $>(",
-         num_q_heads / num_kv_heads,
-         1,
-         kv_stride,
-         qkv_stride,
-         output_size,
-         head_dim,
-         max_seq_len,
-         page_size,
-         max_tokens);
+         num_q_heads / num_kv_heads, 1, kv_stride, qkv_stride, output_size,
+         head_dim, max_seq_len, page_size, max_tokens);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->input_ptrs[2],");
@@ -335,11 +320,7 @@ int TaskRegister::register_single_batch_extend_attention_task(
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
   code.e("kernel::single_batch_extend_kernel<bfloat16, $, $, $, $, $, $>(",
-         num_q_heads / num_kv_heads,
-         1,
-         head_dim,
-         kv_stride,
-         output_stride,
+         num_q_heads / num_kv_heads, 1, head_dim, kv_stride, output_stride,
          extend_num);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
@@ -392,11 +373,8 @@ int TaskRegister::register_silu_mul_task(threadblock::Graph const &bgraph,
   output_stride = static_cast<int>(kn_input_op->input_strides[0]);
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::silu_mul_task_impl<bfloat16, $, $, $, $>(",
-         batch_size,
-         output_size,
-         input_stride,
-         output_stride);
+  code.e("kernel::silu_mul_task_impl<bfloat16, $, $, $, $>(", batch_size,
+         output_size, input_stride, output_stride);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->output_ptrs[0],");
   code.e("    runtime_config.qo_indptr_buffer[YPK_MAX_NUM_BATCHED_REQUESTS]);");
@@ -404,7 +382,7 @@ int TaskRegister::register_silu_mul_task(threadblock::Graph const &bgraph,
 }
 
 int TaskRegister::register_identity_task(threadblock::Graph const &bgraph,
-                                        std::vector<int> const &params) {
+                                         std::vector<int> const &params) {
   assert(params.size() == 0);
   std::vector<tb::TBInputOp *> input_ops;
   std::vector<tb::TBInputOp *> output_ops;
@@ -431,19 +409,18 @@ int TaskRegister::register_identity_task(threadblock::Graph const &bgraph,
   for (int i = 0; i < input_ops[0]->dtensor.num_dims - 1; i++) {
     outer_dim_size *= input_ops[0]->dtensor.dim[i];
   }
-  inner_dim_size = input_ops[0]->dtensor.dim[input_ops[0]->dtensor.num_dims - 1];
+  inner_dim_size =
+      input_ops[0]->dtensor.dim[input_ops[0]->dtensor.num_dims - 1];
   outer_dim_stride = inner_dim_size;
-  output_size = output_ops[0]->output_tensors[0].dim[
-    output_ops[0]->output_tensors[0].num_dims - 1];
+  output_size = output_ops[0]
+                    ->output_tensors[0]
+                    .dim[output_ops[0]->output_tensors[0].num_dims - 1];
   // assert(output_size >= bgraph.block_dim.x);
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::identity_task_impl<bfloat16, $, $, $, $>(",
-         outer_dim_size,
-         inner_dim_size,
-         outer_dim_stride,
-         output_size);
+  code.e("kernel::identity_task_impl<bfloat16, $, $, $, $>(", outer_dim_size,
+         inner_dim_size, outer_dim_stride, output_size);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->output_ptrs[0]);");
   return register_task_variant(TASK_IDENTITY, code.to_string());
@@ -480,11 +457,8 @@ int TaskRegister::register_silu_mul_linear_with_residual_task(
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::silu_mul_linear_task_impl<bfloat16, $, $, $, $>(",
-         batch_size,
-         output_size,
-         reduction_size,
-         output_stride);
+  code.e("kernel::silu_mul_linear_task_impl<bfloat16, $, $, $, $>(", batch_size,
+         output_size, reduction_size, output_stride);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->input_ptrs[2],");
@@ -526,11 +500,8 @@ int TaskRegister::register_linear_task(threadblock::Graph const &bgraph,
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::linear_kernel<bfloat16, $, $, $, $>(",
-         batch_size,
-         output_size,
-         reduction_size,
-         output_stride);
+  code.e("kernel::linear_kernel<bfloat16, $, $, $, $>(", batch_size,
+         output_size, reduction_size, output_stride);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   if (with_residual) {
@@ -577,10 +548,8 @@ int TaskRegister::register_argmax_partial_task(threadblock::Graph const &bgraph,
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::argmax_partial_kernel<bfloat16, $, $, $>(",
-         batch_size,
-         num_elements,
-         num_partial_tasks);
+  code.e("kernel::argmax_partial_kernel<bfloat16, $, $, $>(", batch_size,
+         num_elements, num_partial_tasks);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->output_ptrs[0],");
   code.e("    task_desc->output_ptrs[1],");
@@ -612,10 +581,8 @@ int TaskRegister::register_argmax_reduce_task(threadblock::Graph const &bgraph,
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::argmax_reduce_kernel<bfloat16, $, $, $>(",
-         batch_size,
-         params[0],
-         num_parts);
+  code.e("kernel::argmax_reduce_kernel<bfloat16, $, $, $>(", batch_size,
+         params[0], num_parts);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->output_ptrs[0],");
@@ -660,7 +627,7 @@ int TaskRegister::register_reduce_task(threadblock::Graph const &bgraph,
   assert(input_ops[0]->dtensor.owner_op->op_type == type::KN_INPUT_OP);
   assert(output_ops[0]->dtensor.owner_op->op_type == type::KN_INPUT_OP);
   kn::KNInputOp *kn_input_op =
-    static_cast<kn::KNInputOp *>(input_ops[0]->dtensor.owner_op);
+      static_cast<kn::KNInputOp *>(input_ops[0]->dtensor.owner_op);
   int input_stride = static_cast<int>(kn_input_op->input_strides[0]);
   kn_input_op = static_cast<kn::KNInputOp *>(output_ops[0]->dtensor.owner_op);
   int output_stride = static_cast<int>(kn_input_op->input_strides[0]);
@@ -668,17 +635,24 @@ int TaskRegister::register_reduce_task(threadblock::Graph const &bgraph,
   // Register nvshmem copy task (allgather)
   yirage::transpiler::CodeKeeper c;
   c.inc_indent();
-  c.e("size_t event_index = get_event_position_index(task_desc->trigger_event);");
+  c.e("size_t event_index = "
+      "get_event_position_index(task_desc->trigger_event);");
   c.inc_indent();
-  c.e("int gpu_id = static_cast<int>(get_event_gpu_id(task_desc->trigger_event));");
+  c.e("int gpu_id = "
+      "static_cast<int>(get_event_gpu_id(task_desc->trigger_event));");
   c.e("assert(gpu_id < runtime_config.num_gpus);");
   c.e("assert(gpu_id != runtime_config.my_gpu_id);");
   c.e("for (int i = 0; i < $; i++) {", batch_size);
   c.e("  nvshmemx_putmem_signal_block(");
-  c.e("      reinterpret_cast<char*>(task_desc->output_ptrs[0]) + i * $ * sizeof(bfloat16),", input_stride);
-  c.e("      reinterpret_cast<char*>(task_desc->input_ptrs[0]) + i * $ * sizeof(bfloat16),", output_stride);
+  c.e("      reinterpret_cast<char*>(task_desc->output_ptrs[0]) + i * $ * "
+      "sizeof(bfloat16),",
+      input_stride);
+  c.e("      reinterpret_cast<char*>(task_desc->input_ptrs[0]) + i * $ * "
+      "sizeof(bfloat16),",
+      output_stride);
   c.e("      task_desc->xfer_size_in_bytes / $,", batch_size);
-  c.e("      reinterpret_cast<uint64_t *>(&runtime_config.all_event_counters[event_index]),");
+  c.e("      reinterpret_cast<uint64_t "
+      "*>(&runtime_config.all_event_counters[event_index]),");
   c.e("      1 /*signal*/,");
   c.e("      NVSHMEM_SIGNAL_ADD,");
   c.e("      gpu_id);");
@@ -687,12 +661,8 @@ int TaskRegister::register_reduce_task(threadblock::Graph const &bgraph,
   // Register reduction kernel
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::reduction_kernel<bfloat16, $, $, $, $, $>(",
-         params[0],
-         params[1],
-         batch_size,
-         output_size,
-         output_stride);
+  code.e("kernel::reduction_kernel<bfloat16, $, $, $, $, $>(", params[0],
+         params[1], batch_size, output_size, output_stride);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->output_ptrs[0]);");
@@ -755,9 +725,7 @@ int TaskRegister::register_find_ngram_global_task(
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::find_ngram_global_kernel<$, $, $>(",
-         params[0],
-         params[1],
+  code.e("kernel::find_ngram_global_kernel<$, $, $>(", params[0], params[1],
          num_parts);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
@@ -844,16 +812,13 @@ int TaskRegister::register_linear_hopper_task(threadblock::Graph const &bgraph,
                                                       : 16;
   code.e("using TMA_A = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,        /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         batch_size,        /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, batch_size, /*GMEM_ROW_*/
+         reduction_size,      /*GMEM_COL_*/
+         batch_size,          /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,   /*SMEM_COL_*/
+         reduction_size,      /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,          /*SMEM_REPEAT_COL_*/
          SMEM_M_SIZE * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -861,16 +826,13 @@ int TaskRegister::register_linear_hopper_task(threadblock::Graph const &bgraph,
 
   code.e("using TMA_B = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         output_size,       /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         output_atom_size,  /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, output_size, /*GMEM_ROW_*/
+         reduction_size,       /*GMEM_COL_*/
+         output_atom_size,     /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,    /*SMEM_COL_*/
+         reduction_size,       /*GMEM_STRIDE_ROW_*/
+         1,                    /*GMEM_STRIDE_COL_*/
+         1,                    /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,               /*SMEM_REPEAT_COL_*/
          output_atom_size * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -880,16 +842,13 @@ int TaskRegister::register_linear_hopper_task(threadblock::Graph const &bgraph,
     code.e(
         "using TMA_RESIDUAL = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, "
         "$, $, $, $, $, $, true>;",
-        B,
-        M,
-        S,
-        batch_size,         /*GMEM_ROW_*/
-        output_size,        /*GMEM_COL_*/
-        batch_size,         /*SMEM_ROW_*/
-        output_tma_cp_size, /*SMEM_COL_*/
-        output_stride,      /*GMEM_STRIDE_ROW_*/
-        1,                  /*GMEM_STRIDE_COL_*/
-        1,                  /*SMEM_REPEAT_ROW_*/
+        B, M, S, batch_size, /*GMEM_ROW_*/
+        output_size,         /*GMEM_COL_*/
+        batch_size,          /*SMEM_ROW_*/
+        output_tma_cp_size,  /*SMEM_COL_*/
+        output_stride,       /*GMEM_STRIDE_ROW_*/
+        1,                   /*GMEM_STRIDE_COL_*/
+        1,                   /*SMEM_REPEAT_ROW_*/
         (output_atom_size + output_tma_cp_size - 1) /
             output_tma_cp_size,         /*SMEM_REPEAT_COL_*/
         SMEM_M_SIZE * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -898,16 +857,13 @@ int TaskRegister::register_linear_hopper_task(threadblock::Graph const &bgraph,
 
   code.e("using TMA_OUT = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, "
          "$, $, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,         /*GMEM_ROW_*/
-         output_size,        /*GMEM_COL_*/
-         batch_size,         /*SMEM_ROW_*/
-         output_tma_cp_size, /*SMEM_COL_*/
-         output_stride,      /*GMEM_STRIDE_ROW_*/
-         1,                  /*GMEM_STRIDE_COL_*/
-         1,                  /*SMEM_REPEAT_ROW_*/
+         B, M, S, batch_size, /*GMEM_ROW_*/
+         output_size,         /*GMEM_COL_*/
+         batch_size,          /*SMEM_ROW_*/
+         output_tma_cp_size,  /*SMEM_COL_*/
+         output_stride,       /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (output_atom_size + output_tma_cp_size - 1) /
              output_tma_cp_size,         /*SMEM_REPEAT_COL_*/
          SMEM_M_SIZE * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -931,12 +887,8 @@ int TaskRegister::register_linear_hopper_task(threadblock::Graph const &bgraph,
 
   code.e("kernel::linear_kernel_hopper<bfloat16, $, $, $, $, TMA_A, TMA_B, "
          "TMA_OUT, $, $>(",
-         batch_size,
-         output_size,
-         reduction_size,
-         Kstages,
-         with_residual ? "TMA_RESIDUAL" : "void",
-         output_stride);
+         batch_size, output_size, reduction_size, Kstages,
+         with_residual ? "TMA_RESIDUAL" : "void", output_stride);
   code.e("    tma_a,");
   code.e("    tma_b,");
   code.e("    tma_out, ");
@@ -1014,29 +966,23 @@ int TaskRegister::register_paged_attention_hopper_task(
 
   code.e("using TMA_Q = kernel::tma::tma_3d<bfloat16, $, $, $, $, $, $, $, $, "
          "$, $, $, $, $, $, $, true>;",
-         B,
-         M,
-         S,
-         max_tokens,         /* GMEM_DEPTH */
-         qkv_rows,           /* GMEM_ROW   */
-         head_dim,           /* GMEM_COL   */
-         max_tokens,         /* SMEM_DEPTH */
-         num_q_heads_per_kv, /* SMEM_ROW   */
-         TMA_CP_ASYNC_SIZE,  /* SMEM_COL   */
-         qkv_stride,         /* GMEM_STRIDE_DEPTH */
-         head_dim,           /* GMEM_STRIDE_ROW   */
-         1,                  /* GMEM_STRIDE_COL   */
-         1,                  /* SMEM_REPEAT_ROW   */
-         smem_repeat_col,    /* SMEM_REPEAT_COL   */
-         q_smem_stride       /* SMEM_STRIDE       */
+         B, M, S, max_tokens, /* GMEM_DEPTH */
+         qkv_rows,            /* GMEM_ROW   */
+         head_dim,            /* GMEM_COL   */
+         max_tokens,          /* SMEM_DEPTH */
+         num_q_heads_per_kv,  /* SMEM_ROW   */
+         TMA_CP_ASYNC_SIZE,   /* SMEM_COL   */
+         qkv_stride,          /* GMEM_STRIDE_DEPTH */
+         head_dim,            /* GMEM_STRIDE_ROW   */
+         1,                   /* GMEM_STRIDE_COL   */
+         1,                   /* SMEM_REPEAT_ROW   */
+         smem_repeat_col,     /* SMEM_REPEAT_COL   */
+         q_smem_stride        /* SMEM_STRIDE       */
   );
 
   code.e("using TMA_KV = kernel::tma::tma_3d<bfloat16, $, $, $, $, $, $, $, $, "
          "$, $, $, $, $, $, $, true>;",
-         B,
-         M,
-         S,
-         max_tokens,               /* GMEM_DEPTH */
+         B, M, S, max_tokens,      /* GMEM_DEPTH */
          qkv_rows,                 /* GMEM_ROW   */
          head_dim,                 /* GMEM_COL   */
          max_tokens,               /* SMEM_DEPTH */
@@ -1052,10 +998,7 @@ int TaskRegister::register_paged_attention_hopper_task(
 
   code.e("using TMA_PAGED_KV_CACHE = kernel::tma::tma_4d<bfloat16, $, $, $, $, "
          "$, $, $, $, $, $, $, $, $, $, $, $, $, $, true>;",
-         B,
-         M,
-         S,
-         num_pages,                             /* GMEM_OUTERMOST_ */
+         B, M, S, num_pages,                    /* GMEM_OUTERMOST_ */
          page_size,                             /* GMEM_DEPTH   */
          num_head_group,                        /* GMEM_ROW   */
          head_dim,                              /* GMEM_COL   */
@@ -1074,21 +1017,10 @@ int TaskRegister::register_paged_attention_hopper_task(
 
   code.e("using TMA_OUTPUT = kernel::tma::tma_3d<bfloat16, $, $, $, $, $, $, "
          "$, $, $, $, $, $, $, $, $, true>;",
-         B,
-         M,
-         S,
-         max_tokens,
-         num_q_heads_per_kv * num_head_group,
-         head_dim,
-         max_tokens,
-         num_q_heads_per_kv,
-         TMA_CP_ASYNC_SIZE,
-         head_dim * num_head_group * num_head_group,
-         head_dim,
-         1,
-         1,
-         smem_repeat_col,
-         max_tokens * num_q_heads_per_kv * TMA_CP_ASYNC_SIZE);
+         B, M, S, max_tokens, num_q_heads_per_kv * num_head_group, head_dim,
+         max_tokens, num_q_heads_per_kv, TMA_CP_ASYNC_SIZE,
+         head_dim * num_head_group * num_head_group, head_dim, 1, 1,
+         smem_repeat_col, max_tokens * num_q_heads_per_kv * TMA_CP_ASYNC_SIZE);
 
   code.e("TMA_Q  tma_q "
          "(static_cast<CUtensorMap*>(task_desc->input_tma_desc_ptrs[0][0]));");
@@ -1178,8 +1110,8 @@ int TaskRegister::register_rmsnorm_hopper_task(threadblock::Graph const &bgraph,
   assert(output_ops[0]->dtensor.dim[1] == input_ops[0]->dtensor.dim[1]);
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e(
-      "kernel::rms_norm_hopper_impl<bfloat16, $, $>(", batch_size, hidden_dim);
+  code.e("kernel::rms_norm_hopper_impl<bfloat16, $, $>(", batch_size,
+         hidden_dim);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->output_ptrs[0],");
@@ -1188,8 +1120,7 @@ int TaskRegister::register_rmsnorm_hopper_task(threadblock::Graph const &bgraph,
 }
 
 int TaskRegister::register_linear_swapAB_hopper_task(
-    threadblock::Graph const &bgraph,
-    std::vector<int> const &params,
+    threadblock::Graph const &bgraph, std::vector<int> const &params,
     bool with_residual) {
   assert(params.size() == 0);
   int batch_size = 0, output_size = 0, reduction_size = 0, output_stride = 0;
@@ -1233,16 +1164,13 @@ int TaskRegister::register_linear_swapAB_hopper_task(
   int const output_atom_size = 64;
   code.e("using TMA_B = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,        /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         batch_size,        /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, batch_size, /*GMEM_ROW_*/
+         reduction_size,      /*GMEM_COL_*/
+         batch_size,          /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,   /*SMEM_COL_*/
+         reduction_size,      /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,          /*SMEM_REPEAT_COL_*/
          SMEM_M_SIZE * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -1250,16 +1178,13 @@ int TaskRegister::register_linear_swapAB_hopper_task(
 
   code.e("using TMA_A = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         output_size,       /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         output_atom_size,  /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, output_size, /*GMEM_ROW_*/
+         reduction_size,       /*GMEM_COL_*/
+         output_atom_size,     /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,    /*SMEM_COL_*/
+         reduction_size,       /*GMEM_STRIDE_ROW_*/
+         1,                    /*GMEM_STRIDE_COL_*/
+         1,                    /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,               /*SMEM_REPEAT_COL_*/
          output_atom_size * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -1269,10 +1194,7 @@ int TaskRegister::register_linear_swapAB_hopper_task(
     code.e(
         "using TMA_RESIDUAL = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, "
         "$, $, $, $, $, $, true>;",
-        0,
-        0,
-        0,
-        batch_size,                      /*GMEM_ROW_*/
+        0, 0, 0, batch_size,             /*GMEM_ROW_*/
         output_size,                     /*GMEM_COL_*/
         batch_size,                      /*SMEM_ROW_*/
         output_tma_cp_size,              /*SMEM_COL_*/
@@ -1286,10 +1208,7 @@ int TaskRegister::register_linear_swapAB_hopper_task(
 
   code.e("using TMA_OUT = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, "
          "$, $, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,                      /*GMEM_ROW_*/
+         B, M, S, batch_size,             /*GMEM_ROW_*/
          output_size,                     /*GMEM_COL_*/
          batch_size,                      /*SMEM_ROW_*/
          output_tma_cp_size,              /*SMEM_COL_*/
@@ -1318,12 +1237,8 @@ int TaskRegister::register_linear_swapAB_hopper_task(
   code.e(
       "kernel::linear_swapAB_kernel_hopper<bfloat16, $, $, $, $, TMA_A, TMA_B, "
       "TMA_OUT, $, $, $>(",
-      batch_size,
-      output_size,
-      reduction_size,
-      Kstages,
-      with_residual ? "TMA_RESIDUAL" : "void",
-      output_stride,
+      batch_size, output_size, reduction_size, Kstages,
+      with_residual ? "TMA_RESIDUAL" : "void", output_stride,
       "false" /*SplitK*/);
   code.e("    tma_a,");
   code.e("    tma_b,");
@@ -1344,8 +1259,7 @@ int TaskRegister::register_linear_swapAB_hopper_task(
 }
 
 int TaskRegister::register_linear_cutlass_hopper_task(
-    threadblock::Graph const &bgraph,
-    std::vector<int> const &params,
+    threadblock::Graph const &bgraph, std::vector<int> const &params,
     bool with_residual) {
   assert(params.size() == 0);
   int batch_size = 0, output_size = 0, reduction_size = 0, output_stride = 0;
@@ -1380,23 +1294,14 @@ int TaskRegister::register_linear_cutlass_hopper_task(
   // NOTE: output_size and batch_size are swapped here
   code.e("auto problem_shape = cute::Shape<cute::Int<$>, cute::Int<$>, "
          "cute::Int<$>>{};",
-         output_size,
-         batch_size,
-         reduction_size);
+         output_size, batch_size, reduction_size);
   // NOTE: output_size and batch_size are swapped here
   code.e("using KernelTraits = kernel::MMAKernelTraits<cutlass::bfloat16_t, $, "
          "$, $, cutlass::layout::RowMajor, cutlass::layout::ColumnMajor, "
          "cutlass::layout::RowMajor, cutlass::layout::RowMajor, $, $, $, $, "
          "decltype(problem_shape), $, $>;",
-         output_size,
-         batch_size,
-         reduction_size,
-         8,
-         64,
-         batch_size,
-         TILE_SIZE,
-         batch_size,
-         KSTAGES);
+         output_size, batch_size, reduction_size, 8, 64, batch_size, TILE_SIZE,
+         batch_size, KSTAGES);
   code.e("using Mainloop = kernel::CollectiveMainloop<KernelTraits>;");
   code.e("using Epilogue = kernel::CollectiveEpilogue<KernelTraits>;");
   // code.e("using StrideA = typename KernelTraits::StrideA;");
@@ -1451,16 +1356,13 @@ int TaskRegister::register_linear_cutlass_hopper_task(
   code.e("using TMA_B = kernel::tma::tma_2d<cutlass::bfloat16_t, $, $, $, $, "
          "$, $, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,        /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         batch_size,        /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, batch_size, /*GMEM_ROW_*/
+         reduction_size,      /*GMEM_COL_*/
+         batch_size,          /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,   /*SMEM_COL_*/
+         reduction_size,      /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,          /*SMEM_REPEAT_COL_*/
          SMEM_M_SIZE * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -1469,16 +1371,13 @@ int TaskRegister::register_linear_cutlass_hopper_task(
   code.e("using TMA_A = kernel::tma::tma_2d<cutlass::bfloat16_t, $, $, $, $, "
          "$, $, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         output_size,       /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         output_atom_size,  /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, output_size, /*GMEM_ROW_*/
+         reduction_size,       /*GMEM_COL_*/
+         output_atom_size,     /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,    /*SMEM_COL_*/
+         reduction_size,       /*GMEM_STRIDE_ROW_*/
+         1,                    /*GMEM_STRIDE_COL_*/
+         1,                    /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,               /*SMEM_REPEAT_COL_*/
          output_atom_size * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -1495,11 +1394,7 @@ int TaskRegister::register_linear_cutlass_hopper_task(
   code.e("kernel::linear_cutlass_ws_hopper<Mainloop, Epilogue, false, "
          "cutlass::bfloat16_t, $, $, $, TMA_A, TMA_B, "
          "$, $>(",
-         batch_size,
-         output_size,
-         reduction_size,
-         output_stride,
-         with_residual);
+         batch_size, output_size, reduction_size, output_stride, with_residual);
   code.e("    tma_a,");
   code.e("    tma_b,");
   code.e("    task_desc->output_ptrs[0],");
@@ -1548,11 +1443,8 @@ int TaskRegister::register_silu_mul_hopper_task(
   output_stride = static_cast<int>(kn_input_op->input_strides[0]);
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::silu_mul_task_impl_hopper<bfloat16, $, $, $, $>(",
-         batch_size,
-         output_size,
-         input_stride,
-         output_stride);
+  code.e("kernel::silu_mul_task_impl_hopper<bfloat16, $, $, $, $>(", batch_size,
+         output_size, input_stride, output_stride);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->output_ptrs[0],");
   code.e("    runtime_config.qo_indptr_buffer[YPK_MAX_NUM_BATCHED_REQUESTS]);");
@@ -1587,10 +1479,8 @@ int TaskRegister::register_embedding_hopper_task(
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::embedding_kernel_hopper<bfloat16, $, $, $>(",
-         batch_size,
-         output_size,
-         output_stride);
+  code.e("kernel::embedding_kernel_hopper<bfloat16, $, $, $>(", batch_size,
+         output_size, output_stride);
   if (params[0] == 0) {
     code.e("    runtime_config.tokens + runtime_config.step[0], ");
   } else if (params[0] == 1) {
@@ -1655,16 +1545,13 @@ int TaskRegister::register_linear_sm100_task(threadblock::Graph const &bgraph,
   code.e("using TMA_A = kernel::tma::tma_2d<cute::bfloat16_t, $, $, $, $, $, "
          "$, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         output_size,       /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         MMA_M,             /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, output_size, /*GMEM_ROW_*/
+         reduction_size,       /*GMEM_COL_*/
+         MMA_M,                /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,    /*SMEM_COL_*/
+         reduction_size,       /*GMEM_STRIDE_ROW_*/
+         1,                    /*GMEM_STRIDE_COL_*/
+         1,                    /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,    /*SMEM_REPEAT_COL_*/
          MMA_M * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -1673,16 +1560,13 @@ int TaskRegister::register_linear_sm100_task(threadblock::Graph const &bgraph,
   code.e("using TMA_B = kernel::tma::tma_2d<cute::bfloat16_t, $, $, $, $, $, "
          "$, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,        /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         MMA_N,             /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, batch_size, /*GMEM_ROW_*/
+         reduction_size,      /*GMEM_COL_*/
+         MMA_N,               /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,   /*SMEM_COL_*/
+         reduction_size,      /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,    /*SMEM_REPEAT_COL_*/
          MMA_N * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -1691,16 +1575,13 @@ int TaskRegister::register_linear_sm100_task(threadblock::Graph const &bgraph,
   code.e("using TMA_OUT = kernel::tma::tma_2d<cute::bfloat16_t, $, $, $, $, $, "
          "$, $, "
          "$, $, $, $, $, true>;",
-         0,
-         M,
-         S,
-         batch_size,    /*GMEM_ROW_*/
-         output_size,   /*GMEM_COL_*/
-         MMA_N,         /*SMEM_ROW_*/
-         MMA_M,         /*SMEM_COL_*/
-         output_stride, /*GMEM_STRIDE_ROW_*/
-         1,             /*GMEM_STRIDE_COL_*/
-         1,             /*SMEM_REPEAT_ROW_*/
+         0, M, S, batch_size, /*GMEM_ROW_*/
+         output_size,         /*GMEM_COL_*/
+         MMA_N,               /*SMEM_ROW_*/
+         MMA_M,               /*SMEM_COL_*/
+         output_stride,       /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (output_atom_size + output_tma_cp_size - 1) /
              output_tma_cp_size, /*SMEM_REPEAT_COL_*/
          MMA_N * MMA_M           /*SMEM_STRIDE_*/
@@ -1718,9 +1599,7 @@ int TaskRegister::register_linear_sm100_task(threadblock::Graph const &bgraph,
   // Bias Tensor setup
   code.e("cute::Layout layout_Bias = cute::make_layout(cute::make_shape($, $), "
          "cute::make_stride($, cute::Int<1>{}));",
-         batch_size,
-         output_size,
-         output_stride);
+         batch_size, output_size, output_stride);
   code.e("cute::Tensor mBias = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::bfloat16_t*>("
          "$)), layout_Bias);",
@@ -1729,16 +1608,9 @@ int TaskRegister::register_linear_sm100_task(threadblock::Graph const &bgraph,
          "decltype(mBias), TMA_OUT, "
          "$, $, $, $, $, $, $, "
          "$, $, $>(",
-         MMA_M,
-         MMA_N,
-         batch_size,
-         output_size,
-         reduction_size,
+         MMA_M, MMA_N, batch_size, output_size, reduction_size,
          with_residual ? "false" : "true",
-         /*SplitK=*/"false",
-         num_ab_stages,
-         num_acc_stages,
-         num_c_stages);
+         /*SplitK=*/"false", num_ab_stages, num_acc_stages, num_c_stages);
   code.e("    tma_a,");
   code.e("    tma_b,");
   code.e("    mBias,");
@@ -1753,8 +1625,7 @@ int TaskRegister::register_linear_sm100_task(threadblock::Graph const &bgraph,
 }
 
 int TaskRegister::register_splitk_linear_sm100_task(
-    threadblock::Graph const &bgraph,
-    std::vector<int> const &params,
+    threadblock::Graph const &bgraph, std::vector<int> const &params,
     bool with_residual) {
   assert(params.size() == 0);
   int batch_size = 0, output_size = 0, reduction_size = 0, output_stride = 0,
@@ -1808,16 +1679,13 @@ int TaskRegister::register_splitk_linear_sm100_task(
   code.e("using TMA_A = kernel::tma::tma_2d<cute::bfloat16_t, $, $, $, $, $, "
          "$, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         output_size,       /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         MMA_M,             /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_stride,  /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, output_size, /*GMEM_ROW_*/
+         reduction_size,       /*GMEM_COL_*/
+         MMA_M,                /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,    /*SMEM_COL_*/
+         reduction_stride,     /*GMEM_STRIDE_ROW_*/
+         1,                    /*GMEM_STRIDE_COL_*/
+         1,                    /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,    /*SMEM_REPEAT_COL_*/
          MMA_M * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -1826,16 +1694,13 @@ int TaskRegister::register_splitk_linear_sm100_task(
   code.e("using TMA_B = kernel::tma::tma_2d<cute::bfloat16_t, $, $, $, $, $, "
          "$, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,        /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         MMA_N,             /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_stride,  /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, batch_size, /*GMEM_ROW_*/
+         reduction_size,      /*GMEM_COL_*/
+         MMA_N,               /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,   /*SMEM_COL_*/
+         reduction_stride,    /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,    /*SMEM_REPEAT_COL_*/
          MMA_N * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -1844,16 +1709,13 @@ int TaskRegister::register_splitk_linear_sm100_task(
   code.e("using TMA_OUT = kernel::tma::tma_2d<cute::bfloat16_t, $, $, $, $, $, "
          "$, $, "
          "$, $, $, $, $, true>;",
-         0,
-         M,
-         S,
-         batch_size,    /*GMEM_ROW_*/
-         output_size,   /*GMEM_COL_*/
-         MMA_N,         /*SMEM_ROW_*/
-         MMA_M,         /*SMEM_COL_*/
-         output_stride, /*GMEM_STRIDE_ROW_*/
-         1,             /*GMEM_STRIDE_COL_*/
-         1,             /*SMEM_REPEAT_ROW_*/
+         0, M, S, batch_size, /*GMEM_ROW_*/
+         output_size,         /*GMEM_COL_*/
+         MMA_N,               /*SMEM_ROW_*/
+         MMA_M,               /*SMEM_COL_*/
+         output_stride,       /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (output_atom_size + output_tma_cp_size - 1) /
              output_tma_cp_size, /*SMEM_REPEAT_COL_*/
          MMA_N * MMA_M           /*SMEM_STRIDE_*/
@@ -1871,9 +1733,7 @@ int TaskRegister::register_splitk_linear_sm100_task(
   // Bias Tensor setup
   code.e("cute::Layout layout_Bias = cute::make_layout(cute::make_shape($, $), "
          "cute::make_stride($, cute::Int<1>{}));",
-         batch_size,
-         output_size,
-         output_stride);
+         batch_size, output_size, output_stride);
   code.e("cute::Tensor mBias = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::bfloat16_t*>("
          "$)), layout_Bias);",
@@ -1882,16 +1742,9 @@ int TaskRegister::register_splitk_linear_sm100_task(
          "decltype(mBias), TMA_OUT, "
          "$, $, $, $, $, $, $, "
          "$, $, $>(",
-         MMA_M,
-         MMA_N,
-         batch_size,
-         output_size,
-         reduction_size,
+         MMA_M, MMA_N, batch_size, output_size, reduction_size,
          with_residual ? "false" : "true",
-         /*SplitK=*/"true",
-         num_ab_stages,
-         num_acc_stages,
-         num_c_stages);
+         /*SplitK=*/"true", num_ab_stages, num_acc_stages, num_c_stages);
   code.e("    tma_a,");
   code.e("    tma_b,");
   code.e("    mBias,");
@@ -1943,14 +1796,8 @@ int TaskRegister::register_paged_attention_sm100_task(
   code.e("kernel::multitoken_paged_attention_sm100_task_impl<bfloat16, $, $, "
          "$, $, "
          "$, $, $, $>(",
-         num_q_heads / num_kv_heads,
-         1,
-         kv_stride,
-         qkv_stride,
-         output_size,
-         head_dim,
-         max_seq_len,
-         page_size);
+         num_q_heads / num_kv_heads, 1, kv_stride, qkv_stride, output_size,
+         head_dim, max_seq_len, page_size);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->input_ptrs[2],");
@@ -1996,10 +1843,8 @@ int TaskRegister::register_argmax_partial_sm100_task(
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::argmax_partial_sm100_kernel<bfloat16, $, $, $>(",
-         batch_size,
-         num_elements,
-         num_partial_tasks);
+  code.e("kernel::argmax_partial_sm100_kernel<bfloat16, $, $, $>(", batch_size,
+         num_elements, num_partial_tasks);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->output_ptrs[0],");
   code.e("    task_desc->output_ptrs[1],");
@@ -2031,10 +1876,8 @@ int TaskRegister::register_argmax_reduce_sm100_task(
 
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::argmax_reduce_sm100_kernel<bfloat16, $, $, $>(",
-         batch_size,
-         params[0],
-         num_parts);
+  code.e("kernel::argmax_reduce_sm100_kernel<bfloat16, $, $, $>(", batch_size,
+         params[0], num_parts);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->input_ptrs[1],");
   code.e("    task_desc->output_ptrs[0],");
@@ -2135,8 +1978,7 @@ int TaskRegister::register_moe_topk_softmax_sm100_task(
 }
 
 int TaskRegister::register_moe_linear_sm100_task(
-    threadblock::Graph const &bgraph,
-    std::vector<int> const &params,
+    threadblock::Graph const &bgraph, std::vector<int> const &params,
     bool w13_linear) {
   assert(params.size() == 0);
   int num_experts = 0, num_experts_per_tok = 0, batch_size = 0, output_size = 0,
@@ -2211,9 +2053,7 @@ int TaskRegister::register_moe_linear_sm100_task(
   code.e("using TMA_A = kernel::tma::tma_2d<cute::bfloat16_t, $, $, $, $, $, "
          "$, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
+         B, M, S,
          (num_experts - 1) * orig_output_size + output_size, /*GMEM_ROW_*/
          reduction_size,                                     /*GMEM_COL_*/
          MMA_M,                                              /*SMEM_ROW_*/
@@ -2234,10 +2074,7 @@ int TaskRegister::register_moe_linear_sm100_task(
   code.e(
       "cute::Layout layout_Bias = cute::make_layout(cute::make_shape($, $, $), "
       "cute::make_stride($, cute::Int<1>{}, $));",
-      batch_size,
-      output_size,
-      num_experts,
-      output_stride,
+      batch_size, output_size, num_experts, output_stride,
       output_stride * batch_size);
   code.e("cute::Tensor mBias = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::bfloat16_t*>("
@@ -2247,9 +2084,7 @@ int TaskRegister::register_moe_linear_sm100_task(
   code.e("cute::Layout layout_routing_indices = "
          "cute::make_layout(cute::make_shape($, $), "
          "cute::make_stride($, cute::Int<1>{}));",
-         num_experts,
-         batch_size,
-         batch_size);
+         num_experts, batch_size, batch_size);
   code.e("cute::Tensor mRoutingIndices = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::int32_t*>("
          "task_desc->input_ptrs[2])), layout_routing_indices);");
@@ -2265,11 +2100,8 @@ int TaskRegister::register_moe_linear_sm100_task(
   code.e("cute::Layout layout_output = cute::make_layout(cute::make_shape($, "
          "$, $), "
          "cute::make_stride($, cute::Int<1>{}, $));",
-         batch_size,
-         output_size,
-         num_experts_per_tok,
-         num_experts_per_tok * output_stride,
-         output_stride);
+         batch_size, output_size, num_experts_per_tok,
+         num_experts_per_tok * output_stride, output_stride);
   code.e("cute::Tensor mOutput = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::bfloat16_t*>("
          "task_desc->output_ptrs[0])), layout_output);");
@@ -2278,18 +2110,13 @@ int TaskRegister::register_moe_linear_sm100_task(
     code.e(
         "cute::Layout layout_input = cute::make_layout(cute::make_shape($, $), "
         "cute::make_stride($, cute::Int<1>{}));",
-        batch_size,
-        reduction_size,
-        reduction_size);
+        batch_size, reduction_size, reduction_size);
   } else {
     code.e("cute::Layout layout_input = cute::make_layout(cute::make_shape($, "
            "$, $), "
            "cute::make_stride($, cute::Int<1>{}, $));",
-           batch_size,
-           reduction_size,
-           num_experts_per_tok,
-           num_experts_per_tok * reduction_size,
-           reduction_size);
+           batch_size, reduction_size, num_experts_per_tok,
+           num_experts_per_tok * reduction_size, reduction_size);
   }
   code.e("cute::Tensor mInput = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::bfloat16_t*>("
@@ -2300,20 +2127,10 @@ int TaskRegister::register_moe_linear_sm100_task(
          "decltype(mMask), decltype(mOutput), "
          "$, $, $, $, $, $, $, $, $, $, $, "
          "$, $, $>(",
-         MMA_M,
-         MMA_N,
-         batch_size,
-         output_size,
-         orig_output_size,
-         reduction_size,
-         num_experts,
-         num_experts_per_tok,
-         expert_stride,
+         MMA_M, MMA_N, batch_size, output_size, orig_output_size,
+         reduction_size, num_experts, num_experts_per_tok, expert_stride,
          w13_linear ? "true" : "false",
-         /*no_bias*/ "true",
-         num_ab_stages,
-         num_acc_stages,
-         num_c_stages);
+         /*no_bias*/ "true", num_ab_stages, num_acc_stages, num_c_stages);
   code.e("    tma_a,");
   code.e("    mInput,");
   code.e("    mBias,");
@@ -2364,11 +2181,8 @@ int TaskRegister::register_moe_silu_mul_task(threadblock::Graph const &bgraph,
   output_stride = static_cast<int>(kn_input_op->input_strides[1]);
   yirage::transpiler::CodeKeeper code;
   code.inc_indent();
-  code.e("kernel::silu_mul_task_impl<bfloat16, $, $, $, $>(",
-         batch_size,
-         output_size,
-         input_stride,
-         output_stride);
+  code.e("kernel::silu_mul_task_impl<bfloat16, $, $, $, $>(", batch_size,
+         output_size, input_stride, output_stride);
   code.e("    task_desc->input_ptrs[0],");
   code.e("    task_desc->output_ptrs[0],");
   code.e("    $);", num_experts_per_tok * batch_size);
@@ -2429,8 +2243,7 @@ int TaskRegister::register_moe_mul_sum_add_sm100_task(
 }
 
 int TaskRegister::register_moe_linear_sm90_task(
-    threadblock::Graph const &bgraph,
-    std::vector<int> const &params,
+    threadblock::Graph const &bgraph, std::vector<int> const &params,
     bool w13_linear) {
   assert(params.size() == 0);
   int num_experts = 0, num_experts_per_tok = 0, batch_size = 0, output_size = 0,
@@ -2498,9 +2311,7 @@ int TaskRegister::register_moe_linear_sm90_task(
   code.e("using TMA_A = kernel::tma::tma_2d<cute::bfloat16_t, $, $, $, $, $, "
          "$, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
+         B, M, S,
          //  (num_experts-1) * orig_output_size + output_size, /*GMEM_ROW_*/
          (num_experts)*orig_output_size, /*GMEM_ROW_*/
          reduction_size,                 /*GMEM_COL_*/
@@ -2522,10 +2333,7 @@ int TaskRegister::register_moe_linear_sm90_task(
   code.e(
       "cute::Layout layout_Bias = cute::make_layout(cute::make_shape($, $, $), "
       "cute::make_stride($, cute::Int<1>{}, $));",
-      batch_size,
-      output_size,
-      num_experts,
-      output_stride,
+      batch_size, output_size, num_experts, output_stride,
       output_stride * batch_size);
   code.e("cute::Tensor mBias = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::bfloat16_t*>("
@@ -2535,9 +2343,7 @@ int TaskRegister::register_moe_linear_sm90_task(
   code.e("cute::Layout layout_routing_indices = "
          "cute::make_layout(cute::make_shape($, $), "
          "cute::make_stride($, cute::Int<1>{}));",
-         num_experts,
-         batch_size,
-         batch_size);
+         num_experts, batch_size, batch_size);
   code.e("cute::Tensor mRoutingIndices = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::int32_t*>("
          "task_desc->input_ptrs[2])), layout_routing_indices);");
@@ -2553,11 +2359,8 @@ int TaskRegister::register_moe_linear_sm90_task(
   code.e("cute::Layout layout_output = cute::make_layout(cute::make_shape($, "
          "$, $), "
          "cute::make_stride($, cute::Int<1>{}, $));",
-         batch_size,
-         output_size,
-         num_experts_per_tok,
-         num_experts_per_tok * output_stride,
-         output_stride);
+         batch_size, output_size, num_experts_per_tok,
+         num_experts_per_tok * output_stride, output_stride);
   code.e("cute::Tensor mOutput = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::bfloat16_t*>("
          "task_desc->output_ptrs[0])), layout_output);");
@@ -2566,18 +2369,13 @@ int TaskRegister::register_moe_linear_sm90_task(
     code.e(
         "cute::Layout layout_input = cute::make_layout(cute::make_shape($, $), "
         "cute::make_stride($, cute::Int<1>{}));",
-        batch_size,
-        reduction_size,
-        reduction_size);
+        batch_size, reduction_size, reduction_size);
   } else {
     code.e("cute::Layout layout_input = cute::make_layout(cute::make_shape($, "
            "$, $), "
            "cute::make_stride($, cute::Int<1>{}, $));",
-           batch_size,
-           reduction_size,
-           num_experts_per_tok,
-           num_experts_per_tok * reduction_size,
-           reduction_size);
+           batch_size, reduction_size, num_experts_per_tok,
+           num_experts_per_tok * reduction_size, reduction_size);
   }
   code.e("cute::Tensor mInput = "
          "cute::make_tensor(cute::make_gmem_ptr(static_cast<cute::bfloat16_t*>("
@@ -2588,18 +2386,10 @@ int TaskRegister::register_moe_linear_sm90_task(
          "decltype(mMask), decltype(mOutput), "
          "$, $, $, $, $, $, $, $, $, $, $, "
          "$>(",
-         MMA_M,
-         MMA_N,
-         batch_size,
-         output_size,
-         orig_output_size,
-         reduction_size,
-         num_experts,
-         num_experts_per_tok,
-         expert_stride,
+         MMA_M, MMA_N, batch_size, output_size, orig_output_size,
+         reduction_size, num_experts, num_experts_per_tok, expert_stride,
          w13_linear ? "true" : "false",
-         /*no_bias*/ "true",
-         num_ab_stages);
+         /*no_bias*/ "true", num_ab_stages);
   code.e("    tma_a,");
   code.e("    mInput,");
   code.e("    mBias,");
@@ -2615,8 +2405,7 @@ int TaskRegister::register_moe_linear_sm90_task(
 }
 
 int TaskRegister::register_splitk_linear_swapAB_hopper_task(
-    threadblock::Graph const &bgraph,
-    std::vector<int> const &params,
+    threadblock::Graph const &bgraph, std::vector<int> const &params,
     bool with_residual) {
   assert(params.size() == 0);
   assert(with_residual == false);
@@ -2661,16 +2450,13 @@ int TaskRegister::register_splitk_linear_swapAB_hopper_task(
   int const output_atom_size = 64;
   code.e("using TMA_B = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,        /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         batch_size,        /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, batch_size, /*GMEM_ROW_*/
+         reduction_size,      /*GMEM_COL_*/
+         batch_size,          /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,   /*SMEM_COL_*/
+         reduction_size,      /*GMEM_STRIDE_ROW_*/
+         1,                   /*GMEM_STRIDE_COL_*/
+         1,                   /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,          /*SMEM_REPEAT_COL_*/
          SMEM_M_SIZE * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -2678,16 +2464,13 @@ int TaskRegister::register_splitk_linear_swapAB_hopper_task(
 
   code.e("using TMA_A = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, $, "
          "$, $, $, $, true>;",
-         B,
-         M,
-         S,
-         output_size,       /*GMEM_ROW_*/
-         reduction_size,    /*GMEM_COL_*/
-         output_atom_size,  /*SMEM_ROW_*/
-         TMA_CP_ASYNC_SIZE, /*SMEM_COL_*/
-         reduction_size,    /*GMEM_STRIDE_ROW_*/
-         1,                 /*GMEM_STRIDE_COL_*/
-         1,                 /*SMEM_REPEAT_ROW_*/
+         B, M, S, output_size, /*GMEM_ROW_*/
+         reduction_size,       /*GMEM_COL_*/
+         output_atom_size,     /*SMEM_ROW_*/
+         TMA_CP_ASYNC_SIZE,    /*SMEM_COL_*/
+         reduction_size,       /*GMEM_STRIDE_ROW_*/
+         1,                    /*GMEM_STRIDE_COL_*/
+         1,                    /*SMEM_REPEAT_ROW_*/
          (TILE_SIZE + TMA_CP_ASYNC_SIZE - 1) /
              TMA_CP_ASYNC_SIZE,               /*SMEM_REPEAT_COL_*/
          output_atom_size * TMA_CP_ASYNC_SIZE /*SMEM_STRIDE_*/
@@ -2697,10 +2480,7 @@ int TaskRegister::register_splitk_linear_swapAB_hopper_task(
     code.e(
         "using TMA_RESIDUAL = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, "
         "$, $, $, $, $, $, true>;",
-        0,
-        0,
-        0,
-        batch_size,                      /*GMEM_ROW_*/
+        0, 0, 0, batch_size,             /*GMEM_ROW_*/
         output_size,                     /*GMEM_COL_*/
         batch_size,                      /*SMEM_ROW_*/
         output_tma_cp_size,              /*SMEM_COL_*/
@@ -2714,10 +2494,7 @@ int TaskRegister::register_splitk_linear_swapAB_hopper_task(
 
   code.e("using TMA_OUT = kernel::tma::tma_2d<bfloat16, $, $, $, $, $, $, $, "
          "$, $, $, $, $, true>;",
-         B,
-         M,
-         S,
-         batch_size,                      /*GMEM_ROW_*/
+         B, M, S, batch_size,             /*GMEM_ROW_*/
          output_size,                     /*GMEM_COL_*/
          batch_size,                      /*SMEM_ROW_*/
          output_tma_cp_size,              /*SMEM_COL_*/
@@ -2746,12 +2523,8 @@ int TaskRegister::register_splitk_linear_swapAB_hopper_task(
   code.e(
       "kernel::linear_swapAB_kernel_hopper<bfloat16, $, $, $, $, TMA_A, TMA_B, "
       "TMA_OUT, $, $, $>(",
-      batch_size,
-      output_size,
-      reduction_size,
-      Kstages,
-      with_residual ? "TMA_RESIDUAL" : "void",
-      output_stride,
+      batch_size, output_size, reduction_size, Kstages,
+      with_residual ? "TMA_RESIDUAL" : "void", output_stride,
       "true" /*SplitK*/);
   code.e("    tma_a,");
   code.e("    tma_b,");

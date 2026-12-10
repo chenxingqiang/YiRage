@@ -47,7 +47,7 @@ constexpr int C700_WARPS_PER_BLOCK = 16;
 constexpr int C700_SHARED_MEM_KB = 192;
 constexpr int C700_MAX_BLOCK_SIZE = 2048;
 
-constexpr const char* C700_KERNEL_SOURCE = R"(
+constexpr const char *C700_KERNEL_SOURCE = R"(
 // =============================================================================
 // MetaX C700 Optimized Kernels
 // Third generation with 2048 threads/block, 192KB shared memory
@@ -476,7 +476,7 @@ __global__ void sparse_mv_c700(
 }
 )";
 
-}  // namespace c700
-}  // namespace maca
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace c700
+} // namespace maca
+} // namespace persistent_kernel
+} // namespace yirage

@@ -27,7 +27,7 @@ bool KNChunkOp::fingerprint(void) {
   // Just copy the fingerprint from input to output with offset
   DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
   checkCUDA(cudaSetDevice(dmm->gpu_id));
-  
+
   // For chunk operations, fingerprints are directly inherited from input
   // with the appropriate offset, which is handled by the tensor view
   return true;

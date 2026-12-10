@@ -78,6 +78,9 @@ else()
   endif()
 endif()
 
+# Unset USE_* becomes OFF (CPU and OpenMP default ON). Rejects cuDNN without CUDA.
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/backend_isolation.cmake)
+
 # Determine which languages to enable based on backends
 set(PROJECT_LANGUAGES C CXX)
 if ("${USE_CUDA}" STREQUAL "ON")
@@ -96,9 +99,30 @@ include_directories(${CMAKE_INCLUDE_PATH})
 include_directories(${CMAKE_BINARY_DIR}) # to include protobuf headeer files
 include_directories("include")
 
-# Add cutlass include directory (required for cmem_tensor.h and other headers)
-# For MACA builds, this uses the MACA SDK's cute/cub libraries via symlinks
-include_directories("deps/cutlass/include")
+# CUTLASS and nlohmann/json are listed in .gitmodules, but this repository does
+# not commit gitlinks, so `actions/checkout` with submodules leaves deps/ empty.
+# Use a local checkout when it exists and otherwise fetch the same pins.
+set(YIRAGE_NLOHMANN_JSON_TAG v3.11.3)
+set(YIRAGE_CUTLASS_TAG v2.11.0)
+include(FetchContent)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass/include/cutlass/cutlass.h")
+  set(YIRAGE_CUTLASS_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass/include")
+else()
+  FetchContent_Declare(
+    yirage_cutlass
+    GIT_REPOSITORY https://github.com/NVIDIA/cutlass.git
+    GIT_TAG ${YIRAGE_CUTLASS_TAG}
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_GetProperties(yirage_cutlass)
+  if(NOT yirage_cutlass_POPULATED)
+    FetchContent_Populate(yirage_cutlass)
+  endif()
+  set(YIRAGE_CUTLASS_INCLUDE "${yirage_cutlass_SOURCE_DIR}/include")
+endif()
+# Required for cmem_tensor.h. MACA builds still overlay the SDK cute/cub headers.
+include_directories("${YIRAGE_CUTLASS_INCLUDE}")
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${CMAKE_CURRENT_LIST_DIR}/cmake)
 
@@ -121,6 +145,7 @@ file(GLOB PK_EXCLUDE_SRCS
   src/persistent_kernel/nki_pk_backend.cc
   src/persistent_kernel/triton_pk_backend.cc
   src/persistent_kernel/mlir_pk_backend.cc
+  src/persistent_kernel/maca_pk_backend.cc
 )
 if(PK_EXCLUDE_SRCS)
   list(REMOVE_ITEM YIRAGE_SRCS ${PK_EXCLUDE_SRCS})
@@ -191,6 +216,25 @@ list(APPEND YIRAGE_SRCS ${SEARCH_COMMON_SRCS})
 list(APPEND YIRAGE_SRCS ${SEARCH_STRATEGY_SRCS})
 list(APPEND YIRAGE_SRCS ${SEARCH_PROFILER_SRCS})
 
+# Disabled vendor backends must not be compiled. Their registration is also
+# behind the matching YIRAGE_BACKEND_*_ENABLED macro.
+if(NOT "${USE_ASCEND}" STREQUAL "ON")
+  set(_YIRAGE_DROP ${YIRAGE_SRCS})
+  list(FILTER _YIRAGE_DROP INCLUDE REGEX "/ascend|ascend_")
+  if(_YIRAGE_DROP)
+    list(REMOVE_ITEM YIRAGE_SRCS ${_YIRAGE_DROP})
+    message(STATUS "Ascend disabled: omitting Ascend translation units")
+  endif()
+endif()
+if(NOT "${USE_CUDNN}" STREQUAL "ON")
+  set(_YIRAGE_DROP ${YIRAGE_SRCS})
+  list(FILTER _YIRAGE_DROP INCLUDE REGEX "/cudnn|cudnn_")
+  if(_YIRAGE_DROP)
+    list(REMOVE_ITEM YIRAGE_SRCS ${_YIRAGE_DROP})
+    message(STATUS "cuDNN disabled: omitting cuDNN translation units")
+  endif()
+endif()
+
 # Handle CUDA-specific sources
 if ("${USE_CUDA}" STREQUAL "ON")
   # CUDA enabled: include .cu files and transpiler
@@ -199,6 +243,16 @@ if ("${USE_CUDA}" STREQUAL "ON")
   )
   list(APPEND YIRAGE_SRCS ${YIRAGE_CUDA_SRCS})
   message(STATUS "CUDA backend enabled, including .cu files and transpiler")
+elseif ("${USE_MACA}" STREQUAL "ON")
+  # MACA: CUDA-compatible transpiler (host C++) + mxcc JIT; no nvcc .cu objects
+  # C500 uses baseline transpiler only (exclude NVIDIA Hopper/Blackwell TB emitters).
+  set(_YIRAGE_MACA_TRANSPILER_EXCLUDE
+    ${CMAKE_SOURCE_DIR}/src/transpiler/ascend_transpiler.cc
+    ${CMAKE_SOURCE_DIR}/src/transpiler/ascend_transpiler_stub.cc
+  )
+  list(REMOVE_ITEM YIRAGE_SRCS ${_YIRAGE_MACA_TRANSPILER_EXCLUDE})
+  list(APPEND YIRAGE_SRCS src/kernel/graph_cuda_api_stubs.cc)
+  message(STATUS "MACA backend enabled, including CUDA transpiler (mxcc JIT)")
 else()
   # CUDA disabled: exclude transpiler, triton_transpiler, and nki_transpiler
   file(GLOB_RECURSE YIRAGE_EXCLUDE_SRCS
@@ -243,8 +297,10 @@ endif()
 
 if ("${USE_MACA}" STREQUAL "ON")
   message(STATUS "MACA backend enabled (requires MetaX MACA SDK)")
-  # Host uses MACA-specific memory manager (.maca kernels built separately); omit generic .cc
-  list(REMOVE_ITEM YIRAGE_SRCS ${CMAKE_SOURCE_DIR}/src/kernel/device_memory_manager.cc)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/config.maca.cmake)
+  if(MACA_COMPILE_KERNELS)
+    list(REMOVE_ITEM YIRAGE_SRCS ${CMAKE_SOURCE_DIR}/src/kernel/device_memory_manager.cc)
+  endif()
 elseif (NOT "${USE_ASCEND}" STREQUAL "OFF")
   # Ascend implementation is src/kernel/ascend/device_memory_manager.cc (already in KERNEL_OPT_SRCS).
   # Omit generic CPU stub .cc before add_library (post-add_library list edits do not change the target).
@@ -256,7 +312,13 @@ check_cxx_compiler_flag("-std=c++17" SUPPORT_CXX17)
 
 #set CUDA version
 if ("${USE_CUDA}" STREQUAL "ON")
-  include(deps/cutlass/CUDA.cmake)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass/CUDA.cmake")
+    include(${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass/CUDA.cmake)
+  elseif(DEFINED yirage_cutlass_SOURCE_DIR AND EXISTS "${yirage_cutlass_SOURCE_DIR}/CUDA.cmake")
+    include(${yirage_cutlass_SOURCE_DIR}/CUDA.cmake)
+  else()
+    message(FATAL_ERROR "USE_CUDA=ON requires CUTLASS CUDA.cmake (pin ${YIRAGE_CUTLASS_TAG})")
+  endif()
   string(REPLACE "." ";" CUDA_VERSION_PARTS ${CUDA_VERSION})
   list(GET CUDA_VERSION_PARTS 0 CUDA_VERSION_MAJOR)
   list(GET CUDA_VERSION_PARTS 1 CUDA_VERSION_MINOR)
@@ -300,9 +362,15 @@ if ("${USE_CUDA}" STREQUAL "ON")
 endif()
 
 #set CUTLASS
-set(CUTLASS_DIR ${PROJECT_SOURCE_DIR}/deps/cutlass)
-include_directories(deps/cutlass/include)
-include_directories(deps/cutlass/tools/util/include)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/cutlass")
+  set(CUTLASS_DIR ${PROJECT_SOURCE_DIR}/deps/cutlass)
+else()
+  set(CUTLASS_DIR ${yirage_cutlass_SOURCE_DIR})
+endif()
+include_directories("${YIRAGE_CUTLASS_INCLUDE}")
+if(EXISTS "${CUTLASS_DIR}/tools/util/include")
+  include_directories("${CUTLASS_DIR}/tools/util/include")
+endif()
 
 #include_directories(${YIRAGE_INCLUDE_DIRS})
 
@@ -320,7 +388,21 @@ include_directories(${Z3_CXX_INCLUDE_DIRS})
 #target_link_libraries(yirage_runtime PUBLIC ${Z3_LIBRARIES})
 list(APPEND YIRAGE_LINK_LIBS ${Z3_LIBRARIES})
 
-add_subdirectory(deps/json)
+set(JSON_BuildTests OFF CACHE BOOL "" FORCE)
+set(JSON_Install OFF CACHE BOOL "" FORCE)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/deps/json/CMakeLists.txt")
+  set(YIRAGE_JSON_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/deps/json/include")
+  add_subdirectory(deps/json)
+else()
+  FetchContent_Declare(
+    nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG ${YIRAGE_NLOHMANN_JSON_TAG}
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(nlohmann_json)
+  set(YIRAGE_JSON_INCLUDE "${nlohmann_json_SOURCE_DIR}/include")
+endif()
 list(APPEND YIRAGE_LINK_LIBS nlohmann_json::nlohmann_json)
 
 link_directories(${CMAKE_SOURCE_DIR}/build/release)
@@ -367,8 +449,13 @@ if(NOT CARGO_RESULT EQUAL 0)
     "and follow the instructions on the screen.")
 endif()
 
-set(ABSTRACT_SUBEXPR_LIBRARIES ${PROJECT_SOURCE_DIR}/build/abstract_subexpr/release/libabstract_subexpr.so)
-set(FORMAL_VERIFIER_LIBRARIES ${PROJECT_SOURCE_DIR}/build/formal_verifier/release/libformal_verifier.so)
+if(APPLE)
+  set(YIRAGE_RUST_LIB_EXT ".dylib")
+else()
+  set(YIRAGE_RUST_LIB_EXT ".so")
+endif()
+set(ABSTRACT_SUBEXPR_LIBRARIES ${PROJECT_SOURCE_DIR}/build/abstract_subexpr/release/libabstract_subexpr${YIRAGE_RUST_LIB_EXT})
+set(FORMAL_VERIFIER_LIBRARIES ${PROJECT_SOURCE_DIR}/build/formal_verifier/release/libformal_verifier${YIRAGE_RUST_LIB_EXT})
 list(APPEND YIRAGE_LINK_LIBS "-lstdc++fs")
 
 #set RUST
@@ -399,6 +486,7 @@ if ("${USE_CUDA}" STREQUAL "ON")
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_CUDA_ENABLED)
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_USE_CUDA)  # Backward compatibility
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_FINGERPRINT_USE_CUDA)
+  target_compile_definitions(yirage_runtime PUBLIC YIRAGE_HOST_TRANSPILER_ENABLED)
   
   # Enable OpenMP for parallel search with CUDA
   find_package(OpenMP)
@@ -408,9 +496,10 @@ if ("${USE_CUDA}" STREQUAL "ON")
     message(STATUS "OpenMP enabled for CUDA parallel search (YIRAGE_ENABLE_PARALLEL_SEARCH defined)")
   endif()
 elseif ("${USE_MACA}" STREQUAL "ON")
-  # MACA is CUDA-compatible, use MACA fingerprint (enables parallel search)
-  # Don't define YIRAGE_FINGERPRINT_USE_CPU here - it disables OpenMP
-  message(STATUS "Using MACA fingerprint (parallel search enabled)")
+  # MACA: host CUDA-compatible transpiler for generate_cuda_program; mxcc compiles emitted code.
+  # Do NOT define YIRAGE_BACKEND_CUDA_ENABLED (no cuda_runtime.h on MACA hosts).
+  target_compile_definitions(yirage_runtime PUBLIC YIRAGE_HOST_TRANSPILER_ENABLED)
+  message(STATUS "MACA host transpiler enabled (mxcc JIT)")
 elseif (NOT "${USE_ASCEND}" STREQUAL "OFF")
   # Ascend NPU - don't define CPU fingerprint, Ascend has its own
   message(STATUS "Using Ascend fingerprint (parallel search enabled)")
@@ -482,9 +571,25 @@ if (NOT "${USE_MPS}" STREQUAL "OFF")
   endif()
 endif()
 
-if (NOT "${USE_CUDNN}" STREQUAL "OFF")
+if ("${USE_CUDNN}" STREQUAL "ON")
+  if(NOT "${USE_CUDA}" STREQUAL "ON")
+    message(FATAL_ERROR
+      "USE_CUDNN=ON requires USE_CUDA=ON. CUDNNBackend extends CUDABackend.")
+  endif()
+  find_path(YIRAGE_CUDNN_INCLUDE_DIR NAMES cudnn.h
+    HINTS
+      ${CUDA_INCLUDE_DIRS}
+      /usr/include
+      /usr/include/x86_64-linux-gnu
+      /usr/local/cuda/include
+  )
+  if(NOT YIRAGE_CUDNN_INCLUDE_DIR)
+    message(FATAL_ERROR
+      "USE_CUDNN=ON but cudnn.h was not found. Install cuDNN or configure with -DUSE_CUDNN=OFF.")
+  endif()
+  target_include_directories(yirage_runtime PUBLIC ${YIRAGE_CUDNN_INCLUDE_DIR})
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_CUDNN_ENABLED)
-  # CUDNN uses CUDA's OpenMP, already linked above
+  message(STATUS "cuDNN backend enabled: ${YIRAGE_CUDNN_INCLUDE_DIR}")
 endif()
 
 if (NOT "${USE_MKL}" STREQUAL "OFF")
@@ -543,9 +648,28 @@ if (NOT "${USE_TRITON}" STREQUAL "OFF")
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_TRITON_ENABLED)
 endif()
 
-if (NOT "${USE_ASCEND}" STREQUAL "OFF")
+if ("${USE_ASCEND}" STREQUAL "ON")
+  # Resolve the SDK before any Ascend translation unit can include acl/acl.h.
+  if(DEFINED ENV{ASCEND_HOME})
+    set(ASCEND_SDK_PATH $ENV{ASCEND_HOME})
+  elseif(DEFINED ENV{CANN_HOME})
+    set(ASCEND_SDK_PATH $ENV{CANN_HOME})
+  else()
+    set(ASCEND_SDK_PATH "/usr/local/Ascend/ascend-toolkit/latest")
+  endif()
+  find_path(YIRAGE_ACL_INCLUDE_DIR NAMES acl/acl.h
+    HINTS
+      ${ASCEND_SDK_PATH}/include
+      /usr/local/Ascend/ascend-toolkit/latest/include
+      /usr/local/Ascend/nnrt/latest/include
+  )
+  if(NOT YIRAGE_ACL_INCLUDE_DIR)
+    message(FATAL_ERROR
+      "USE_ASCEND=ON but CANN header acl/acl.h was not found under ${ASCEND_SDK_PATH}. "
+      "Install CANN or configure with -DUSE_ASCEND=OFF.")
+  endif()
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_ASCEND_ENABLED)
-  # Enable Ascend ACL runtime detection
+  # Enable Ascend ACL runtime detection only when the header is present.
   target_compile_definitions(yirage_runtime PUBLIC __ASCEND__)
   # Ascend NPU fingerprint (enables parallel search)
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_FINGERPRINT_USE_ASCEND)
@@ -557,20 +681,8 @@ if (NOT "${USE_ASCEND}" STREQUAL "OFF")
     message(STATUS "OpenMP enabled for Ascend parallel search")
   endif()
   
-  # Set CANN/Ascend paths
-  if(DEFINED ENV{ASCEND_HOME})
-    set(ASCEND_SDK_PATH $ENV{ASCEND_HOME})
-  elseif(DEFINED ENV{CANN_HOME})
-    set(ASCEND_SDK_PATH $ENV{CANN_HOME})
-  else()
-    set(ASCEND_SDK_PATH "/usr/local/Ascend/ascend-toolkit/latest")
-  endif()
-  
-  # Add Ascend SDK include directories
-  target_include_directories(yirage_runtime PUBLIC 
-    ${ASCEND_SDK_PATH}/include
-    ${ASCEND_SDK_PATH}/include/acl
-  )
+  # acl/acl.h lives in YIRAGE_ACL_INCLUDE_DIR (the CANN include root).
+  target_include_directories(yirage_runtime PUBLIC ${YIRAGE_ACL_INCLUDE_DIR})
   target_link_directories(yirage_runtime PUBLIC ${ASCEND_SDK_PATH}/lib64)
   
   # Find AscendC compiler (ascendc or bisheng)
@@ -615,8 +727,8 @@ if (NOT "${USE_ASCEND}" STREQUAL "OFF")
           -I${PROJECT_SOURCE_DIR}/include
           -I${ASCEND_SDK_PATH}/include
           -I${ASCEND_SDK_PATH}/include/acl
-          -I${PROJECT_SOURCE_DIR}/deps/cutlass/include
-          -I${PROJECT_SOURCE_DIR}/deps/json/include
+          -I${YIRAGE_CUTLASS_INCLUDE}
+          -I${YIRAGE_JSON_INCLUDE}
           -DYIRAGE_BACKEND_ASCEND_ENABLED
           -DYIRAGE_FINGERPRINT_USE_ASCEND
           -D__ASCEND__
@@ -661,8 +773,6 @@ if ("${USE_MACA}" STREQUAL "ON")
   # Include MACA configuration
   include(${CMAKE_CURRENT_SOURCE_DIR}/config.maca.cmake)
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_MACA_ENABLED)
-  # MACA uses GPU fingerprint for verification (compiled with mxcc)
-  target_compile_definitions(yirage_runtime PUBLIC YIRAGE_FINGERPRINT_USE_MACA)
   
   # Enable OpenMP for parallel search with MACA
   find_package(OpenMP)
@@ -696,9 +806,13 @@ if ("${USE_MACA}" STREQUAL "ON")
   
   if(MXCC_COMPILER)
     message(STATUS "Found MACA compiler: ${MXCC_COMPILER}")
-    
-    # Collect MACA GPU kernel source files (.maca files)
-    file(GLOB MACA_GPU_KERNEL_SRCS src/kernel/maca/*.maca)
+
+    if(MACA_COMPILE_KERNELS)
+      target_compile_definitions(yirage_runtime PUBLIC YIRAGE_FINGERPRINT_USE_MACA)
+      target_compile_definitions(yirage_runtime PUBLIC YIRAGE_PK_MACA_BACKEND_ENABLED)
+
+      # Collect MACA GPU kernel source files (.maca files)
+      file(GLOB MACA_GPU_KERNEL_SRCS src/kernel/maca/*.maca)
     
     # Compile each MACA GPU kernel file with mxcc
     set(MACA_KERNEL_OBJS "")
@@ -715,8 +829,8 @@ if ("${USE_MACA}" STREQUAL "ON")
           -I${PROJECT_SOURCE_DIR}/include
           -I${MACA_SDK_PATH}/include
           -I${MACA_SDK_PATH}/include/mcr
-          -I${PROJECT_SOURCE_DIR}/deps/cutlass/include
-          -I${PROJECT_SOURCE_DIR}/deps/json/include
+          -I${YIRAGE_CUTLASS_INCLUDE}
+          -I${YIRAGE_JSON_INCLUDE}
           -DYIRAGE_BACKEND_MACA_ENABLED
           -DYIRAGE_FINGERPRINT_USE_MACA
           -std=c++17
@@ -745,7 +859,11 @@ if ("${USE_MACA}" STREQUAL "ON")
     else()
       message(STATUS "No MACA GPU kernel files (.maca) found")
     endif()
-    
+    else()
+      message(STATUS "MACA native .maca kernels skipped (MACA_COMPILE_KERNELS=OFF)")
+      target_compile_definitions(yirage_runtime PUBLIC YIRAGE_FINGERPRINT_USE_CPU)
+    endif()
+
     # Link MACA runtime library
     list(APPEND YIRAGE_LINK_LIBS mcruntime)
   else()
@@ -814,7 +932,7 @@ if ("${USE_ROCM}" STREQUAL "ON")
           -o ${HIP_OBJ}
           -I${PROJECT_SOURCE_DIR}/include
           -I${ROCM_PATH}/include
-          -I${PROJECT_SOURCE_DIR}/deps/cutlass/include
+          -I${YIRAGE_CUTLASS_INCLUDE}
           -DYIRAGE_BACKEND_ROCM_ENABLED
           -std=c++17
           -fPIC

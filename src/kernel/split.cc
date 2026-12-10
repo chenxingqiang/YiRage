@@ -22,8 +22,8 @@
 namespace yirage {
 namespace kernel {
 
-std::vector<DTensor>
-    Graph::split(DTensor const &input, int split_size, int dim) {
+std::vector<DTensor> Graph::split(DTensor const &input, int split_size,
+                                  int dim) {
   KNOperator *op = create_split_op(input, split_size, dim);
   assert(op != nullptr);
   operators.push_back(op);
@@ -35,8 +35,8 @@ int Graph::split(DTensor const *input, int split_size, int dim) {
   return (int)split(*input, split_size, dim).size();
 }
 
-KNOperator *
-    Graph::create_split_op(DTensor const &input, int split_size, int dim) {
+KNOperator *Graph::create_split_op(DTensor const &input, int split_size,
+                                   int dim) {
   if (dim < 0 || dim >= input.num_dims) {
     return nullptr;
   }
@@ -52,12 +52,9 @@ KNOperator *
   return op;
 }
 
-KNSplitOp::KNSplitOp(Graph *_graph,
-                     DTensor const &input,
-                     int size,
-                     int dim)
-    : KNOperator(
-          _graph, (type::KNOperatorType)(type::KN_SPLIT_0_OP + dim), input),
+KNSplitOp::KNSplitOp(Graph *_graph, DTensor const &input, int size, int dim)
+    : KNOperator(_graph, (type::KNOperatorType)(type::KN_SPLIT_0_OP + dim),
+                 input),
       split_size(size), split_dim(dim) {
   int axis = input.dim[dim];
   assert(split_size > 0 && split_size < axis);
@@ -95,10 +92,9 @@ void from_json(json const &j, KNSplitOp &op) {
   j.at("split_dim").get_to(op.split_dim);
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNSplitOp::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNSplitOp::fingerprint(void) { return true; }
 #endif
 
 } // namespace kernel

@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "search/backend_strategies/cuda_strategy.h"
 
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
@@ -92,8 +91,9 @@ CUDASearchStrategy::generate_candidates(kernel::Graph const &graph) {
 
       // Try different shared memory layouts
       for (auto layout : {kernel::cuda::SmemLayout::ROW_MAJOR,
-                         kernel::cuda::SmemLayout::SWIZZLED}) {
-        auto cfg_copy = std::make_unique<kernel::cuda::CUDAKernelConfig>(*config);
+                          kernel::cuda::SmemLayout::SWIZZLED}) {
+        auto cfg_copy =
+            std::make_unique<kernel::cuda::CUDAKernelConfig>(*config);
         cfg_copy->smem_layout = layout;
 
         if (is_valid_config(*cfg_copy)) {
@@ -127,10 +127,8 @@ float CUDASearchStrategy::evaluate_candidate(CandidateConfig &candidate,
   float conflict_penalty = evaluate_bank_conflicts(*cuda_config);
 
   // Weighted combination
-  float score = 0.3f * occupancy_score + 
-                0.3f * memory_score +
-                0.3f * compute_score - 
-                0.1f * conflict_penalty;
+  float score = 0.3f * occupancy_score + 0.3f * memory_score +
+                0.3f * compute_score - 0.1f * conflict_penalty;
 
   candidate.score = score;
   num_candidates_evaluated_++;
@@ -148,11 +146,11 @@ kernel::KernelConfig *CUDASearchStrategy::select_best_config(
     return nullptr;
   }
 
-  auto best_it = std::max_element(
-      candidates.begin(), candidates.end(),
-      [](CandidateConfig const &a, CandidateConfig const &b) {
-        return a.score < b.score;
-      });
+  auto best_it =
+      std::max_element(candidates.begin(), candidates.end(),
+                       [](CandidateConfig const &a, CandidateConfig const &b) {
+                         return a.score < b.score;
+                       });
 
   return best_it->config.get();
 }
@@ -191,8 +189,8 @@ std::string CUDASearchStrategy::get_statistics() const {
 
 // Private helper methods
 
-std::vector<int> CUDASearchStrategy::generate_warp_configs(
-    size_t problem_size) {
+std::vector<int>
+CUDASearchStrategy::generate_warp_configs(size_t problem_size) {
   std::vector<int> configs;
 
   // Try power-of-2 warp counts
@@ -203,8 +201,8 @@ std::vector<int> CUDASearchStrategy::generate_warp_configs(
   return configs;
 }
 
-std::vector<size_t> CUDASearchStrategy::generate_smem_configs(
-    size_t data_size) {
+std::vector<size_t>
+CUDASearchStrategy::generate_smem_configs(size_t data_size) {
   std::vector<size_t> configs;
 
   // Try different shared memory sizes
@@ -275,7 +273,7 @@ float CUDASearchStrategy::evaluate_occupancy(
   // Use optimizer to estimate occupancy
   int estimated_registers = 64; // Rough estimate
   return kernel::cuda::CUDAOptimizer::estimate_occupancy(config,
-                                                        estimated_registers);
+                                                         estimated_registers);
 }
 
 float CUDASearchStrategy::evaluate_memory_efficiency(
@@ -340,8 +338,3 @@ bool CUDASearchStrategy::is_valid_config(
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDA_ENABLED
-
-
-
-
-

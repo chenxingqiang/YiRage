@@ -29,7 +29,7 @@
 namespace yirage {
 namespace backend {
 
-AscendBackend::AscendBackend() 
+AscendBackend::AscendBackend()
     : is_available_(false), current_device_(0), device_type_(0) {
   is_available_ = check_ascend_availability();
   if (is_available_) {
@@ -54,30 +54,20 @@ int AscendBackend::detect_device_type() {
   return 1;
 }
 
-type::BackendType AscendBackend::get_type() const {
-  return type::BT_ASCEND;
-}
+type::BackendType AscendBackend::get_type() const { return type::BT_ASCEND; }
 
-std::string AscendBackend::get_name() const {
-  return "ascend";
-}
+std::string AscendBackend::get_name() const { return "ascend"; }
 
 std::string AscendBackend::get_display_name() const {
   return "Huawei Ascend NPU";
 }
 
-bool AscendBackend::is_available() const {
-  return is_available_;
-}
+bool AscendBackend::is_available() const { return is_available_; }
 
 type::BackendInfo AscendBackend::get_info() const {
-  return type::BackendInfo(
-      type::BT_ASCEND,
-      "ascend",
-      "Huawei Ascend NPU",
-      true,  // requires_gpu (actually NPU)
-      {"libascendcl.so", "libruntime.so"}
-  );
+  return type::BackendInfo(type::BT_ASCEND, "ascend", "Huawei Ascend NPU",
+                           true, // requires_gpu (actually NPU)
+                           {"libascendcl.so", "libruntime.so"});
 }
 
 bool AscendBackend::compile(CompileContext const &ctx) {
@@ -85,45 +75,55 @@ bool AscendBackend::compile(CompileContext const &ctx) {
   // 1. Primary: Use Triton code via BiSheng compiler (recommended)
   // 2. Fallback: Use Ascend C compiler (ascendc)
   // 3. Legacy: Use TBE for older Ascend 910 devices
-  
+
   if (ctx.source_code.empty()) {
-    std::cerr << "Empty source code provided for Ascend compilation" << std::endl;
+    std::cerr << "Empty source code provided for Ascend compilation"
+              << std::endl;
     return false;
   }
-  
+
   // Detect compilation path from source code extension or content
-  bool use_triton_path = (ctx.source_code.find("import triton") != std::string::npos) ||
-                         (ctx.source_code.find("@triton.jit") != std::string::npos);
-  
+  bool use_triton_path =
+      (ctx.source_code.find("import triton") != std::string::npos) ||
+      (ctx.source_code.find("@triton.jit") != std::string::npos);
+
   std::string compile_cmd;
   std::string soc_version;
-  
+
   // Map device type to SOC version
   switch (device_type_) {
-    case 0:  soc_version = "Ascend910"; break;
-    case 1:  soc_version = "Ascend910B"; break;
-    case 2:  soc_version = "Ascend310P"; break;
-    default: soc_version = "Ascend910B";
+  case 0:
+    soc_version = "Ascend910";
+    break;
+  case 1:
+    soc_version = "Ascend910B";
+    break;
+  case 2:
+    soc_version = "Ascend310P";
+    break;
+  default:
+    soc_version = "Ascend910B";
   }
-  
+
   if (use_triton_path) {
     // Triton path: BiSheng compiler handles Triton code natively
     // This is the RECOMMENDED path as it reuses YiRage's Triton transpiler
-    compile_cmd = "python3 -c \"import triton; print('Triton JIT will compile for Ascend')\"";
-    
+    compile_cmd = "python3 -c \"import triton; print('Triton JIT will compile "
+                  "for Ascend')\"";
+
     // For production: BiSheng compiler invocation
-    // compile_cmd = "bisheng-triton --target=" + soc_version + 
+    // compile_cmd = "bisheng-triton --target=" + soc_version +
     //               " --opt-level=" + std::to_string(ctx.optimization_level) +
     //               " --enable-fp16 -o " + ctx.output_path;
-    
+
     // Triton uses JIT, so we just validate the source can be parsed
     return true;
   }
-  
+
 #ifdef __ASCEND__
   // Native Ascend C path (requires CANN toolkit)
   std::string ascendc_path;
-  
+
   // Find Ascend C compiler
   const char *cann_home = std::getenv("CANN_HOME");
   if (!cann_home) {
@@ -132,35 +132,36 @@ bool AscendBackend::compile(CompileContext const &ctx) {
   if (!cann_home) {
     cann_home = "/usr/local/Ascend/ascend-toolkit/latest";
   }
-  
+
   ascendc_path = std::string(cann_home) + "/compiler/bin/ascendc";
-  
+
   // Build compilation command
-  compile_cmd = ascendc_path + 
-                " -c " + ctx.source_code +
-                " -o " + ctx.output_path +
-                " --soc_version=" + soc_version +
-                " -O" + std::to_string(ctx.optimization_level);
-  
+  compile_cmd = ascendc_path + " -c " + ctx.source_code + " -o " +
+                ctx.output_path + " --soc_version=" + soc_version + " -O" +
+                std::to_string(ctx.optimization_level);
+
   for (auto const &inc : ctx.include_dirs) {
     compile_cmd += " -I" + inc;
   }
-  
+
   // Execute compilation
   int result = std::system(compile_cmd.c_str());
   if (result != 0) {
-    std::cerr << "Ascend C compilation failed with exit code: " << result << std::endl;
+    std::cerr << "Ascend C compilation failed with exit code: " << result
+              << std::endl;
     return false;
   }
-  
+
   return true;
 #else
   // When not compiled with Ascend support, we can still generate code
   // for later compilation on Ascend hardware
-  std::cerr << "Ascend native compilation not available (CANN not installed)" << std::endl;
+  std::cerr << "Ascend native compilation not available (CANN not installed)"
+            << std::endl;
   std::cerr << "Generated code can be compiled manually with: " << std::endl;
-  std::cerr << "  ascendc --soc_version=" << soc_version << " <source>" << std::endl;
-  
+  std::cerr << "  ascendc --soc_version=" << soc_version << " <source>"
+            << std::endl;
+
   // Return true if we're just generating code (not executing)
   return ctx.debug_mode;
 #endif
@@ -232,7 +233,7 @@ bool AscendBackend::copy_to_host(void *dst, void const *src, size_t size) {
 #endif
 }
 
-bool AscendBackend::copy_device_to_device(void *dst, void const *src, 
+bool AscendBackend::copy_device_to_device(void *dst, void const *src,
                                           size_t size) {
 #ifdef __ASCEND__
   aclError ret = aclrtMemcpy(dst, size, src, size, ACL_MEMCPY_DEVICE_TO_DEVICE);
@@ -264,14 +265,14 @@ size_t AscendBackend::get_max_memory() const {
 
   // Default estimates based on device type
   switch (device_type_) {
-    case 0:  // Ascend 910
-      return (size_t)32 * 1024 * 1024 * 1024;  // 32 GB HBM
-    case 1:  // Ascend 910B
-      return (size_t)64 * 1024 * 1024 * 1024;  // 64 GB HBM2e
-    case 2:  // Ascend 310P
-      return (size_t)8 * 1024 * 1024 * 1024;   // 8 GB
-    default:
-      return (size_t)32 * 1024 * 1024 * 1024;
+  case 0:                                   // Ascend 910
+    return (size_t)32 * 1024 * 1024 * 1024; // 32 GB HBM
+  case 1:                                   // Ascend 910B
+    return (size_t)64 * 1024 * 1024 * 1024; // 64 GB HBM2e
+  case 2:                                   // Ascend 310P
+    return (size_t)8 * 1024 * 1024 * 1024;  // 8 GB
+  default:
+    return (size_t)32 * 1024 * 1024 * 1024;
   }
 }
 
@@ -284,14 +285,14 @@ size_t AscendBackend::get_max_shared_memory() const {
   // Ascend 910: 256 KB per AI Core
   // Ascend 910B: 512 KB per AI Core
   switch (device_type_) {
-    case 0:  // Ascend 910
-      return 256 * 1024;
-    case 1:  // Ascend 910B
-      return 512 * 1024;
-    case 2:  // Ascend 310P
-      return 128 * 1024;
-    default:
-      return 256 * 1024;
+  case 0: // Ascend 910
+    return 256 * 1024;
+  case 1: // Ascend 910B
+    return 512 * 1024;
+  case 2: // Ascend 310P
+    return 128 * 1024;
+  default:
+    return 256 * 1024;
   }
 }
 
@@ -326,14 +327,14 @@ int AscendBackend::get_num_compute_units() const {
 
   // AI Core count varies by chip
   switch (device_type_) {
-    case 0:  // Ascend 910
-      return 32;   // 32 AI Cores
-    case 1:  // Ascend 910B
-      return 32;   // 32 AI Cores (improved architecture)
-    case 2:  // Ascend 310P
-      return 8;    // 8 AI Cores
-    default:
-      return 32;
+  case 0:      // Ascend 910
+    return 32; // 32 AI Cores
+  case 1:      // Ascend 910B
+    return 32; // 32 AI Cores (improved architecture)
+  case 2:      // Ascend 310P
+    return 8;  // 8 AI Cores
+  default:
+    return 32;
   }
 }
 
@@ -351,9 +352,7 @@ bool AscendBackend::set_device(int device_id) {
 #endif
 }
 
-int AscendBackend::get_device() const {
-  return current_device_;
-}
+int AscendBackend::get_device() const { return current_device_; }
 
 int AscendBackend::get_device_count() const {
 #ifdef __ASCEND__
@@ -370,4 +369,3 @@ int AscendBackend::get_device_count() const {
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_ASCEND_ENABLED
-

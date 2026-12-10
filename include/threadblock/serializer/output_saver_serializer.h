@@ -15,7 +15,9 @@
 
 #pragma once
 
-#if defined(YIRAGE_BACKEND_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_BACKEND_USE_CUDA) ||                                        \
+    defined(YIRAGE_FINGERPRINT_USE_MACA) ||                                    \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 
 #include "layout.h"
 #include "type.h"
@@ -30,20 +32,15 @@ namespace threadblock {
 
 CUTLASS_HOST_DEVICE
 void deserialize_output_saver_parameters(
-    int const *params,
-    int &param_idx,
+    int const *params, int &param_idx,
     int3 &output_matrix_row_offset_block_stride,
     int3 &output_matrix_column_offset_block_stride,
     int &output_matrix_row_offset_forloop_stride,
     int &output_matrix_column_offset_forloop_stride,
-    int3 &global_offset_block_stride,
-    int &global_offset_forloop_stride,
-    int2 &dtensor_matrix_shape,
-    int2 &stensor_matrix_shape,
-    yirage::layout::DmemLayout &dlayout,
-    yirage::layout::SmemLayout &slayout,
-    int &output_smem_offset,
-    yirage::type::TBEpilogueType &epilogue) {
+    int3 &global_offset_block_stride, int &global_offset_forloop_stride,
+    int2 &dtensor_matrix_shape, int2 &stensor_matrix_shape,
+    yirage::layout::DmemLayout &dlayout, yirage::layout::SmemLayout &slayout,
+    int &output_smem_offset, yirage::type::TBEpilogueType &epilogue) {
   output_matrix_row_offset_block_stride.x = params[param_idx++];
   output_matrix_row_offset_block_stride.y = params[param_idx++];
   output_matrix_row_offset_block_stride.z = params[param_idx++];
@@ -73,20 +70,14 @@ void deserialize_output_saver_parameters(
 }
 
 inline void serialize_output_saver_parameters(
-    int *params,
-    int &param_idx,
-    int3 output_matrix_row_offset_block_stride,
+    int *params, int &param_idx, int3 output_matrix_row_offset_block_stride,
     int3 output_matrix_column_offset_block_stride,
     int output_matrix_row_offset_forloop_stride,
     int output_matrix_column_offset_forloop_stride,
-    int3 global_offset_block_stride,
-    int global_offset_forloop_stride,
-    int2 dtensor_matrix_shape,
-    int2 stensor_matrix_shape,
-    yirage::layout::DmemLayout dlayout,
-    yirage::layout::SmemLayout slayout,
-    int output_smem_offset,
-    yirage::type::TBEpilogueType epilogue) {
+    int3 global_offset_block_stride, int global_offset_forloop_stride,
+    int2 dtensor_matrix_shape, int2 stensor_matrix_shape,
+    yirage::layout::DmemLayout dlayout, yirage::layout::SmemLayout slayout,
+    int output_smem_offset, yirage::type::TBEpilogueType epilogue) {
   params[param_idx++] = output_matrix_row_offset_block_stride.x;
   params[param_idx++] = output_matrix_row_offset_block_stride.y;
   params[param_idx++] = output_matrix_row_offset_block_stride.z;

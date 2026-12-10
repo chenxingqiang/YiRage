@@ -41,13 +41,13 @@ namespace mps {
 namespace m4 {
 
 // M4 specific constants
-constexpr int M4_THREADGROUP_SIZE = 384;  // Larger threadgroups
+constexpr int M4_THREADGROUP_SIZE = 384; // Larger threadgroups
 constexpr int M4_SIMD_WIDTH = 32;
 constexpr int M4_TILE_SIZE = 64;
-constexpr int M4_SHARED_MEM_KB = 48;      // Increased!
+constexpr int M4_SHARED_MEM_KB = 48; // Increased!
 constexpr int M4_ATTENTION_TILE = 128;
 
-constexpr const char* M4_KERNEL_SOURCE = R"(
+constexpr const char *M4_KERNEL_SOURCE = R"(
 #include <metal_stdlib>
 #include <simd/simd.h>
 using namespace metal;
@@ -343,7 +343,7 @@ kernel void qkv_projection_m4(
 }
 )";
 
-}  // namespace m4
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace m4
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

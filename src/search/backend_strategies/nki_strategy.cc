@@ -93,11 +93,11 @@ kernel::KernelConfig *NKISearchStrategy::select_best_config(
     return nullptr;
   }
 
-  auto best_it = std::max_element(
-      candidates.begin(), candidates.end(),
-      [](CandidateConfig const &a, CandidateConfig const &b) {
-        return a.score < b.score;
-      });
+  auto best_it =
+      std::max_element(candidates.begin(), candidates.end(),
+                       [](CandidateConfig const &a, CandidateConfig const &b) {
+                         return a.score < b.score;
+                       });
 
   return best_it->config.get();
 }
@@ -141,10 +141,7 @@ NKISearchStrategy::generate_tile_configs(int m, int n, int k) {
   for (int tk : k_tiles) {
     for (int tm : m_n_tiles) {
       for (int tn : m_n_tiles) {
-        configs.emplace_back(
-            std::min(m, tm),
-            std::min(n, tn),
-            std::min(k, tk));
+        configs.emplace_back(std::min(m, tm), std::min(n, tn), std::min(k, tk));
       }
     }
   }
@@ -154,10 +151,8 @@ NKISearchStrategy::generate_tile_configs(int m, int n, int k) {
 
 std::vector<kernel::nki::NKIKernelConfig::ScheduleStrategy>
 NKISearchStrategy::generate_schedule_strategies() {
-  return {
-      kernel::nki::NKIKernelConfig::ScheduleStrategy::PIPELINED,
-      kernel::nki::NKIKernelConfig::ScheduleStrategy::ASYNC_DMA
-  };
+  return {kernel::nki::NKIKernelConfig::ScheduleStrategy::PIPELINED,
+          kernel::nki::NKIKernelConfig::ScheduleStrategy::ASYNC_DMA};
 }
 
 float NKISearchStrategy::evaluate_sbuf_efficiency(
@@ -206,8 +201,3 @@ bool NKISearchStrategy::is_valid_config(
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_NKI_ENABLED
-
-
-
-
-

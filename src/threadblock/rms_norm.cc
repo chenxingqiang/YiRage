@@ -58,9 +58,7 @@ TBRmsNormOp::TBRmsNormOp(Graph *_graph, STensor const &input)
   output_tensors.push_back(output);
 }
 
-TBRmsNormOp::~TBRmsNormOp() {
-  bgraph->free_fingerprint(output_tensors);
-}
+TBRmsNormOp::~TBRmsNormOp() { bgraph->free_fingerprint(output_tensors); }
 
 TBRmsNormOp::operator json() const {
   return json{{"op_type", op_type},

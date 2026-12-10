@@ -106,6 +106,12 @@ class SearchWorker:
         partition = json.loads(partition_json)
         config = json.loads(config_json)
 
+        serving_env = config.pop("serving_env", None)
+        if serving_env:
+            from yirage.serving.yirage_exec import apply_serving_env
+
+            apply_serving_env(serving_env)
+
         # Execute search based on available backend
         if self._backend == "cython":
             result = self._search_cython(graph_json, partition, config, collect_feedback)
@@ -205,22 +211,38 @@ class SearchWorker:
                 backend=config.get("backend", "cuda"),
                 griddims=griddims,
                 blockdims=blockdims,
+                franges=config.get("franges"),
                 verbose=config.get("verbose", False),
                 is_formal_verified=config.get("formal_verify", False),
             )
 
-            # Build serializable result (CyKNGraph cannot be pickled across Ray workers)
+            # Serialize graphs so coordinator can rebuild KNGraph (CyKNGraph is not picklable)
+            from yirage.core import cy_to_json
+
+            graphs_out = []
             candidates = []
-            for i, _g in enumerate(new_graphs):
-                candidates.append(
-                    {
-                        "graph_id": i,
-                        "verified": True,
-                    }
-                )
+            for i, g in enumerate(new_graphs):
+                fd, path = tempfile.mkstemp(suffix=".json", prefix="yirage_worker_graph_")
+                os.close(fd)
+                try:
+                    cy_to_json(g, path)
+                    with open(path, "r", encoding="utf-8") as gf:
+                        graph_json_text = gf.read()
+                finally:
+                    try:
+                        os.unlink(path)
+                    except OSError:
+                        pass
+                entry = {
+                    "graph_id": i,
+                    "verified": True,
+                    "graph_json": graph_json_text,
+                }
+                graphs_out.append(entry)
+                candidates.append(entry)
 
             return {
-                "graphs": candidates,
+                "graphs": graphs_out,
                 "candidates": candidates,
                 "best": candidates[0] if candidates else None,
                 "feedback": (

@@ -13,8 +13,8 @@
  * limitations under the License.
  */
 
-#include "cutlass/fast_math.h"
 #include "config.h"
+#include "cutlass/fast_math.h"
 #include "kernel/device_memory_manager.h"
 #include "kernel/element_binary.h"
 #include "kernel/graph.h"
@@ -33,15 +33,11 @@ using namespace yirage::utils;
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
 
-__global__ void
-    compute_elementbinary_fingerprint(yirage::type::KNOperatorType type,
-                                      char *dmem_fp_ptr,
-                                      FPType *div_p_lookup_table,
-                                      FPType *div_q_lookup_table,
-                                      yirage::kernel::DTensor input1,
-                                      yirage::kernel::DTensor input2,
-                                      yirage::kernel::DTensor output,
-                                      int num_elements) {
+__global__ void compute_elementbinary_fingerprint(
+    yirage::type::KNOperatorType type, char *dmem_fp_ptr,
+    FPType *div_p_lookup_table, FPType *div_q_lookup_table,
+    yirage::kernel::DTensor input1, yirage::kernel::DTensor input2,
+    yirage::kernel::DTensor output, int num_elements) {
   yirage::type::FPType *input1_fp_ptr =
       reinterpret_cast<yirage::type::FPType *>(dmem_fp_ptr + input1.fp_offset);
   yirage::type::FPType *input2_fp_ptr =
@@ -156,14 +152,9 @@ bool KNElementBinaryOp::fingerprint(void) {
   checkCUDA(cudaSetDevice(dmm->gpu_id));
   for (int gpu_id = 0; gpu_id < kgraph->gpu_dim.x; gpu_id++) {
     compute_elementbinary_fingerprint<<<num_blocks, num_threads_per_blk>>>(
-        op_type,
-        dmm->fp_base_ptr[gpu_id],
-        dmm->div_p_lookup_table,
-        dmm->div_q_lookup_table,
-        input_tensors[0],
-        input_tensors[1],
-        output_tensors[0],
-        num_elements);
+        op_type, dmm->fp_base_ptr[gpu_id], dmm->div_p_lookup_table,
+        dmm->div_q_lookup_table, input_tensors[0], input_tensors[1],
+        output_tensors[0], num_elements);
     checkCUDA(cudaDeviceSynchronize());
   }
   return true;

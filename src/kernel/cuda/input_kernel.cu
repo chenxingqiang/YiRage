@@ -29,10 +29,8 @@ using namespace yirage::type;
 using namespace yirage::config;
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
-__global__ void init_input_fingerprint(char *fp_base_ptr,
-                                       DTensor const A,
-                                       size_t num_elements,
-                                       int gpu_id) {
+__global__ void init_input_fingerprint(char *fp_base_ptr, DTensor const A,
+                                       size_t num_elements, int gpu_id) {
   int idx = (threadIdx.x + blockIdx.x * blockDim.x);
   yirage::type::FPType *fp_ptr =
       (yirage::type::FPType *)(fp_base_ptr + A.fp_offset);
@@ -56,10 +54,8 @@ bool KNInputOp::fingerprint(void) {
   checkCUDA(cudaSetDevice(dmm->gpu_id));
   for (int gpu_id = 0; gpu_id < kgraph->gpu_dim.x; gpu_id++) {
     init_input_fingerprint<<<num_blocks, num_threads_per_blk>>>(
-        dmm->fp_base_ptr[gpu_id],
-        output_tensors[0],
-        output_tensors[0].num_elements(),
-        gpu_id);
+        dmm->fp_base_ptr[gpu_id], output_tensors[0],
+        output_tensors[0].num_elements(), gpu_id);
     checkCUDA(cudaDeviceSynchronize());
   }
   return true;

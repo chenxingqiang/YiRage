@@ -4,18 +4,17 @@
 #ifdef YIRAGE_FINGERPRINT_USE_ROCM
 
 #include "threadblock/smem_tensor.h"
-#include "utils/rocm_helper.h"
 #include "utils/fingerprint_functions.h"
+#include "utils/rocm_helper.h"
 
 namespace yirage {
 namespace threadblock {
 
 class TBMatmulFingerprinter {
 public:
-  __device__
-  TBMatmulFingerprinter(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr,
-                        int a_m_size, int c_n_size, int a_k_size,
-                        int thread_id, int num_threads) {
+  __device__ TBMatmulFingerprinter(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr,
+                                   int a_m_size, int c_n_size, int a_k_size,
+                                   int thread_id, int num_threads) {
     int num_elements = a_m_size * c_n_size;
     int b_n_size = c_n_size;
     for (int i = thread_id; i < num_elements; i += num_threads) {
@@ -33,7 +32,7 @@ public:
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
-#endif  // YIRAGE_FINGERPRINT_USE_ROCM
+#endif // YIRAGE_FINGERPRINT_USE_ROCM

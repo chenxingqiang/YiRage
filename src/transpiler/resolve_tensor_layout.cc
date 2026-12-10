@@ -77,11 +77,8 @@ cost_t SMEM_FACTOR = 1;
 
 // This function calculate strides and num_phy_elems
 // When strides==nullptr, strides calculation is skipped
-void calc_tensor_strides(size_t *strides,
-                         size_t &num_phy_elems,
-                         int num_dims,
-                         int const dims[],
-                         int innermost_dim,
+void calc_tensor_strides(size_t *strides, size_t &num_phy_elems, int num_dims,
+                         int const dims[], int innermost_dim,
                          int datatype_size) {
   // An order of dimensions. We layout elements according to this order
   vector<int> dim_order = {innermost_dim};
@@ -209,8 +206,7 @@ void Transpiler::resolve_tensor_layout() {
     // Cost for swizzling a dimension
     for (int i = 0; i < num_dims; ++i) {
       costs.push_back(z3::ite(s_is_swizzled[stensor.guid][i],
-                              ctx.int_val(cost::SWIZZLE_DIM),
-                              ctx.int_val(0)));
+                              ctx.int_val(cost::SWIZZLE_DIM), ctx.int_val(0)));
     }
   }
 
@@ -218,134 +214,127 @@ void Transpiler::resolve_tensor_layout() {
   int cur_input_idx = 0, cur_output_idx = 0;
   for (kn::KNOperator *const op : this->g->operators) {
     switch (op->op_type) {
-      case type::KN_INPUT_OP: {
-        // Input OP
-        // The innermost dim of the input tensor must match the provided layout
-        vector<size_t> const &cur_stride = this->input_strides[cur_input_idx];
-        kn::DTensor const &tensor = op->output_tensors.at(0);
+    case type::KN_INPUT_OP: {
+      // Input OP
+      // The innermost dim of the input tensor must match the provided layout
+      vector<size_t> const &cur_stride = this->input_strides[cur_input_idx];
+      kn::DTensor const &tensor = op->output_tensors.at(0);
+      if (tensor.num_dims != (int)cur_stride.size()) {
+        throw std::runtime_error(
+            fmt("The number of dimensions of the stride of the $th tensor "
+                "($) does not match the tensor's num_dims ($)",
+                cur_input_idx, cur_stride.size(), tensor.num_dims));
+      }
+      int innermost_dim = find_innermost_dim(cur_stride);
+      if (innermost_dim == -1) {
+        throw std::runtime_error(
+            fmt("No innermost dim found for input tensor $", cur_input_idx));
+      }
+      opt.add(d_is_innermost[tensor.guid][innermost_dim]);
+      cur_input_idx += 1;
+      break;
+    }
+    case type::KN_OUTPUT_OP: {
+      // if output strides provided
+      if (this->output_strides.size() > cur_output_idx) {
+        vector<size_t> const &cur_stride = this->output_strides[cur_output_idx];
+        kn::DTensor const &tensor = op->input_tensors.at(0);
         if (tensor.num_dims != (int)cur_stride.size()) {
           throw std::runtime_error(
               fmt("The number of dimensions of the stride of the $th tensor "
                   "($) does not match the tensor's num_dims ($)",
-                  cur_input_idx,
-                  cur_stride.size(),
-                  tensor.num_dims));
+                  cur_output_idx, cur_stride.size(), tensor.num_dims));
         }
         int innermost_dim = find_innermost_dim(cur_stride);
         if (innermost_dim == -1) {
           throw std::runtime_error(
-              fmt("No innermost dim found for input tensor $", cur_input_idx));
+              fmt("No innermost dim found for input tensor $", cur_output_idx));
         }
         opt.add(d_is_innermost[tensor.guid][innermost_dim]);
-        cur_input_idx += 1;
-        break;
       }
-      case type::KN_OUTPUT_OP: {
-        // if output strides provided
-        if (this->output_strides.size() > cur_output_idx) {
-          vector<size_t> const &cur_stride =
-              this->output_strides[cur_output_idx];
-          kn::DTensor const &tensor = op->input_tensors.at(0);
-          if (tensor.num_dims != (int)cur_stride.size()) {
-            throw std::runtime_error(
-                fmt("The number of dimensions of the stride of the $th tensor "
-                    "($) does not match the tensor's num_dims ($)",
-                    cur_output_idx,
-                    cur_stride.size(),
-                    tensor.num_dims));
-          }
-          int innermost_dim = find_innermost_dim(cur_stride);
-          if (innermost_dim == -1) {
-            throw std::runtime_error(fmt(
-                "No innermost dim found for input tensor $", cur_output_idx));
-          }
-          opt.add(d_is_innermost[tensor.guid][innermost_dim]);
-        }
-        cur_output_idx += 1;
-        break;
+      cur_output_idx += 1;
+      break;
+    }
+    case type::KN_MATMUL_OP: {
+      // Matmul OP
+      // The innermost dim of the input & output tensors must be within the
+      // last two dims
+      kn::DTensor const &lhs = op->input_tensors.at(0);
+      kn::DTensor const &rhs = op->input_tensors.at(1);
+      kn::DTensor const &output = op->output_tensors.at(0);
+      for (kn::DTensor const &tensor : {lhs, rhs, output}) {
+        int num_dims = tensor.num_dims;
+        assert(num_dims >= 2);
+        opt.add(d_is_innermost[tensor.guid][num_dims - 1] ||
+                d_is_innermost[tensor.guid][num_dims - 2]);
       }
-      case type::KN_MATMUL_OP: {
-        // Matmul OP
-        // The innermost dim of the input & output tensors must be within the
-        // last two dims
-        kn::DTensor const &lhs = op->input_tensors.at(0);
-        kn::DTensor const &rhs = op->input_tensors.at(1);
-        kn::DTensor const &output = op->output_tensors.at(0);
-        for (kn::DTensor const &tensor : {lhs, rhs, output}) {
-          int num_dims = tensor.num_dims;
-          assert(num_dims >= 2);
-          opt.add(d_is_innermost[tensor.guid][num_dims - 1] ||
-                  d_is_innermost[tensor.guid][num_dims - 2]);
-        }
-        break;
+      break;
+    }
+    case type::KN_REDUCTION_0_OP:
+    case type::KN_REDUCTION_1_OP:
+    case type::KN_REDUCTION_2_OP: {
+      // Reduction OP
+      int reduc_dim = op->op_type - type::KN_REDUCTION_0_OP;
+      kn::DTensor const &input = op->input_tensors.at(0);
+      kn::DTensor const &output = op->output_tensors.at(0);
+      assert(input.num_dims == output.num_dims);
+      // Currently the runtime requires that the input & output have the same
+      // innermost dim
+      for (int i = 0; i < input.num_dims; ++i) {
+        opt.add(d_is_innermost[input.guid][i] ==
+                d_is_innermost[output.guid][i]);
       }
-      case type::KN_REDUCTION_0_OP:
-      case type::KN_REDUCTION_1_OP:
-      case type::KN_REDUCTION_2_OP: {
-        // Reduction OP
-        int reduc_dim = op->op_type - type::KN_REDUCTION_0_OP;
-        kn::DTensor const &input = op->input_tensors.at(0);
-        kn::DTensor const &output = op->output_tensors.at(0);
-        assert(input.num_dims == output.num_dims);
-        // Currently the runtime requires that the input & output have the same
-        // innermost dim
-        for (int i = 0; i < input.num_dims; ++i) {
-          opt.add(d_is_innermost[input.guid][i] ==
-                  d_is_innermost[output.guid][i]);
-        }
-        // If the innermost dim == the reduction dim, add some extra cost
-        assert(reduc_dim > 0 && reduc_dim < input.num_dims);
-        costs.push_back(
-            z3::ite(d_is_innermost[input.guid][reduc_dim],
-                    ctx.int_val(cost::KN_REDUCTION_INNERMOST_EQ_REDUC_DIM),
-                    ctx.int_val(0)));
-        break;
+      // If the innermost dim == the reduction dim, add some extra cost
+      assert(reduc_dim > 0 && reduc_dim < input.num_dims);
+      costs.push_back(
+          z3::ite(d_is_innermost[input.guid][reduc_dim],
+                  ctx.int_val(cost::KN_REDUCTION_INNERMOST_EQ_REDUC_DIM),
+                  ctx.int_val(0)));
+      break;
+    }
+    case type::KN_EXP_OP:
+    case type::KN_SQUARE_OP:
+    case type::KN_SQRT_OP:
+    case type::KN_SILU_OP:
+    case type::KN_GELU_OP:
+    case type::KN_RELU_OP:
+    case type::KN_CLAMP_OP: {
+      // Elementwise Unary OP
+      kn::DTensor const &input = op->input_tensors.at(0);
+      kn::DTensor const &output = op->output_tensors.at(0);
+      // Currently the runtime requires that the input & output have the same
+      // innermost dim
+      assert(input.num_dims == output.num_dims);
+      for (int i = 0; i < input.num_dims; ++i) {
+        opt.add(d_is_innermost[input.guid][i] ==
+                d_is_innermost[output.guid][i]);
       }
-      case type::KN_EXP_OP:
-      case type::KN_SQUARE_OP:
-      case type::KN_SQRT_OP:
-      case type::KN_SILU_OP:
-      case type::KN_GELU_OP:
-      case type::KN_RELU_OP:
-      case type::KN_CLAMP_OP: {
-        // Elementwise Unary OP
-        kn::DTensor const &input = op->input_tensors.at(0);
-        kn::DTensor const &output = op->output_tensors.at(0);
-        // Currently the runtime requires that the input & output have the same
-        // innermost dim
-        assert(input.num_dims == output.num_dims);
-        for (int i = 0; i < input.num_dims; ++i) {
-          opt.add(d_is_innermost[input.guid][i] ==
-                  d_is_innermost[output.guid][i]);
-        }
-        break;
+      break;
+    }
+    case type::KN_ADD_OP:
+    case type::KN_MUL_OP:
+    case type::KN_DIV_OP:
+    case type::KN_POW_OP: {
+      // Elementwise Binary OP
+      kn::DTensor const &lhs = op->input_tensors.at(0);
+      kn::DTensor const &rhs = op->input_tensors.at(1);
+      kn::DTensor const &output = op->output_tensors.at(0);
+      // Currently the runtime requires that the input & output have the same
+      // innermost dim
+      assert(lhs.num_dims == rhs.num_dims && lhs.num_dims == output.num_dims);
+      for (int i = 0; i < lhs.num_dims; ++i) {
+        opt.add(d_is_innermost[lhs.guid][i] == d_is_innermost[output.guid][i]);
+        opt.add(d_is_innermost[rhs.guid][i] == d_is_innermost[output.guid][i]);
       }
-      case type::KN_ADD_OP:
-      case type::KN_MUL_OP:
-      case type::KN_DIV_OP:
-      case type::KN_POW_OP: {
-        // Elementwise Binary OP
-        kn::DTensor const &lhs = op->input_tensors.at(0);
-        kn::DTensor const &rhs = op->input_tensors.at(1);
-        kn::DTensor const &output = op->output_tensors.at(0);
-        // Currently the runtime requires that the input & output have the same
-        // innermost dim
-        assert(lhs.num_dims == rhs.num_dims && lhs.num_dims == output.num_dims);
-        for (int i = 0; i < lhs.num_dims; ++i) {
-          opt.add(d_is_innermost[lhs.guid][i] ==
-                  d_is_innermost[output.guid][i]);
-          opt.add(d_is_innermost[rhs.guid][i] ==
-                  d_is_innermost[output.guid][i]);
-        }
-        break;
-      }
-      case type::KN_CUSTOMIZED_OP: {
-        // Will be proceeded later, in the next loop
-        break;
-      }
-      default: {
-        assert("Unexpected kernel op type");
-      }
+      break;
+    }
+    case type::KN_CUSTOMIZED_OP: {
+      // Will be proceeded later, in the next loop
+      break;
+    }
+    default: {
+      assert("Unexpected kernel op type");
+    }
     }
   }
 
@@ -362,344 +351,338 @@ void Transpiler::resolve_tensor_layout() {
         // Now tb_op must be the "leader" of a chain of fused ops
         tb::TBOperator const *output_op = fusion_chain[tb_op].back();
         switch (tb_op->op_type) {
-          case type::TB_INPUT_OP: {
-            // TB input operator
-            tb::TBInputOp const *tb_input_op =
-                dynamic_cast<tb::TBInputOp const *>(tb_op);
-            kn::DTensor const &input = tb_input_op->dtensor;
-            tb::STensor const &output = output_op->output_tensors.at(0);
-            assert(input.num_dims == output.num_dims);
-            if (this->config.target_cc < GPU_CC::T4) {
-              // Want to leverage wide copy (uint128_t), so need the innermost
-              // dim to be the same
-              for (int i = 0; i < input.num_dims; ++i) {
-                costs.push_back(
-                    z3::ite(d_is_innermost[input.guid][i] &&
-                                !s_is_innermost[output.guid][i],
-                            ctx.int_val(cost::TB_INPUT_NO_WIDE_COPY),
-                            ctx.int_val(0)));
-              }
-            } else {
-              // Want to leverage cp.async copying in uint128_t, so need the
-              // innermost dim to be the same
-              for (int i = 0; i < input.num_dims; ++i) {
-                costs.push_back(z3::ite(d_is_innermost[input.guid][i] &&
-                                            !s_is_innermost[output.guid][i],
-                                        ctx.int_val(cost::TB_INPUT_NO_CP_ASYNC),
-                                        ctx.int_val(0)));
-              }
-            }
-            break;
-          }
-          case type::TB_OUTPUT_OP: {
-            tb::TBOutputOp const *tb_output_op =
-                dynamic_cast<tb::TBOutputOp const *>(tb_op);
-            assert(tb_op == output_op);
-            tb::STensor const &input = tb_output_op->input_tensors.at(0);
-            kn::DTensor const &output = tb_output_op->dtensor;
-            assert(input.num_dims == output.num_dims);
-            if (this->config.target_cc < GPU_CC::H100) {
-              // Want to leverage wide copy (uint128_t), so need the innermost
-              // dim to be the same
-              for (int i = 0; i < input.num_dims; ++i) {
-                costs.push_back(
-                    z3::ite(s_is_innermost[input.guid][i] &&
-                                !d_is_innermost[output.guid][i],
-                            ctx.int_val(cost::TB_OUTPUT_NO_WIDE_COPY),
-                            ctx.int_val(0)));
-              }
-            } else {
-              // Want to leverage cp.bulk.async (TMA instructions)
-              for (int i = 0; i < input.num_dims; ++i) {
-                costs.push_back(
-                    z3::ite(s_is_innermost[input.guid][i] &&
-                                !d_is_innermost[output.guid][i],
-                            ctx.int_val(cost::TB_OUTPUT_NO_WIDE_COPY),
-                            ctx.int_val(0)));
-              }
-              // assert(0 && "Not implemented");
-            }
-            break;
-          }
-          case type::TB_MATMUL_OP: {
-            tb::STensor const &input0 = tb_op->input_tensors.at(0);
-            tb::STensor const &input1 = tb_op->input_tensors.at(1);
-            tb::STensor const &output = output_op->output_tensors.at(0);
-            assert(input0.num_dims == input1.num_dims &&
-                   input0.num_dims == output.num_dims);
-            int num_dims = input0.num_dims;
-            assert(num_dims >= 2);
-            // Loading
-            if (this->config.target_cc >= GPU_CC::T4 &&
-                this->config.target_cc < GPU_CC::H100) {
-              // Leverage ldmatrix copying on T4+
-              for (tb::STensor const &input : {input0, input1}) {
-                // If both dims are not the innermost one, cannot use ldmatrix
-                costs.push_back(
-                    z3::ite(!s_is_innermost[input.guid][num_dims - 1] &&
-                                !s_is_innermost[input.guid][num_dims - 2],
-                            ctx.int_val(cost::TB_MATMUL_NO_LDMATRIX),
-                            ctx.int_val(0)));
-                // Need to swizzle some dimensions
-                opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 1],
-                                    s_is_swizzled[input.guid][num_dims - 1]));
-                opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 2],
-                                    s_is_swizzled[input.guid][num_dims - 2]));
-              }
-            } else if (this->config.target_cc == GPU_CC::H100 ||
-                       this->config.target_cc == GPU_CC::B200) {
-              for (tb::STensor const &input : {input0, input1}) {
-                // If both dims are not the innermost one, cannot use ldmatrix
-                stensor_metas[input0.guid].m_input = true;
-                stensor_metas[input1.guid].n_input = true;
-                stensor_metas[input0.guid].n_matrix_guid = input1.guid;
-                stensor_metas[input1.guid].m_matrix_guid = input0.guid;
-                stensor_metas[input0.guid].c_matrix_guid = output.guid;
-                stensor_metas[input1.guid].c_matrix_guid = output.guid;
-                costs.push_back(
-                    z3::ite(!s_is_innermost[input.guid][num_dims - 1] &&
-                                !s_is_innermost[input.guid][num_dims - 2],
-                            ctx.int_val(cost::TB_MATMUL_NO_LDMATRIX),
-                            ctx.int_val(0)));
-                // Need to swizzle some dimensions
-                opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 1],
-                                    s_is_swizzled[input.guid][num_dims - 1]));
-                opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 2],
-                                    s_is_swizzled[input.guid][num_dims - 2]));
-              }
-            } else if (this->config.target_cc >= GPU_CC::V100 &&
-                       this->config.target_cc < GPU_CC::T4) {
-              // V100: No ldmatrix support, use normal copying
-              // Need to ensure innermost dim alignment for wide copies (128-bit)
-              for (tb::STensor const &input : {input0, input1}) {
-                // Add swizzle constraints for better memory access patterns
-                opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 1],
-                                    s_is_swizzled[input.guid][num_dims - 1]));
-              }
-            } else {
-              // Use normal copying if ldmatrix is not supported by hardware
-              assert(0 && "GPU architecture not supported");
-            }
-            // Storing
-            if (this->config.target_cc >= GPU_CC::H100) {
-              opt.add(z3::implies(!s_is_innermost[output.guid][num_dims - 1],
-                                  s_is_swizzled[output.guid][num_dims - 1]));
-              opt.add(z3::implies(!s_is_innermost[output.guid][num_dims - 2],
-                                  s_is_swizzled[output.guid][num_dims - 2]));
-              // no copy needed, for example: SM90_64x64x16_F16F16F16_SS
-              // assert(0 && "Not implemented");
-            } else {
-              // Use normal copying. Need to swizzle some dimensions
-              opt.add(z3::implies(!s_is_innermost[output.guid][num_dims - 1],
-                                  s_is_swizzled[output.guid][num_dims - 1]));
-              opt.add(z3::implies(!s_is_innermost[output.guid][num_dims - 2],
-                                  s_is_swizzled[output.guid][num_dims - 2]));
-            }
-            break;
-          }
-          case type::TB_EXP_OP:
-          case type::TB_SQUARE_OP:
-          case type::TB_SQRT_OP:
-          case type::TB_SILU_OP:
-          case type::TB_GELU_OP:
-          case type::TB_RELU_OP:
-          case type::TB_CLAMP_OP:
-          case type::TB_MUL_SCALAR_OP: {
-            tb::STensor const &input = tb_op->input_tensors.at(0);
-            tb::STensor const &output = output_op->output_tensors.at(0);
-            assert(input.num_dims == output.num_dims);
-            int num_dims = input.num_dims;
-            // Enumerate the iteration dim (i.e. threads are laid out along that
-            // dim) for the op The i-th variable means that the op is performed
-            // along the i-th dim
-            z3::expr_vector is_op_iter_dim(ctx);
-            for (int i = 0; i < num_dims; ++i) {
-              std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
-              is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
-            }
-            opt.add(z3::atmost(is_op_iter_dim, 1));
-            opt.add(z3::atleast(is_op_iter_dim, 1));
-            // Need to swizzle one dimension if it is not the innermost dim
-            for (int i = 0; i < num_dims; ++i) {
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[input.guid][i],
-                                  s_is_swizzled[input.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[output.guid][i],
-                                  s_is_swizzled[output.guid][i]));
-            }
-            break;
-          }
-          case type::TB_ADD_OP:
-          case type::TB_MUL_OP:
-          case type::TB_DIV_OP:
-          case type::TB_SUB_OP:
-          case type::TB_POW_OP: {
-            tb::STensor const &input0 = tb_op->input_tensors.at(0);
-            tb::STensor const &input1 = tb_op->input_tensors.at(1);
-            tb::STensor const &output = output_op->output_tensors.at(0);
-            assert(input0.num_dims == input1.num_dims &&
-                   input0.num_dims == output.num_dims);
-            int num_dims = input0.num_dims;
-            // Enumerate the iteration dim (i.e. threads lay out along that dim)
-            // for the op
-            // The i-th variable means that the op is performed along the
-            // i-th dim
-            z3::expr_vector is_op_iter_dim(ctx);
-            for (int i = 0; i < num_dims; ++i) {
-              std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
-              is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
-            }
-            opt.add(z3::atmost(is_op_iter_dim, 1));
-            opt.add(z3::atleast(is_op_iter_dim, 1));
-            // Need to swizzle one dimension if it is not the innermost dim
-            for (int i = 0; i < num_dims; ++i) {
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[input0.guid][i],
-                                  s_is_swizzled[input0.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[input1.guid][i],
-                                  s_is_swizzled[input1.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[output.guid][i],
-                                  s_is_swizzled[output.guid][i]));
-            }
-            break;
-          }
-          case type::TB_FORLOOP_ACCUM_NO_RED_OP:
-          case type::TB_FORLOOP_ACCUM_MAX_OP: {
-            assert(tb_op == output_op);
-            tb::STensor const &input = tb_op->input_tensors.at(0);
-            tb::STensor const &output = tb_op->output_tensors.at(0);
-            assert(input.num_dims == output.num_dims);
-            int num_dims = input.num_dims;
-            z3::expr_vector is_op_iter_dim(ctx);
+        case type::TB_INPUT_OP: {
+          // TB input operator
+          tb::TBInputOp const *tb_input_op =
+              dynamic_cast<tb::TBInputOp const *>(tb_op);
+          kn::DTensor const &input = tb_input_op->dtensor;
+          tb::STensor const &output = output_op->output_tensors.at(0);
+          assert(input.num_dims == output.num_dims);
+          if (this->config.target_cc < GPU_CC::T4) {
+            // Want to leverage wide copy (uint128_t), so need the innermost
+            // dim to be the same
             for (int i = 0; i < input.num_dims; ++i) {
-              std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
-              is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+              costs.push_back(z3::ite(d_is_innermost[input.guid][i] &&
+                                          !s_is_innermost[output.guid][i],
+                                      ctx.int_val(cost::TB_INPUT_NO_WIDE_COPY),
+                                      ctx.int_val(0)));
             }
-            opt.add(z3::atmost(is_op_iter_dim, 1));
-            opt.add(z3::atleast(is_op_iter_dim, 1));
-            for (int i = 0; i < num_dims; ++i) {
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[input.guid][i],
-                                  s_is_swizzled[input.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[output.guid][i],
-                                  s_is_swizzled[output.guid][i]));
-            }
-            break;
-          }
-          case type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
-            assert(tb_op == output_op);
-            tb::STensor const &input = tb_op->input_tensors.at(0);
-            tb::STensor const &rescale = tb_op->input_tensors.at(1);
-            tb::STensor const &output = tb_op->output_tensors.at(0);
-            assert(input.num_dims == output.num_dims);
-            int num_dims = input.num_dims;
-            z3::expr_vector is_op_iter_dim(ctx);
+          } else {
+            // Want to leverage cp.async copying in uint128_t, so need the
+            // innermost dim to be the same
             for (int i = 0; i < input.num_dims; ++i) {
-              std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
-              is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+              costs.push_back(z3::ite(d_is_innermost[input.guid][i] &&
+                                          !s_is_innermost[output.guid][i],
+                                      ctx.int_val(cost::TB_INPUT_NO_CP_ASYNC),
+                                      ctx.int_val(0)));
             }
-            opt.add(z3::atmost(is_op_iter_dim, 1));
-            opt.add(z3::atleast(is_op_iter_dim, 1));
-            for (int i = 0; i < num_dims; ++i) {
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[input.guid][i],
-                                  s_is_swizzled[input.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[output.guid][i],
-                                  s_is_swizzled[output.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[rescale.guid][i],
-                                  s_is_swizzled[rescale.guid][i]));
-            }
-            break;
           }
-          case type::TB_REDUCTION_0_OP:
-          case type::TB_REDUCTION_1_OP:
-          case type::TB_REDUCTION_2_OP:
-          case type::TB_REDUCTION_0_TO_DIMX_OP:
-          case type::TB_REDUCTION_1_TO_DIMX_OP:
-          case type::TB_REDUCTION_2_TO_DIMX_OP: {
-            int reduc_dim =
-                tb_op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
-                    ? tb_op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
-                    : tb_op->op_type - type::TB_REDUCTION_0_OP;
-            tb::STensor const &input = tb_op->input_tensors.at(0);
-            tb::STensor const &output = output_op->output_tensors.at(0);
-            int num_dims = input.num_dims;
-            assert(input.num_dims == output.num_dims);
-            assert(0 <= reduc_dim && reduc_dim < num_dims);
-            // Enumerate the iteration dim
-            z3::expr_vector is_op_iter_dim(ctx);
-            for (int i = 0; i < num_dims; ++i) {
-              std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
-              is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+          break;
+        }
+        case type::TB_OUTPUT_OP: {
+          tb::TBOutputOp const *tb_output_op =
+              dynamic_cast<tb::TBOutputOp const *>(tb_op);
+          assert(tb_op == output_op);
+          tb::STensor const &input = tb_output_op->input_tensors.at(0);
+          kn::DTensor const &output = tb_output_op->dtensor;
+          assert(input.num_dims == output.num_dims);
+          if (this->config.target_cc < GPU_CC::H100) {
+            // Want to leverage wide copy (uint128_t), so need the innermost
+            // dim to be the same
+            for (int i = 0; i < input.num_dims; ++i) {
+              costs.push_back(z3::ite(s_is_innermost[input.guid][i] &&
+                                          !d_is_innermost[output.guid][i],
+                                      ctx.int_val(cost::TB_OUTPUT_NO_WIDE_COPY),
+                                      ctx.int_val(0)));
             }
-            opt.add(z3::atmost(is_op_iter_dim, 1));
-            opt.add(z3::atleast(is_op_iter_dim, 1));
-            // Currently, don't support the reduction dim as the iteration dim
-            opt.add(!is_op_iter_dim[reduc_dim]);
-            // Need to swizzle one dimension if it is not the innermost dim
-            for (int i = 0; i < num_dims; ++i) {
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[input.guid][i],
-                                  s_is_swizzled[input.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[output.guid][i],
-                                  s_is_swizzled[output.guid][i]));
+          } else {
+            // Want to leverage cp.bulk.async (TMA instructions)
+            for (int i = 0; i < input.num_dims; ++i) {
+              costs.push_back(z3::ite(s_is_innermost[input.guid][i] &&
+                                          !d_is_innermost[output.guid][i],
+                                      ctx.int_val(cost::TB_OUTPUT_NO_WIDE_COPY),
+                                      ctx.int_val(0)));
             }
-            break;
+            // assert(0 && "Not implemented");
           }
-          case type::TB_REDUCTION_0_MAX_OP:
-          case type::TB_REDUCTION_1_MAX_OP:
-          case type::TB_REDUCTION_2_MAX_OP: {
-            int reduc_dim = tb_op->op_type - type::TB_REDUCTION_0_MAX_OP;
-            tb::STensor const &input = tb_op->input_tensors.at(0);
-            tb::STensor const &output = output_op->output_tensors.at(0);
-            tb::STensor const &diff = tb_op->output_tensors.at(1);
-            int num_dims = input.num_dims;
-            assert(input.num_dims == output.num_dims);
-            assert(input.num_dims == diff.num_dims);
-            assert(0 <= reduc_dim && reduc_dim < num_dims);
-            // Enumerate the iteration dim
-            z3::expr_vector is_op_iter_dim(ctx);
-            for (int i = 0; i < num_dims; ++i) {
-              std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
-              is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+          break;
+        }
+        case type::TB_MATMUL_OP: {
+          tb::STensor const &input0 = tb_op->input_tensors.at(0);
+          tb::STensor const &input1 = tb_op->input_tensors.at(1);
+          tb::STensor const &output = output_op->output_tensors.at(0);
+          assert(input0.num_dims == input1.num_dims &&
+                 input0.num_dims == output.num_dims);
+          int num_dims = input0.num_dims;
+          assert(num_dims >= 2);
+          // Loading
+          if (this->config.target_cc >= GPU_CC::T4 &&
+              this->config.target_cc < GPU_CC::H100) {
+            // Leverage ldmatrix copying on T4+
+            for (tb::STensor const &input : {input0, input1}) {
+              // If both dims are not the innermost one, cannot use ldmatrix
+              costs.push_back(z3::ite(
+                  !s_is_innermost[input.guid][num_dims - 1] &&
+                      !s_is_innermost[input.guid][num_dims - 2],
+                  ctx.int_val(cost::TB_MATMUL_NO_LDMATRIX), ctx.int_val(0)));
+              // Need to swizzle some dimensions
+              opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 1],
+                                  s_is_swizzled[input.guid][num_dims - 1]));
+              opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 2],
+                                  s_is_swizzled[input.guid][num_dims - 2]));
             }
-            opt.add(z3::atmost(is_op_iter_dim, 1));
-            opt.add(z3::atleast(is_op_iter_dim, 1));
-            // Currently, don't support the reduction dim as the iteration dim
-            opt.add(!is_op_iter_dim[reduc_dim]);
-            // Need to swizzle one dimension if it is not the innermost dim
-            for (int i = 0; i < num_dims; ++i) {
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[input.guid][i],
-                                  s_is_swizzled[input.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[output.guid][i],
-                                  s_is_swizzled[output.guid][i]));
-              opt.add(z3::implies(is_op_iter_dim[i] &&
-                                      !s_is_innermost[diff.guid][i],
-                                  s_is_swizzled[diff.guid][i]));
+          } else if (this->config.target_cc == GPU_CC::H100 ||
+                     this->config.target_cc == GPU_CC::B200) {
+            for (tb::STensor const &input : {input0, input1}) {
+              // If both dims are not the innermost one, cannot use ldmatrix
+              stensor_metas[input0.guid].m_input = true;
+              stensor_metas[input1.guid].n_input = true;
+              stensor_metas[input0.guid].n_matrix_guid = input1.guid;
+              stensor_metas[input1.guid].m_matrix_guid = input0.guid;
+              stensor_metas[input0.guid].c_matrix_guid = output.guid;
+              stensor_metas[input1.guid].c_matrix_guid = output.guid;
+              costs.push_back(z3::ite(
+                  !s_is_innermost[input.guid][num_dims - 1] &&
+                      !s_is_innermost[input.guid][num_dims - 2],
+                  ctx.int_val(cost::TB_MATMUL_NO_LDMATRIX), ctx.int_val(0)));
+              // Need to swizzle some dimensions
+              opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 1],
+                                  s_is_swizzled[input.guid][num_dims - 1]));
+              opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 2],
+                                  s_is_swizzled[input.guid][num_dims - 2]));
             }
-            break;
+          } else if (this->config.target_cc >= GPU_CC::V100 &&
+                     this->config.target_cc < GPU_CC::T4) {
+            // V100: No ldmatrix support, use normal copying
+            // Need to ensure innermost dim alignment for wide copies (128-bit)
+            for (tb::STensor const &input : {input0, input1}) {
+              // Add swizzle constraints for better memory access patterns
+              opt.add(z3::implies(!s_is_innermost[input.guid][num_dims - 1],
+                                  s_is_swizzled[input.guid][num_dims - 1]));
+            }
+          } else {
+            // Use normal copying if ldmatrix is not supported by hardware
+            assert(0 && "GPU architecture not supported");
           }
-          case type::TB_CONCAT_0_OP:
-          case type::TB_CONCAT_1_OP:
-          case type::TB_CONCAT_2_OP: {
-            assert(0 && "Not implemented");
-            break;
+          // Storing
+          if (this->config.target_cc >= GPU_CC::H100) {
+            opt.add(z3::implies(!s_is_innermost[output.guid][num_dims - 1],
+                                s_is_swizzled[output.guid][num_dims - 1]));
+            opt.add(z3::implies(!s_is_innermost[output.guid][num_dims - 2],
+                                s_is_swizzled[output.guid][num_dims - 2]));
+            // no copy needed, for example: SM90_64x64x16_F16F16F16_SS
+            // assert(0 && "Not implemented");
+          } else {
+            // Use normal copying. Need to swizzle some dimensions
+            opt.add(z3::implies(!s_is_innermost[output.guid][num_dims - 1],
+                                s_is_swizzled[output.guid][num_dims - 1]));
+            opt.add(z3::implies(!s_is_innermost[output.guid][num_dims - 2],
+                                s_is_swizzled[output.guid][num_dims - 2]));
           }
-          case type::TB_CONCAT_THEN_MATMUL_OP: {
-            assert(0 && "Not implemented");
-            break;
+          break;
+        }
+        case type::TB_EXP_OP:
+        case type::TB_SQUARE_OP:
+        case type::TB_SQRT_OP:
+        case type::TB_SILU_OP:
+        case type::TB_GELU_OP:
+        case type::TB_RELU_OP:
+        case type::TB_CLAMP_OP:
+        case type::TB_MUL_SCALAR_OP: {
+          tb::STensor const &input = tb_op->input_tensors.at(0);
+          tb::STensor const &output = output_op->output_tensors.at(0);
+          assert(input.num_dims == output.num_dims);
+          int num_dims = input.num_dims;
+          // Enumerate the iteration dim (i.e. threads are laid out along that
+          // dim) for the op The i-th variable means that the op is performed
+          // along the i-th dim
+          z3::expr_vector is_op_iter_dim(ctx);
+          for (int i = 0; i < num_dims; ++i) {
+            std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
+            is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
           }
-          default:
-            assert(fmt("Unknown TB op: $", tb_op->op_type).c_str());
+          opt.add(z3::atmost(is_op_iter_dim, 1));
+          opt.add(z3::atleast(is_op_iter_dim, 1));
+          // Need to swizzle one dimension if it is not the innermost dim
+          for (int i = 0; i < num_dims; ++i) {
+            opt.add(
+                z3::implies(is_op_iter_dim[i] && !s_is_innermost[input.guid][i],
+                            s_is_swizzled[input.guid][i]));
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[output.guid][i],
+                                s_is_swizzled[output.guid][i]));
+          }
+          break;
+        }
+        case type::TB_ADD_OP:
+        case type::TB_MUL_OP:
+        case type::TB_DIV_OP:
+        case type::TB_SUB_OP:
+        case type::TB_POW_OP: {
+          tb::STensor const &input0 = tb_op->input_tensors.at(0);
+          tb::STensor const &input1 = tb_op->input_tensors.at(1);
+          tb::STensor const &output = output_op->output_tensors.at(0);
+          assert(input0.num_dims == input1.num_dims &&
+                 input0.num_dims == output.num_dims);
+          int num_dims = input0.num_dims;
+          // Enumerate the iteration dim (i.e. threads lay out along that dim)
+          // for the op
+          // The i-th variable means that the op is performed along the
+          // i-th dim
+          z3::expr_vector is_op_iter_dim(ctx);
+          for (int i = 0; i < num_dims; ++i) {
+            std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
+            is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+          }
+          opt.add(z3::atmost(is_op_iter_dim, 1));
+          opt.add(z3::atleast(is_op_iter_dim, 1));
+          // Need to swizzle one dimension if it is not the innermost dim
+          for (int i = 0; i < num_dims; ++i) {
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[input0.guid][i],
+                                s_is_swizzled[input0.guid][i]));
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[input1.guid][i],
+                                s_is_swizzled[input1.guid][i]));
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[output.guid][i],
+                                s_is_swizzled[output.guid][i]));
+          }
+          break;
+        }
+        case type::TB_FORLOOP_ACCUM_NO_RED_OP:
+        case type::TB_FORLOOP_ACCUM_MAX_OP: {
+          assert(tb_op == output_op);
+          tb::STensor const &input = tb_op->input_tensors.at(0);
+          tb::STensor const &output = tb_op->output_tensors.at(0);
+          assert(input.num_dims == output.num_dims);
+          int num_dims = input.num_dims;
+          z3::expr_vector is_op_iter_dim(ctx);
+          for (int i = 0; i < input.num_dims; ++i) {
+            std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
+            is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+          }
+          opt.add(z3::atmost(is_op_iter_dim, 1));
+          opt.add(z3::atleast(is_op_iter_dim, 1));
+          for (int i = 0; i < num_dims; ++i) {
+            opt.add(
+                z3::implies(is_op_iter_dim[i] && !s_is_innermost[input.guid][i],
+                            s_is_swizzled[input.guid][i]));
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[output.guid][i],
+                                s_is_swizzled[output.guid][i]));
+          }
+          break;
+        }
+        case type::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP: {
+          assert(tb_op == output_op);
+          tb::STensor const &input = tb_op->input_tensors.at(0);
+          tb::STensor const &rescale = tb_op->input_tensors.at(1);
+          tb::STensor const &output = tb_op->output_tensors.at(0);
+          assert(input.num_dims == output.num_dims);
+          int num_dims = input.num_dims;
+          z3::expr_vector is_op_iter_dim(ctx);
+          for (int i = 0; i < input.num_dims; ++i) {
+            std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
+            is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+          }
+          opt.add(z3::atmost(is_op_iter_dim, 1));
+          opt.add(z3::atleast(is_op_iter_dim, 1));
+          for (int i = 0; i < num_dims; ++i) {
+            opt.add(
+                z3::implies(is_op_iter_dim[i] && !s_is_innermost[input.guid][i],
+                            s_is_swizzled[input.guid][i]));
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[output.guid][i],
+                                s_is_swizzled[output.guid][i]));
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[rescale.guid][i],
+                                s_is_swizzled[rescale.guid][i]));
+          }
+          break;
+        }
+        case type::TB_REDUCTION_0_OP:
+        case type::TB_REDUCTION_1_OP:
+        case type::TB_REDUCTION_2_OP:
+        case type::TB_REDUCTION_0_TO_DIMX_OP:
+        case type::TB_REDUCTION_1_TO_DIMX_OP:
+        case type::TB_REDUCTION_2_TO_DIMX_OP: {
+          int reduc_dim = tb_op->op_type >= type::TB_REDUCTION_0_TO_DIMX_OP
+                              ? tb_op->op_type - type::TB_REDUCTION_0_TO_DIMX_OP
+                              : tb_op->op_type - type::TB_REDUCTION_0_OP;
+          tb::STensor const &input = tb_op->input_tensors.at(0);
+          tb::STensor const &output = output_op->output_tensors.at(0);
+          int num_dims = input.num_dims;
+          assert(input.num_dims == output.num_dims);
+          assert(0 <= reduc_dim && reduc_dim < num_dims);
+          // Enumerate the iteration dim
+          z3::expr_vector is_op_iter_dim(ctx);
+          for (int i = 0; i < num_dims; ++i) {
+            std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
+            is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+          }
+          opt.add(z3::atmost(is_op_iter_dim, 1));
+          opt.add(z3::atleast(is_op_iter_dim, 1));
+          // Currently, don't support the reduction dim as the iteration dim
+          opt.add(!is_op_iter_dim[reduc_dim]);
+          // Need to swizzle one dimension if it is not the innermost dim
+          for (int i = 0; i < num_dims; ++i) {
+            opt.add(
+                z3::implies(is_op_iter_dim[i] && !s_is_innermost[input.guid][i],
+                            s_is_swizzled[input.guid][i]));
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[output.guid][i],
+                                s_is_swizzled[output.guid][i]));
+          }
+          break;
+        }
+        case type::TB_REDUCTION_0_MAX_OP:
+        case type::TB_REDUCTION_1_MAX_OP:
+        case type::TB_REDUCTION_2_MAX_OP: {
+          int reduc_dim = tb_op->op_type - type::TB_REDUCTION_0_MAX_OP;
+          tb::STensor const &input = tb_op->input_tensors.at(0);
+          tb::STensor const &output = output_op->output_tensors.at(0);
+          tb::STensor const &diff = tb_op->output_tensors.at(1);
+          int num_dims = input.num_dims;
+          assert(input.num_dims == output.num_dims);
+          assert(input.num_dims == diff.num_dims);
+          assert(0 <= reduc_dim && reduc_dim < num_dims);
+          // Enumerate the iteration dim
+          z3::expr_vector is_op_iter_dim(ctx);
+          for (int i = 0; i < num_dims; ++i) {
+            std::string var_name = fmt("op_iter_dim_$_$", output.guid, i);
+            is_op_iter_dim.push_back(ctx.bool_const(var_name.c_str()));
+          }
+          opt.add(z3::atmost(is_op_iter_dim, 1));
+          opt.add(z3::atleast(is_op_iter_dim, 1));
+          // Currently, don't support the reduction dim as the iteration dim
+          opt.add(!is_op_iter_dim[reduc_dim]);
+          // Need to swizzle one dimension if it is not the innermost dim
+          for (int i = 0; i < num_dims; ++i) {
+            opt.add(
+                z3::implies(is_op_iter_dim[i] && !s_is_innermost[input.guid][i],
+                            s_is_swizzled[input.guid][i]));
+            opt.add(z3::implies(is_op_iter_dim[i] &&
+                                    !s_is_innermost[output.guid][i],
+                                s_is_swizzled[output.guid][i]));
+            opt.add(
+                z3::implies(is_op_iter_dim[i] && !s_is_innermost[diff.guid][i],
+                            s_is_swizzled[diff.guid][i]));
+          }
+          break;
+        }
+        case type::TB_CONCAT_0_OP:
+        case type::TB_CONCAT_1_OP:
+        case type::TB_CONCAT_2_OP: {
+          assert(0 && "Not implemented");
+          break;
+        }
+        case type::TB_CONCAT_THEN_MATMUL_OP: {
+          assert(0 && "Not implemented");
+          break;
+        }
+        default:
+          assert(fmt("Unknown TB op: $", tb_op->op_type).c_str());
         }
       }
     }
@@ -709,17 +692,12 @@ void Transpiler::resolve_tensor_layout() {
   for (tb::STensor const &stensor : all_stensors) {
     for (int i = 0; i < stensor.num_dims; ++i) {
       size_t num_phy_elems;
-      calc_tensor_strides(nullptr,
-                          num_phy_elems,
-                          stensor.num_dims,
-                          stensor.dim,
-                          i,
-                          type::get_datatype_size(stensor.data_type));
+      calc_tensor_strides(nullptr, num_phy_elems, stensor.num_dims, stensor.dim,
+                          i, type::get_datatype_size(stensor.data_type));
       int smem_usage_cost =
           num_phy_elems * type::get_datatype_size(stensor.data_type);
       costs.push_back(z3::ite(s_is_innermost[stensor.guid][i],
-                              ctx.int_val(smem_usage_cost),
-                              ctx.int_val(0)));
+                              ctx.int_val(smem_usage_cost), ctx.int_val(0)));
     }
   }
 
@@ -802,11 +780,8 @@ void Transpiler::resolve_tensor_layout() {
       assert(meta.strides[innermost_dim] == 1);
     } else {
       // Intermediate tensor or output tensor
-      calc_tensor_strides(meta.strides,
-                          meta.num_phy_elems,
-                          num_dims,
-                          dtensor.dim,
-                          innermost_dim,
+      calc_tensor_strides(meta.strides, meta.num_phy_elems, num_dims,
+                          dtensor.dim, innermost_dim,
                           type::get_datatype_size(dtensor.data_type));
     }
   }
@@ -814,10 +789,7 @@ void Transpiler::resolve_tensor_layout() {
     STensorMeta &meta = this->stensor_metas[stensor.guid];
     int num_dims = stensor.num_dims;
     int innermost_dim = meta.innermost_dim;
-    calc_tensor_strides(meta.strides,
-                        meta.num_phy_elems,
-                        num_dims,
-                        stensor.dim,
+    calc_tensor_strides(meta.strides, meta.num_phy_elems, num_dims, stensor.dim,
                         innermost_dim,
                         type::get_datatype_size(stensor.data_type));
   }

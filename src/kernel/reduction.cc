@@ -42,8 +42,8 @@ DTensor *Graph::reduction(DTensor const *input, int dim, int size) {
   return &op->output_tensors[0];
 }
 
-KNOperator *
-    Graph::create_reduction_op(DTensor const &input, int dim, int size) {
+KNOperator *Graph::create_reduction_op(DTensor const &input, int dim,
+                                       int size) {
   if (input.num_dims <= dim) {
     return nullptr;
   }
@@ -58,9 +58,7 @@ KNOperator *
   return op;
 }
 
-KNReductionOp::KNReductionOp(Graph *_kgraph,
-                             DTensor const &input,
-                             int dim,
+KNReductionOp::KNReductionOp(Graph *_kgraph, DTensor const &input, int dim,
                              int size)
     : KNOperator(_kgraph, (KNOperatorType)(KN_REDUCTION_0_OP + dim), input),
       reduction_dim_idx(dim), reduction_dim_size(size) {
@@ -88,7 +86,8 @@ KNReductionOp::operator json() const {
               {"output_tensors", output_tensors}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNReductionOp::fingerprint(void) {
   // CPU/Ascend fingerprint simplified
   return true;

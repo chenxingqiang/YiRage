@@ -26,10 +26,8 @@ using namespace cutlass;
 
 class TBElementUnaryOp : public TBOperator {
 public:
-  TBElementUnaryOp(Graph *_graph,
-                   STensor const &_input,
-                   yirage::type::TBOperatorType _type,
-                   float const &scalar);
+  TBElementUnaryOp(Graph *_graph, STensor const &_input,
+                   yirage::type::TBOperatorType _type, float const &scalar);
   ~TBElementUnaryOp();
 
   operator json() const override;
@@ -40,9 +38,7 @@ public:
 
 class TBClampUnaryOp : public TBElementUnaryOp {
 public:
-  TBClampUnaryOp(Graph *_graph,
-                 STensor const &_input,
-                 float const &min_val,
+  TBClampUnaryOp(Graph *_graph, STensor const &_input, float const &min_val,
                  float const &max_val);
 
   operator json() const override;
@@ -52,7 +48,8 @@ public:
   float const max_val;
 };
 
-bool tb_operator_clamp_bounds(TBOperator const *op, float *min_val, float *max_val);
+bool tb_operator_clamp_bounds(TBOperator const *op, float *min_val,
+                              float *max_val);
 bool tb_operator_mul_scalar_value(TBOperator const *op, float *scalar);
 std::string tb_operator_json_dump(TBOperator const *op);
 

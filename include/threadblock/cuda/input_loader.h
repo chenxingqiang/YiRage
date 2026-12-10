@@ -28,10 +28,8 @@ public:
                              int2 dtensor_matrix_shape,
                              int2 stensor_matrix_shape,
                              yirage::layout::DmemLayout dlayout,
-                             yirage::layout::SmemLayout slayout,
-                             int thread_id,
-                             int num_threads,
-                             MatrixCoord matrix_offset,
+                             yirage::layout::SmemLayout slayout, int thread_id,
+                             int num_threads, MatrixCoord matrix_offset,
                              int global_offset) {
     yirage::type::FPType *smem_ptr = stensor_ptr;
     yirage::type::FPType *dmem_ptr = dtensor_ptr + global_offset;

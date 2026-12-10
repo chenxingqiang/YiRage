@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "type.h"
@@ -33,7 +32,7 @@ struct CompileContext;
 
 /**
  * @brief Abstract interface for all backend implementations
- * 
+ *
  * Each backend (CUDA, CPU, MPS, etc.) must implement this interface
  * to provide hardware-specific functionality.
  */
@@ -42,7 +41,7 @@ public:
   virtual ~BackendInterface() = default;
 
   // ========== Backend Information ==========
-  
+
   /**
    * @brief Get the backend type
    * @return BackendType enum value
@@ -146,8 +145,8 @@ public:
    * @param size Size in bytes
    * @return true if copy succeeded, false otherwise
    */
-  virtual bool copy_device_to_device(void *dst, void const *src, 
-                                      size_t size) = 0;
+  virtual bool copy_device_to_device(void *dst, void const *src,
+                                     size_t size) = 0;
 
   // ========== Synchronization ==========
 
@@ -221,11 +220,9 @@ struct CompileContext {
   std::vector<std::string> compile_flags;
   bool debug_mode;
   int optimization_level;
-  
-  CompileContext() 
-    : debug_mode(false), optimization_level(2) {}
+
+  CompileContext() : debug_mode(false), optimization_level(2) {}
 };
 
 } // namespace backend
 } // namespace yirage
-

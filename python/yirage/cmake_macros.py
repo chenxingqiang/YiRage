@@ -89,7 +89,9 @@ def macros_from_config(config_file: str) -> List[Macro]:
     if _on(flags, "USE_FPGA"):
         _add(seen, out, "YIRAGE_BACKEND_FPGA_ENABLED")
 
-    if _on(flags, "USE_CUDNN"):
+    # CUDNNBackend extends CUDABackend. A cuDNN flag without CUDA must not
+    # emit the macro; that combination does not compile.
+    if _on(flags, "USE_CUDNN") and _on(flags, "USE_CUDA"):
         _add(seen, out, "YIRAGE_BACKEND_CUDNN_ENABLED")
 
     if _on(flags, "USE_MKL"):

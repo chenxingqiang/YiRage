@@ -41,14 +41,8 @@ using namespace yirage::utils;
 class TBMatmulFingerprinter {
 public:
   ASCEND_AICORE
-  TBMatmulFingerprinter(FPType *A_ptr,
-                        FPType *B_ptr,
-                        FPType *C_ptr,
-                        int m,
-                        int n,
-                        int k,
-                        int thread_id,
-                        int num_threads) {
+  TBMatmulFingerprinter(FPType *A_ptr, FPType *B_ptr, FPType *C_ptr, int m,
+                        int n, int k, int thread_id, int num_threads) {
     // Simple matmul fingerprint using linear thread mapping
     // Ascend Cube unit would typically use 16x16 tiles
     for (int i = thread_id; i < m * n; i += num_threads) {
@@ -70,4 +64,3 @@ public:
 } // namespace yirage
 
 #endif // YIRAGE_FINGERPRINT_USE_ASCEND
-

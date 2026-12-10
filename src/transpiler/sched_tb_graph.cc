@@ -16,11 +16,9 @@ using std::vector, std::pair;
 // layout B
 //
 // See docs/transpiler/transpiler.md for more details
-static pair<bool, int>
-    can_perform_chunked_copy(tb::STensor const &stensor,
-                             STensorMeta const &stensor_meta,
-                             kn::DTensor const &dtensor,
-                             DTensorMeta const &dtensor_meta) {
+static pair<bool, int> can_perform_chunked_copy(
+    tb::STensor const &stensor, STensorMeta const &stensor_meta,
+    kn::DTensor const &dtensor, DTensorMeta const &dtensor_meta) {
   // Check whether all strides of the DTensor are 16B-aligned
   {
     size_t alignment = 16 / type::get_datatype_size(stensor.data_type);
@@ -35,8 +33,8 @@ static pair<bool, int>
   };
 
   // Check whether the "real innermost dim" is the same
-  auto find_real_innermost_dim =
-      [&](int num_dims, int const shape[], size_t const strides[]) -> int {
+  auto find_real_innermost_dim = [&](int num_dims, int const shape[],
+                                     size_t const strides[]) -> int {
     for (int i = 0; i < num_dims; ++i) {
       if (strides[i] == 1 && shape[i] != 1) {
         return i;
@@ -89,18 +87,18 @@ static void refine_opmeta_on_chain(
 // sort them to fusion chains, and generate a list of TBSchedNodes. It also
 // inserts `syncthreads` when necessary
 static vector<TBSchedNode>
-    ops2sched(vector<ChainPiece> &ops,
-              std::function<bool(tb::TBOperator const *)> const &filter,
-              bool is_in_loop) {
-  std::sort(
-      ops.begin(), ops.end(), [&](ChainPiece const &a, ChainPiece const &b) {
-        OpChainingMeta const &meta_a = a.chaining_meta;
-        OpChainingMeta const &meta_b = b.chaining_meta;
-        return meta_a.level != meta_b.level ? meta_a.level < meta_b.level
-               : meta_a.fuse_chain_idx != meta_b.fuse_chain_idx
-                   ? meta_a.fuse_chain_idx < meta_b.fuse_chain_idx
-                   : meta_a.pos_in_fuse_chain < meta_b.pos_in_fuse_chain;
-      });
+ops2sched(vector<ChainPiece> &ops,
+          std::function<bool(tb::TBOperator const *)> const &filter,
+          bool is_in_loop) {
+  std::sort(ops.begin(), ops.end(),
+            [&](ChainPiece const &a, ChainPiece const &b) {
+              OpChainingMeta const &meta_a = a.chaining_meta;
+              OpChainingMeta const &meta_b = b.chaining_meta;
+              return meta_a.level != meta_b.level ? meta_a.level < meta_b.level
+                     : meta_a.fuse_chain_idx != meta_b.fuse_chain_idx
+                         ? meta_a.fuse_chain_idx < meta_b.fuse_chain_idx
+                         : meta_a.pos_in_fuse_chain < meta_b.pos_in_fuse_chain;
+            });
   vector<TBSchedNode> res;
   int last_level = -1;
   int num_ops = ops.size();
@@ -192,8 +190,8 @@ TBSched Transpiler::get_threadblock_schedule(tb::Graph const &tb_graph) {
 
         std::tie(op_meta.is_chunked_input,
                  op_meta.chunked_input_real_innermost_dim) =
-            can_perform_chunked_copy(
-                stensor, stensor_meta, dtensor, dtensor_meta);
+            can_perform_chunked_copy(stensor, stensor_meta, dtensor,
+                                     dtensor_meta);
         op_meta.is_chunked_input &= is_dtensor_offset_divisible;
         op_meta.is_pipelined_input = op_meta.is_chunked_input &&
                                      input_op->forloop_dim != -1 &&
@@ -230,8 +228,8 @@ TBSched Transpiler::get_threadblock_schedule(tb::Graph const &tb_graph) {
         }
         std::tie(op_meta.is_chunked_output,
                  op_meta.chunked_output_real_innermost_dim) =
-            can_perform_chunked_copy(
-                stensor, stensor_meta, dtensor, dtensor_meta);
+            can_perform_chunked_copy(stensor, stensor_meta, dtensor,
+                                     dtensor_meta);
         op_meta.is_chunked_output &= is_dtensor_offset_divisible;
       } else if (op->op_type == type::TB_FORLOOP_ACCUM_NO_RED_OP) {
         // Decide whether or not to put the forloop accumulator in register

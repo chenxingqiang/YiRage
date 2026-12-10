@@ -20,13 +20,13 @@ namespace layout {
 
 CmemLayout dmemlayout_to_cmemlayout(DmemLayout dmem_layout) {
   switch (dmem_layout) {
-    case DmemRowMajor:
-      return CmemRowMajor;
-    case DmemColumnMajor:
-      return CmemColumnMajor;
-    default:
-      assert(false && "Cannot convert the given DmemLayout");
-      return CmemUnknownLayout;
+  case DmemRowMajor:
+    return CmemRowMajor;
+  case DmemColumnMajor:
+    return CmemColumnMajor;
+  default:
+    assert(false && "Cannot convert the given DmemLayout");
+    return CmemUnknownLayout;
   }
 }
 

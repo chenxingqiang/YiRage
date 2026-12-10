@@ -13,73 +13,40 @@ namespace kernel {
 
 namespace {
 
-int conv2d_out_dim(int in,
-                   int pad,
-                   int dilation,
-                   int kernel,
-                   int stride) {
+int conv2d_out_dim(int in, int pad, int dilation, int kernel, int stride) {
   return (in + 2 * pad - dilation * (kernel - 1) - 1) / stride + 1;
 }
 
 } // namespace
 
-DTensor Graph::conv2d(DTensor const &input,
-                      DTensor const &weight,
-                      int stride_h,
-                      int stride_w,
-                      int padding_h,
-                      int padding_w,
-                      int dilation_h,
-                      int dilation_w,
-                      int groups) {
-  KNOperator *op = create_conv2d_op(input,
-                                    weight,
-                                    stride_h,
-                                    stride_w,
-                                    padding_h,
-                                    padding_w,
-                                    dilation_h,
-                                    dilation_w,
-                                    groups);
+DTensor Graph::conv2d(DTensor const &input, DTensor const &weight, int stride_h,
+                      int stride_w, int padding_h, int padding_w,
+                      int dilation_h, int dilation_w, int groups) {
+  KNOperator *op =
+      create_conv2d_op(input, weight, stride_h, stride_w, padding_h, padding_w,
+                       dilation_h, dilation_w, groups);
   assert(op != nullptr);
   operators.push_back(op);
   assert(op->output_tensors.size() == 1);
   return op->output_tensors[0];
 }
 
-DTensor *Graph::conv2d(DTensor const *input,
-                       DTensor const *weight,
-                       int stride_h,
-                       int stride_w,
-                       int padding_h,
-                       int padding_w,
-                       int dilation_h,
-                       int dilation_w,
-                       int groups) {
-  KNOperator *op = create_conv2d_op(*input,
-                                    *weight,
-                                    stride_h,
-                                    stride_w,
-                                    padding_h,
-                                    padding_w,
-                                    dilation_h,
-                                    dilation_w,
-                                    groups);
+DTensor *Graph::conv2d(DTensor const *input, DTensor const *weight,
+                       int stride_h, int stride_w, int padding_h, int padding_w,
+                       int dilation_h, int dilation_w, int groups) {
+  KNOperator *op =
+      create_conv2d_op(*input, *weight, stride_h, stride_w, padding_h,
+                       padding_w, dilation_h, dilation_w, groups);
   assert(op != nullptr);
   operators.push_back(op);
   assert(op->output_tensors.size() == 1);
   return &op->output_tensors[0];
 }
 
-KNOperator *Graph::create_conv2d_op(DTensor const &input,
-                                    DTensor const &weight,
-                                    int stride_h,
-                                    int stride_w,
-                                    int padding_h,
-                                    int padding_w,
-                                    int dilation_h,
-                                    int dilation_w,
-                                    int groups) {
+KNOperator *Graph::create_conv2d_op(DTensor const &input, DTensor const &weight,
+                                    int stride_h, int stride_w, int padding_h,
+                                    int padding_w, int dilation_h,
+                                    int dilation_w, int groups) {
   if (input.num_dims != 4 || weight.num_dims != 4) {
     return nullptr;
   }
@@ -93,15 +60,9 @@ KNOperator *Graph::create_conv2d_op(DTensor const &input,
   if (stride_h <= 0 || stride_w <= 0 || dilation_h <= 0 || dilation_w <= 0) {
     return nullptr;
   }
-  int h_out = conv2d_out_dim(input.dim[2],
-                             padding_h,
-                             dilation_h,
-                             weight.dim[2],
+  int h_out = conv2d_out_dim(input.dim[2], padding_h, dilation_h, weight.dim[2],
                              stride_h);
-  int w_out = conv2d_out_dim(input.dim[3],
-                             padding_w,
-                             dilation_w,
-                             weight.dim[3],
+  int w_out = conv2d_out_dim(input.dim[3], padding_w, dilation_w, weight.dim[3],
                              stride_w);
   if (h_out <= 0 || w_out <= 0) {
     return nullptr;
@@ -117,35 +78,17 @@ KNOperator *Graph::create_conv2d_op(DTensor const &input,
   if (!this->can_allocate(output)) {
     return nullptr;
   }
-  return new KNConv2dOp(this,
-                        input,
-                        weight,
-                        stride_h,
-                        stride_w,
-                        padding_h,
-                        padding_w,
-                        dilation_h,
-                        dilation_w,
-                        groups);
+  return new KNConv2dOp(this, input, weight, stride_h, stride_w, padding_h,
+                        padding_w, dilation_h, dilation_w, groups);
 }
 
-KNConv2dOp::KNConv2dOp(Graph *_graph,
-                       DTensor const &input,
-                       DTensor const &weight,
-                       int stride_h_,
-                       int stride_w_,
-                       int padding_h_,
-                       int padding_w_,
-                       int dilation_h_,
-                       int dilation_w_,
-                       int groups_)
+KNConv2dOp::KNConv2dOp(Graph *_graph, DTensor const &input,
+                       DTensor const &weight, int stride_h_, int stride_w_,
+                       int padding_h_, int padding_w_, int dilation_h_,
+                       int dilation_w_, int groups_)
     : KNOperator(_graph, type::KN_CONV2D_OP, input, weight),
-      stride_h(stride_h_),
-      stride_w(stride_w_),
-      padding_h(padding_h_),
-      padding_w(padding_w_),
-      dilation_h(dilation_h_),
-      dilation_w(dilation_w_),
+      stride_h(stride_h_), stride_w(stride_w_), padding_h(padding_h_),
+      padding_w(padding_w_), dilation_h(dilation_h_), dilation_w(dilation_w_),
       groups(groups_) {
   assert(input.num_dims == 4);
   assert(weight.num_dims == 4);
@@ -155,16 +98,10 @@ KNConv2dOp::KNConv2dOp(Graph *_graph,
   output.num_dims = 4;
   output.dim[0] = input.dim[0];
   output.dim[1] = weight.dim[0];
-  output.dim[2] = conv2d_out_dim(input.dim[2],
-                               padding_h,
-                               dilation_h,
-                               weight.dim[2],
-                               stride_h);
-  output.dim[3] = conv2d_out_dim(input.dim[3],
-                               padding_w,
-                               dilation_w,
-                               weight.dim[3],
-                               stride_w);
+  output.dim[2] = conv2d_out_dim(input.dim[2], padding_h, dilation_h,
+                                 weight.dim[2], stride_h);
+  output.dim[3] = conv2d_out_dim(input.dim[3], padding_w, dilation_w,
+                                 weight.dim[3], stride_w);
   output.data_type = input.data_type;
   output.layout = input.layout;
   output.owner_op = this;
@@ -210,14 +147,9 @@ void from_json(json const &j, KNConv2dOp &op) {
   }
 }
 
-bool kn_operator_conv2d_params(KNOperator const *op,
-                               int *stride_h,
-                               int *stride_w,
-                               int *padding_h,
-                               int *padding_w,
-                               int *dilation_h,
-                               int *dilation_w,
-                               int *groups) {
+bool kn_operator_conv2d_params(KNOperator const *op, int *stride_h,
+                               int *stride_w, int *padding_h, int *padding_w,
+                               int *dilation_h, int *dilation_w, int *groups) {
   if (op == nullptr || op->op_type != yirage::type::KN_CONV2D_OP) {
     return false;
   }
@@ -232,10 +164,9 @@ bool kn_operator_conv2d_params(KNOperator const *op,
   return true;
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNConv2dOp::fingerprint(void) {
-  return true;
-}
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNConv2dOp::fingerprint(void) { return true; }
 #endif
 
 } // namespace kernel

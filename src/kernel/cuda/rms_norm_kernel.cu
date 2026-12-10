@@ -28,14 +28,10 @@ namespace kernel {
 using namespace yirage::utils;
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
-__global__ void compute_rms_norm_fingerprint(FPType *input_ptr,
-                                             FPType *output_ptr,
-                                             FPType *div_p_lookup_table,
-                                             FPType *div_q_lookup_table,
-                                             FPType *sqrt_p_lookup_table,
-                                             FPType *sqrt_q_lookup_table,
-                                             int num_samples,
-                                             int norm_size) {
+__global__ void compute_rms_norm_fingerprint(
+    FPType *input_ptr, FPType *output_ptr, FPType *div_p_lookup_table,
+    FPType *div_q_lookup_table, FPType *sqrt_p_lookup_table,
+    FPType *sqrt_q_lookup_table, int num_samples, int norm_size) {
   int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_samples) {
     FPType square_sum = 0;
@@ -59,8 +55,8 @@ __global__ void compute_rms_norm_fingerprint(FPType *input_ptr,
     for (int k = 0; k < norm_size; k++) {
       FPType x = input_ptr[i * norm_size + k];
       // Compute x / rms
-      FPType z = compute_div_fingerprint(
-          x, rms, div_p_lookup_table, div_q_lookup_table);
+      FPType z = compute_div_fingerprint(x, rms, div_p_lookup_table,
+                                         div_q_lookup_table);
       output_ptr[i * norm_size + k] = z;
     }
   }
@@ -87,14 +83,9 @@ bool KNRMSNormOp::fingerprint(void) {
         reinterpret_cast<yirage::type::FPType *>(dmm->fp_base_ptr[gpu_id] +
                                                  output_tensors[0].fp_offset);
     compute_rms_norm_fingerprint<<<num_blocks, num_threads_per_blk>>>(
-        input_fp_ptr,
-        output_fp_ptr,
-        dmm->div_p_lookup_table,
-        dmm->div_q_lookup_table,
-        dmm->sqrt_p_lookup_table,
-        dmm->sqrt_q_lookup_table,
-        num_samples,
-        normalized_size);
+        input_fp_ptr, output_fp_ptr, dmm->div_p_lookup_table,
+        dmm->div_q_lookup_table, dmm->sqrt_p_lookup_table,
+        dmm->sqrt_q_lookup_table, num_samples, normalized_size);
     checkCUDA(cudaDeviceSynchronize());
   }
   return true;

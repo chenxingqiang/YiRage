@@ -26,7 +26,7 @@ namespace backend {
 
 /**
  * @brief Huawei Ascend NPU/GPU backend
- * 
+ *
  * Supports Ascend 910, 910B, 310P and future generations
  * Uses CANN (Compute Architecture for Neural Networks) runtime
  */
@@ -73,15 +73,14 @@ public:
 
 private:
   bool check_ascend_availability();
-  int detect_device_type();  // 910, 910B, 310P, etc.
+  int detect_device_type(); // 910, 910B, 310P, etc.
 
   bool is_available_;
   int current_device_;
-  int device_type_;  // 910=0, 910B=1, 310P=2, etc.
+  int device_type_; // 910=0, 910B=1, 310P=2, etc.
 };
 
 } // namespace backend
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_ASCEND_ENABLED
-

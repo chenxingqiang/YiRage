@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "backend/cpu_backend.h"
@@ -49,7 +48,7 @@ public:
 
 private:
   bool check_mkl_availability();
-  
+
   bool mkl_available_;
   std::string mkl_version_;
 };
@@ -58,4 +57,3 @@ private:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_MKL_ENABLED
-

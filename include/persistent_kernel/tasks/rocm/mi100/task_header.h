@@ -43,7 +43,7 @@ constexpr int MI100_BLOCK_SIZE = 256;
 constexpr int MI100_WAVEFRONT_SIZE = 64;
 constexpr int MI100_LDS_KB = 64;
 
-constexpr const char* MI100_KERNEL_SOURCE = R"(
+constexpr const char *MI100_KERNEL_SOURCE = R"(
 // =============================================================================
 // AMD MI100 Optimized HIP Kernels (CDNA1)
 // 120 CUs, 64KB LDS, 32x32x8 MFMA
@@ -328,7 +328,7 @@ __global__ void softmax_mi100(
 }
 )";
 
-}  // namespace mi100
-}  // namespace rocm
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mi100
+} // namespace rocm
+} // namespace persistent_kernel
+} // namespace yirage

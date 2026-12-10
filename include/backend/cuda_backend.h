@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "backend/backend_interface.h"
@@ -87,4 +86,3 @@ private:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDA_ENABLED
-

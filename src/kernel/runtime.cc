@@ -51,19 +51,11 @@ struct Dim3Comparator {
 };
 
 void dfs_create_events_add_tasks(
-    int depth,
-    int const my_gpu_id,
-    std::vector<int> const &event_dims,
-    int3 const input_map,
-    int3 const output_map,
-    dim3 const consumer_grid_dim,
-    dim3 const producer_grid_dim,
-    dim3 consumer_lo_bid,
-    dim3 consumer_hi_bid,
-    dim3 producer_lo_bid,
-    dim3 producer_hi_bid,
-    std::vector<EventDesc> &all_events,
-    std::vector<FullTaskDesc> &all_tasks,
+    int depth, int const my_gpu_id, std::vector<int> const &event_dims,
+    int3 const input_map, int3 const output_map, dim3 const consumer_grid_dim,
+    dim3 const producer_grid_dim, dim3 consumer_lo_bid, dim3 consumer_hi_bid,
+    dim3 producer_lo_bid, dim3 producer_hi_bid,
+    std::vector<EventDesc> &all_events, std::vector<FullTaskDesc> &all_tasks,
     std::vector<FullTaskDesc> const &cur_op_tasks,
     std::map<dim3, TaskId, Dim3Comparator> const &pre_task_map,
     std::map<dim3, TaskId, Dim3Comparator> &cur_task_map) {
@@ -138,32 +130,18 @@ void dfs_create_events_add_tasks(
         new_producer_lo_bid.z = i * factor;
         new_producer_hi_bid.z = (i + 1) * factor;
       }
-      dfs_create_events_add_tasks(depth + 1,
-                                  my_gpu_id,
-                                  event_dims,
-                                  input_map,
-                                  output_map,
-                                  consumer_grid_dim,
-                                  producer_grid_dim,
-                                  new_consumer_lo_bid,
-                                  new_consumer_hi_bid,
-                                  new_producer_lo_bid,
-                                  new_producer_hi_bid,
-                                  all_events,
-                                  all_tasks,
-                                  cur_op_tasks,
-                                  pre_task_map,
-                                  cur_task_map);
+      dfs_create_events_add_tasks(
+          depth + 1, my_gpu_id, event_dims, input_map, output_map,
+          consumer_grid_dim, producer_grid_dim, new_consumer_lo_bid,
+          new_consumer_hi_bid, new_producer_lo_bid, new_producer_hi_bid,
+          all_events, all_tasks, cur_op_tasks, pre_task_map, cur_task_map);
     }
   }
 }
 
 void register_mugraph(
-    yirage::kernel::Graph const &graph,
-    int num_gpus,
-    int my_gpu_id,
-    std::vector<FullTaskDesc> &all_tasks,
-    std::vector<EventDesc> &all_events,
+    yirage::kernel::Graph const &graph, int num_gpus, int my_gpu_id,
+    std::vector<FullTaskDesc> &all_tasks, std::vector<EventDesc> &all_events,
     std::vector<TaskId> &first_tasks,
     std::map<kernel::KNOperator *, std::map<dim3, TaskId, Dim3Comparator>>
         &all_task_maps,
@@ -299,7 +277,7 @@ void register_mugraph(
         }   // for bid.y
       }     // for bid.x
       // (zepeng) The for loop to transfer strided tensor using nvshmem (hacky)
-      int for_loop = input_ops[0]->dtensor.dim[0];  
+      int for_loop = input_ops[0]->dtensor.dim[0];
       for (bid.x = 0; bid.x < bgraph.grid_dim.x; bid.x++) {
         for (bid.y = 0; bid.y < bgraph.grid_dim.y; bid.y++) {
           for (bid.z = 0; bid.z < bgraph.grid_dim.z; bid.z++) {
@@ -496,10 +474,8 @@ void register_mugraph(
                                   bgraph.grid_dim,         /*consumer_hi_bid*/
                                   dim3(0, 0, 0),           /*producer_lo_bid*/
                                   pre_op->bgraph.grid_dim, /*producer_hi_bid*/
-                                  all_events,
-                                  all_tasks,
-                                  tasks,        /*cur_op_tasks*/
-                                  pre_task_map, /*pre_task_map*/
+                                  all_events, all_tasks, tasks, /*cur_op_tasks*/
+                                  pre_task_map,                 /*pre_task_map*/
                                   cur_task_map /*cur_task_map)*/);
     }
     pre_output_ops = output_ops;
@@ -528,8 +504,7 @@ void register_mugraph(
         is_nvshmem_event = true;
       }
       for (size_t t = all_events[e].first_task_id;
-           t < all_events[e].last_task_id;
-           t++) {
+           t < all_events[e].last_task_id; t++) {
         all_tasks[t].dependent_event =
             get_event_id(my_gpu_id, e, is_nvshmem_event /*nvshmem_event*/);
       }
@@ -571,7 +546,7 @@ bool sanity_check(yirage::kernel::Graph const &graph,
         // These events counts are manually adjusted. Each task of nvshmem cpy
         // will update BS times of event counter, not just once.
         if (desc.task_type == runtime::TASK_NVSHMEM_COPY) {
-            event_counts[event_pos] -= desc.inputs[0].dim[0] - 1;
+          event_counts[event_pos] -= desc.inputs[0].dim[0] - 1;
         }
         assert(event_counts[event_pos] > 0);
         event_counts[event_pos]--;
@@ -600,9 +575,7 @@ bool sanity_check(yirage::kernel::Graph const &graph,
 }
 
 TaskGraphResult print_task_graph(
-    yirage::kernel::Graph const &graph,
-    int num_gpus,
-    int my_gpu_id,
+    yirage::kernel::Graph const &graph, int num_gpus, int my_gpu_id,
     std::vector<FullTaskDesc> const &all_tasks,
     std::vector<EventDesc> const &all_events,
     std::vector<TaskId> const &first_tasks,
@@ -759,89 +732,89 @@ TaskGraphResult print_task_graph(
   for (auto const &iter : io_configs) {
     IODesc desc = iter.second;
     switch (desc.type) {
-      case IODesc::TorchTensor: {
-        code.e("char *$ = (char*)($);", desc.name, desc.torch_data_ptr);
+    case IODesc::TorchTensor: {
+      code.e("char *$ = (char*)($);", desc.name, desc.torch_data_ptr);
+      if (use_json_format) {
+        code.e("all_tensors[\"$\"] = $;", desc.name, desc.name);
+      }
+      break;
+    }
+    case IODesc::FusedTorchTensor: {
+      for (auto const &sdesc : desc.sub_descs) {
+        code.e("char *$ = (char*)($);", sdesc.name, sdesc.torch_data_ptr);
         if (use_json_format) {
-          code.e("all_tensors[\"$\"] = $;", desc.name, desc.name);
+          code.e("all_tensors[\"$\"] = $;", sdesc.name, sdesc.name);
         }
-        break;
       }
-      case IODesc::FusedTorchTensor: {
-        for (auto const &sdesc : desc.sub_descs) {
-          code.e("char *$ = (char*)($);", sdesc.name, sdesc.torch_data_ptr);
-          if (use_json_format) {
-            code.e("all_tensors[\"$\"] = $;", sdesc.name, sdesc.name);
-          }
-        }
-        break;
+      break;
+    }
+    case IODesc::CUDAMallocTensor: {
+      code.e("void *$;", desc.name);
+      size_t size = yirage::type::get_datatype_size(
+          static_cast<type::DataType>(desc.tensor.data_type));
+      for (int i = 0; i < desc.tensor.num_dims; i++) {
+        size *= desc.tensor.dim[i];
       }
-      case IODesc::CUDAMallocTensor: {
-        code.e("void *$;", desc.name);
-        size_t size = yirage::type::get_datatype_size(
-            static_cast<type::DataType>(desc.tensor.data_type));
-        for (int i = 0; i < desc.tensor.num_dims; i++) {
-          size *= desc.tensor.dim[i];
-        }
-        code.e("CUDA_CHECK(cudaMalloc(&$, $));", desc.name, size);
-        if (use_json_format) {
-          code.e("all_tensors[\"$\"] = $;", desc.name, desc.name);
-        }
-        break;
+      code.e("CUDA_CHECK(cudaMalloc(&$, $));", desc.name, size);
+      if (use_json_format) {
+        code.e("all_tensors[\"$\"] = $;", desc.name, desc.name);
       }
-      case IODesc::NVSHMEMMallocTensor: {
-        size_t size = yirage::type::get_datatype_size(
-            static_cast<type::DataType>(desc.tensor.data_type));
-        for (int i = 0; i < desc.tensor.num_dims; i++) {
-          size *= desc.tensor.dim[i];
-        }
-        code.e("void *$ = nvshmem_malloc($);", desc.name, size);
-        code.e("assert($ != nullptr);", desc.name);
-        if (use_json_format) {
-          code.e("all_tensors[\"$\"] = $;", desc.name, desc.name);
-        }
-        break;
+      break;
+    }
+    case IODesc::NVSHMEMMallocTensor: {
+      size_t size = yirage::type::get_datatype_size(
+          static_cast<type::DataType>(desc.tensor.data_type));
+      for (int i = 0; i < desc.tensor.num_dims; i++) {
+        size *= desc.tensor.dim[i];
       }
-      case IODesc::ShuffledTorchTensor: {
-        code.e("char *$;", desc.name);
-        size_t size = yirage::type::get_datatype_size(
-            static_cast<type::DataType>(desc.tensor.data_type));
-        for (int i = 0; i < desc.tensor.num_dims; i++) {
-          size *= desc.tensor.dim[i];
-        }
-        code.e("CUDA_CHECK(cudaMalloc(&$, $));", desc.name, size);
+      code.e("void *$ = nvshmem_malloc($);", desc.name, size);
+      code.e("assert($ != nullptr);", desc.name);
+      if (use_json_format) {
+        code.e("all_tensors[\"$\"] = $;", desc.name, desc.name);
+      }
+      break;
+    }
+    case IODesc::ShuffledTorchTensor: {
+      code.e("char *$;", desc.name);
+      size_t size = yirage::type::get_datatype_size(
+          static_cast<type::DataType>(desc.tensor.data_type));
+      for (int i = 0; i < desc.tensor.num_dims; i++) {
+        size *= desc.tensor.dim[i];
+      }
+      code.e("CUDA_CHECK(cudaMalloc(&$, $));", desc.name, size);
 
-        size_t bytes_per_row = size / desc.tensor.dim[0];
-        size_t bytes_per_group = 0;
-        std::vector<size_t> bytes_per_tensor;
-        for (int i = 0; i < desc.sub_descs.size(); i++) {
-          bytes_per_group +=
-              bytes_per_row * desc.sub_descs[i].tensor.dim[0] / desc.num_groups;
-          bytes_per_tensor.push_back(bytes_per_row *
-                                     desc.sub_descs[i].tensor.dim[0] /
-                                     desc.num_groups);
-        }
-        size_t start_addr_offset = 0;
-        for (int i = 0; i < desc.sub_descs.size(); i++) {
-          code.e("CUDA_CHECK(cudaMemcpy2DAsync(reinterpret_cast<void *>($ + $), $, "
-                 "reinterpret_cast<const void *>($), $, $, $, "
-                 "cudaMemcpyDeviceToDevice));",
-                 desc.name,         /*dst address*/
-                 start_addr_offset, /*dst bytes offset between each copy*/
-                 bytes_per_group,   /*dst bytes offset between each copy*/
-                 desc.sub_descs[i].torch_data_ptr, /*src address*/
-                 bytes_per_tensor[i], /*src bytes offset between each copy*/
-                 bytes_per_tensor[i], /*width*/
-                 desc.num_groups      /*height*/
-          );
-          start_addr_offset += bytes_per_tensor[i];
-        }
-        if (use_json_format) {
-          code.e("all_tensors[\"$\"] = $;", desc.name, desc.name);
-        }
-        break;
+      size_t bytes_per_row = size / desc.tensor.dim[0];
+      size_t bytes_per_group = 0;
+      std::vector<size_t> bytes_per_tensor;
+      for (int i = 0; i < desc.sub_descs.size(); i++) {
+        bytes_per_group +=
+            bytes_per_row * desc.sub_descs[i].tensor.dim[0] / desc.num_groups;
+        bytes_per_tensor.push_back(
+            bytes_per_row * desc.sub_descs[i].tensor.dim[0] / desc.num_groups);
       }
-      default:
-        assert(false);
+      size_t start_addr_offset = 0;
+      for (int i = 0; i < desc.sub_descs.size(); i++) {
+        code.e(
+            "CUDA_CHECK(cudaMemcpy2DAsync(reinterpret_cast<void *>($ + $), $, "
+            "reinterpret_cast<const void *>($), $, $, $, "
+            "cudaMemcpyDeviceToDevice));",
+            desc.name,         /*dst address*/
+            start_addr_offset, /*dst bytes offset between each copy*/
+            bytes_per_group,   /*dst bytes offset between each copy*/
+            desc.sub_descs[i].torch_data_ptr, /*src address*/
+            bytes_per_tensor[i], /*src bytes offset between each copy*/
+            bytes_per_tensor[i], /*width*/
+            desc.num_groups      /*height*/
+        );
+        start_addr_offset += bytes_per_tensor[i];
+      }
+      if (use_json_format) {
+        code.e("all_tensors[\"$\"] = $;", desc.name, desc.name);
+      }
+      break;
+    }
+    default:
+      assert(false);
     }
   }
   json json_task_graph = {
@@ -958,22 +931,19 @@ TaskGraphResult print_task_graph(
                     block_size * bid.z * io_desc.tensor.stride[input_map.z];
               }
               tgbody.e("TensorDesc input$;", 0);
-              tgbody.e("input$.base_ptr = static_cast<char*>($) + $;",
-                       0,
+              tgbody.e("input$.base_ptr = static_cast<char*>($) + $;", 0,
                        io_desc.name,
                        offset *
                            type::get_datatype_size(static_cast<type::DataType>(
                                io_desc.tensor.data_type)));
               tgbody.e("input$.num_dims = $;", 0, task_desc.inputs[0].num_dims);
-              tgbody.e(
-                  "input$.data_type = $;", 0, task_desc.inputs[0].data_type);
+              tgbody.e("input$.data_type = $;", 0,
+                       task_desc.inputs[0].data_type);
               json json_dims = json::array(), json_strides = json::array();
               for (int d = 0; d < task_desc.inputs[0].num_dims; d++) {
-                tgbody.e(
-                    "input$.dim[$] = $;", 0, d, task_desc.inputs[0].dim[d]);
-                tgbody.e("input$.stride[$] = $;",
-                         0,
-                         d,
+                tgbody.e("input$.dim[$] = $;", 0, d,
+                         task_desc.inputs[0].dim[d]);
+                tgbody.e("input$.stride[$] = $;", 0, d,
                          task_desc.inputs[0].stride[d]);
                 json_dims.push_back(task_desc.inputs[0].dim[d]);
                 json_strides.push_back(task_desc.inputs[0].stride[d]);
@@ -1011,24 +981,21 @@ TaskGraphResult print_task_graph(
                     block_size * bid.z * io_desc.tensor.stride[output_map.z];
               }
               tgbody.e("TensorDesc output$;", 0);
-              tgbody.e("output$.base_ptr = static_cast<char*>($) + $;",
-                       0,
+              tgbody.e("output$.base_ptr = static_cast<char*>($) + $;", 0,
                        io_desc.name,
                        offset *
                            type::get_datatype_size(static_cast<type::DataType>(
                                io_desc.tensor.data_type)));
-              tgbody.e(
-                  "output$.num_dims = $;", 0, task_desc.outputs[0].num_dims);
-              tgbody.e(
-                  "output$.data_type = $;", 0, task_desc.outputs[0].data_type);
+              tgbody.e("output$.num_dims = $;", 0,
+                       task_desc.outputs[0].num_dims);
+              tgbody.e("output$.data_type = $;", 0,
+                       task_desc.outputs[0].data_type);
               json_dims = json::array();
               json_strides = json::array();
               for (int d = 0; d < task_desc.outputs[0].num_dims; d++) {
-                tgbody.e(
-                    "output$.dim[$] = $;", 0, d, task_desc.outputs[0].dim[d]);
-                tgbody.e("output$.stride[$] = $;",
-                         0,
-                         d,
+                tgbody.e("output$.dim[$] = $;", 0, d,
+                         task_desc.outputs[0].dim[d]);
+                tgbody.e("output$.stride[$] = $;", 0, d,
                          task_desc.outputs[0].stride[d]);
                 json_dims.push_back(task_desc.outputs[0].dim[d]);
                 json_strides.push_back(task_desc.outputs[0].stride[d]);
@@ -1053,14 +1020,12 @@ TaskGraphResult print_task_graph(
     }         // if task_type == TASK_ALLREDUCE
 
     for (int i = 0;
-         i < bgraph.grid_dim.x * bgraph.grid_dim.y * bgraph.grid_dim.z;
-         i++) {
+         i < bgraph.grid_dim.x * bgraph.grid_dim.y * bgraph.grid_dim.z; i++) {
       FullTaskDesc task_desc = all_tasks[task_pos];
       assert(task_desc.task_type == task_type || task_type == TASK_ALLREDUCE);
       // find current task in grid_dim
       for (int j = 0;
-           j < bgraph.grid_dim.x * bgraph.grid_dim.y * bgraph.grid_dim.z;
-           j++) {
+           j < bgraph.grid_dim.x * bgraph.grid_dim.y * bgraph.grid_dim.z; j++) {
         bid.x = j / (bgraph.grid_dim.y * bgraph.grid_dim.z);
         bid.y =
             (j % (bgraph.grid_dim.y * bgraph.grid_dim.z)) / bgraph.grid_dim.z;
@@ -1173,8 +1138,7 @@ TaskGraphResult print_task_graph(
                 fused_dim_off_subtensor * sub_desc.tensor.stride[input_map.z];
           }
           tgbody.e("TensorDesc input$;", i);
-          tgbody.e("input$.base_ptr = static_cast<char*>($) + $;",
-                   i,
+          tgbody.e("input$.base_ptr = static_cast<char*>($) + $;", i,
                    sub_desc.name,
                    offset * type::get_datatype_size(static_cast<type::DataType>(
                                 sub_desc.tensor.data_type)));
@@ -1215,8 +1179,7 @@ TaskGraphResult print_task_graph(
             offset += block_size * bid.z * io_desc.tensor.stride[input_map.z];
           }
           tgbody.e("TensorDesc input$;", i);
-          tgbody.e("input$.base_ptr = static_cast<char*>($) + $;",
-                   i,
+          tgbody.e("input$.base_ptr = static_cast<char*>($) + $;", i,
                    io_desc.name,
                    offset * type::get_datatype_size(static_cast<type::DataType>(
                                 io_desc.tensor.data_type)));
@@ -1226,8 +1189,8 @@ TaskGraphResult print_task_graph(
           json json_strides = json::array();
           for (int d = 0; d < task_desc.inputs[i].num_dims; d++) {
             tgbody.e("input$.dim[$] = $;", i, d, task_desc.inputs[i].dim[d]);
-            tgbody.e(
-                "input$.stride[$] = $;", i, d, task_desc.inputs[i].stride[d]);
+            tgbody.e("input$.stride[$] = $;", i, d,
+                     task_desc.inputs[i].stride[d]);
             json_dims.push_back(task_desc.inputs[i].dim[d]);
             json_strides.push_back(task_desc.inputs[i].stride[d]);
           }
@@ -1264,8 +1227,7 @@ TaskGraphResult print_task_graph(
         }
 
         tgbody.e("TensorDesc output$;", i);
-        tgbody.e("output$.base_ptr = static_cast<char*>($) + $;",
-                 i,
+        tgbody.e("output$.base_ptr = static_cast<char*>($) + $;", i,
                  io_desc.name,
                  offset * type::get_datatype_size(static_cast<type::DataType>(
                               io_desc.tensor.data_type)));
@@ -1275,8 +1237,8 @@ TaskGraphResult print_task_graph(
         json json_strides = json::array();
         for (int d = 0; d < task_desc.outputs[i].num_dims; d++) {
           tgbody.e("output$.dim[$] = $;", i, d, task_desc.outputs[i].dim[d]);
-          tgbody.e(
-              "output$.stride[$] = $;", i, d, task_desc.outputs[i].stride[d]);
+          tgbody.e("output$.stride[$] = $;", i, d,
+                   task_desc.outputs[i].stride[d]);
           json_dims.push_back(task_desc.outputs[i].dim[d]);
           json_strides.push_back(task_desc.outputs[i].stride[d]);
         }
@@ -1301,9 +1263,7 @@ TaskGraphResult print_task_graph(
   for (auto const &event : all_events) {
     tgbody.e(
         "all_events.push_back(EventDesc(static_cast<EventType>($), $, $, $));",
-        event.event_type,
-        event.num_triggers,
-        event.first_task_id,
+        event.event_type, event.num_triggers, event.first_task_id,
         event.last_task_id);
     json_task_graph["all_events"].push_back(
         json{{"event_type", event.event_type},
@@ -1393,9 +1353,7 @@ TaskGraphResult print_task_graph(
       std::string cond = first_task ? "if" : "else if";
       assert(task_type_to_name.find(task.first) != task_type_to_name.end());
       code.e("$ (task_desc->task_type == $ && task_desc->variant_id == $) {",
-             cond,
-             task_type_to_name[task.first],
-             variant_id);
+             cond, task_type_to_name[task.first], variant_id);
       code.e("$", task.second[variant_id]);
       code.e("}");
       first_task = false;
@@ -1427,24 +1385,11 @@ TaskGraphResult Graph::generate_task_graph(int _num_gpus, int _my_gpu_id) {
   all_events.push_back(e);
   FullTaskDesc t(TASK_TERMINATE, 0 /*variant_id*/);
   all_tasks.push_back(t);
-  register_mugraph(*this,
-                   num_gpus,
-                   my_gpu_id,
-                   all_tasks,
-                   all_events,
-                   first_tasks,
-                   all_task_maps,
-                   task_config);
+  register_mugraph(*this, num_gpus, my_gpu_id, all_tasks, all_events,
+                   first_tasks, all_task_maps, task_config);
   assert(sanity_check(*this, all_tasks, all_events, first_tasks));
-  return print_task_graph(*this,
-                          num_gpus,
-                          my_gpu_id,
-                          all_tasks,
-                          all_events,
-                          first_tasks,
-                          all_task_maps,
-                          task_config,
-                          io_config,
+  return print_task_graph(*this, num_gpus, my_gpu_id, all_tasks, all_events,
+                          first_tasks, all_task_maps, task_config, io_config,
                           true /*use_json_format*/);
 }
 
@@ -1452,10 +1397,8 @@ TaskGraphResult Graph::generate_task_graph(int _num_gpus, int _my_gpu_id) {
 
 namespace runtime {
 
-IODesc::IODesc(IOType _type,
-               std::string _name,
-               yirage::kernel::DTensor const &_tensor,
-               void *_torch_data_ptr)
+IODesc::IODesc(IOType _type, std::string _name,
+               yirage::kernel::DTensor const &_tensor, void *_torch_data_ptr)
     : type(_type), name(_name), torch_data_ptr(_torch_data_ptr) {
   tensor.num_dims = _tensor.num_dims;
   tensor.data_type = _tensor.data_type;

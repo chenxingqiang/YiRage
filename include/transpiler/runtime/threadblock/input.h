@@ -14,12 +14,14 @@
 
 #pragma once
 
+#ifndef YIRAGE_BACKEND_MACA_ENABLED
 #include "cute/arch/cluster_sm100.hpp"
 #include "cute/arch/cluster_sm90.hpp"
 #include "cutlass/gemm/collective/builders/sm100_common.inl"
 #include "cutlass/gemm/collective/builders/sm90_common.inl"
 #include "cutlass/gemm/gemm.h"
 #include "cutlass/pipeline/pipeline.hpp"
+#endif
 #include "utils.h"
 #include <cstdint>
 #include <cute/layout.hpp>
@@ -28,8 +30,7 @@ using namespace cute;
 
 namespace tb {
 
-template <class InputLayout>
-class InputDim01Swapper {
+template <class InputLayout> class InputDim01Swapper {
   CUTE_STATIC_ASSERT_V(rank(InputLayout{}) == _2{});
 
   using A0 = decltype(get<0>(shape(InputLayout{})));
@@ -50,7 +51,7 @@ public:
   using Numel = decltype(cute::size(DstLayout{}));
 
   static __device__ __forceinline__ void
-      run(T *__restrict__ dst, T const *__restrict__ src, int thread_idx) {
+  run(T *__restrict__ dst, T const *__restrict__ src, int thread_idx) {
     constexpr auto numel = Numel{};
     auto dst_layout = DstLayout{};
     auto src_layout = SrcLayout{};
@@ -71,8 +72,7 @@ public:
 //
 // This class returns such a mapping. It takes a coordinate in the "chunk space"
 // and converts it to a coordinate in the "original space".
-template <class InputLayout, int CHUNK_SIZE>
-class GetChunkedCoord2Coord {
+template <class InputLayout, int CHUNK_SIZE> class GetChunkedCoord2Coord {
   using InputShape = decltype(shape(InputLayout{}));
   static constexpr int INNERMOST_DIM_SIZE = get<0>(InputShape{}).value;
   static constexpr int INNERMOST_DIM_NUM_CHUNKS =
@@ -102,7 +102,7 @@ public:
   static constexpr int NUM_CHUNKS = size(SrcChunkedCoord2Coord{}).value;
 
   static __device__ __forceinline__ void
-      run(T *__restrict__ dst, T const *__restrict__ src, int thread_idx) {
+  run(T *__restrict__ dst, T const *__restrict__ src, int thread_idx) {
     auto src_layout = SrcLayout{};
     auto dst_layout = DstLayout{};
     auto src_chunked_coord2coord = SrcChunkedCoord2Coord{};
@@ -132,7 +132,7 @@ public:
   static constexpr int NUM_CHUNKS = size(SrcChunkedCoord2Coord{}).value;
 
   static __device__ __forceinline__ void
-      run(T *__restrict__ dst, T const *__restrict__ src, int thread_idx) {
+  run(T *__restrict__ dst, T const *__restrict__ src, int thread_idx) {
     auto src_layout = SrcLayout{};
     auto dst_layout = DstLayout{};
     auto src_chunked_coord2coord = SrcChunkedCoord2Coord{};
@@ -147,22 +147,25 @@ public:
       uint32_t dst_addr =
           dst_base_addr +
           dst_layout(dst_chunked_coord2coord(chunk_idx)) * sizeof(T);
+#ifdef YIRAGE_BACKEND_MACA_ENABLED
+      // mxcc: cp.async PTX ('l' constraint) is unsupported; use sync 128-bit
+      // copy.
+      T const *src_ptr = src + src_layout(src_chunked_coord2coord(chunk_idx));
+      T *dst_ptr = dst + dst_layout(dst_chunked_coord2coord(chunk_idx));
+      *reinterpret_cast<uint128_t *>(dst_ptr) =
+          *reinterpret_cast<uint128_t const *>(src_ptr);
+#else
       asm volatile(
           "cp.async.cg.shared.global.L2::128B [%0], [%1], 16;" ::"r"(dst_addr),
           "l"(src_addr));
+#endif
     }
   }
 };
 
-template <typename T,
-          class DstLayout,
-          class SrcLayout,
-          class TMA,
-          // class MainloopPipeline,
-          // class PipelineState,
-          class HopperAsyncPipeline,
-          bool MInput,
-          int K_ITER>
+#ifndef YIRAGE_BACKEND_MACA_ENABLED
+template <typename T, class DstLayout, class SrcLayout, class TMA,
+          class HopperAsyncPipeline, bool MInput, int K_ITER>
 class InputTMAAsyncCopy {
 public:
   using CTA_TILER =
@@ -172,17 +175,14 @@ public:
   using DstMNKLayout = DstLayout;
   using SmemLayoutAtom =
       decltype(cutlass::gemm::collective::detail::ss_smem_selector<
-               GmmaMajor,
-               half_t,
-               decltype(get<0>(DstMNKLayout{})),
+               GmmaMajor, half_t, decltype(get<0>(DstMNKLayout{})),
                decltype(get<1>(DstMNKLayout{}))>());
 
   // A, B, X, Y, Z, Stage
-  using DstPipeLayout =
-      decltype(tile_to_shape(SmemLayoutAtom{},
-                             make_shape(shape<0>(DstMNKLayout{}),
-                                        shape<1>(DstMNKLayout{}),
-                                        Int<HopperAsyncPipeline::Stage>{})));
+  using DstPipeLayout = decltype(tile_to_shape(
+      SmemLayoutAtom{},
+      make_shape(shape<0>(DstMNKLayout{}), shape<1>(DstMNKLayout{}),
+                 Int<HopperAsyncPipeline::Stage>{})));
 
   static constexpr int tmaTransactionBytes =
       sizeof(T) * size(DstPipeLayout{}) / HopperAsyncPipeline::Stage;
@@ -192,35 +192,25 @@ public:
   }
 
   template <int SrcLayoutSize>
-  static __device__ auto
-      make_coord_runtime(int imapx_a, int imapy_a, int imapz_a) {
+  static __device__ auto make_coord_runtime(int imapx_a, int imapy_a,
+                                            int imapz_a) {
     if constexpr (SrcLayoutSize == 6) {
-      return make_coord(_,
-                        _,
-                        imapx_a >= 0 ? blockIdx.x : 0,
+      return make_coord(_, _, imapx_a >= 0 ? blockIdx.x : 0,
                         imapy_a >= 0 ? blockIdx.y : 0,
-                        imapz_a >= 0 ? blockIdx.z : 0,
-                        _);
+                        imapz_a >= 0 ? blockIdx.z : 0, _);
     } else if constexpr (SrcLayoutSize == 7) {
-      return make_coord(_,
-                        _,
-                        _,
-                        imapx_a >= 0 ? blockIdx.x : 0,
+      return make_coord(_, _, _, imapx_a >= 0 ? blockIdx.x : 0,
                         imapy_a >= 0 ? blockIdx.y : 0,
-                        imapz_a >= 0 ? blockIdx.z : 0,
-                        _);
+                        imapz_a >= 0 ? blockIdx.z : 0, _);
     } else {
       static_assert(SrcLayoutSize == 6 || SrcLayoutSize == 7,
                     "Unsupported layout size");
     }
   }
 
-  static __device__ __forceinline__ void run(TMA const &tma_a,
-                                             T *dst_a,
-                                             int imapx_a,
-                                             int imapy_a,
-                                             int imapz_a,
-                                             int k_tile_iter,
+  static __device__ __forceinline__ void run(TMA const &tma_a, T *dst_a,
+                                             int imapx_a, int imapy_a,
+                                             int imapz_a, int k_tile_iter,
                                              HopperAsyncPipeline &pipeline) {
     if (lane_id() == 0) {
       Tensor mA = tma_a.get_tma_tensor(shape(SrcLayout{}));
@@ -245,8 +235,7 @@ public:
       Tensor tAsAX = group_modes<0, rank(tAsA) - 1>(tAsA);
 
       auto [tma_barrier, write_stage] = pipeline.producer_acquire();
-      copy(tma_a.with(*tma_barrier),
-           tAgAX(_, k_tile_iter),
+      copy(tma_a.with(*tma_barrier), tAgAX(_, k_tile_iter),
            tAsAX(_, write_stage));
       pipeline.producer_advance();
     }
@@ -254,16 +243,9 @@ public:
 };
 
 // Blackwell
-template <typename T,
-          class DstLayout,
-          class SrcLayout,
-          class TMA,
-          class BlackwellAsyncPipeline,
-          bool MInput,
-          int K_ITER,
-          class TiledMMA_,
-          class Mma_Tiler_,
-          class ClusterShape_MNK_>
+template <typename T, class DstLayout, class SrcLayout, class TMA,
+          class BlackwellAsyncPipeline, bool MInput, int K_ITER,
+          class TiledMMA_, class Mma_Tiler_, class ClusterShape_MNK_>
 class InputTMAAsyncCopy_Blackwell {
 
   using TiledMMA = TiledMMA_;
@@ -275,21 +257,19 @@ class InputTMAAsyncCopy_Blackwell {
 
   using SmemLayoutAtom =
       decltype(cutlass::gemm::collective::detail::sm100_smem_selector<
-               UMMAMajor,
-               T,
-               std::conditional_t<MInput,
-                                  decltype(get<0>(Mma_Tiler{})),
+               UMMAMajor, T,
+               std::conditional_t<MInput, decltype(get<0>(Mma_Tiler{})),
                                   decltype(get<1>(Mma_Tiler{}))>,
                decltype(get<2>(Mma_Tiler{}))>());
 
-  using DstMNKLayout = std::conditional_t<
-      MInput,
-      decltype(partition_shape_A(
-          TiledMMA{},
-          make_shape(shape<0>(Mma_Tiler{}), shape<2>(Mma_Tiler{})))),
-      decltype(partition_shape_B(
-          TiledMMA{},
-          make_shape(shape<1>(Mma_Tiler{}), shape<2>(Mma_Tiler{}))))>;
+  using DstMNKLayout =
+      std::conditional_t<MInput,
+                         decltype(partition_shape_A(
+                             TiledMMA{}, make_shape(shape<0>(Mma_Tiler{}),
+                                                    shape<2>(Mma_Tiler{})))),
+                         decltype(partition_shape_B(
+                             TiledMMA{}, make_shape(shape<1>(Mma_Tiler{}),
+                                                    shape<2>(Mma_Tiler{}))))>;
 
   using DstPipeLayout = decltype(UMMA::tile_to_mma_shape(
       SmemLayoutAtom{},
@@ -302,12 +282,10 @@ public:
   }
 
   static __device__ __forceinline__ void
-      run(TMA const &tma_a,
-          T *dst_smem, // SMEM destination address
-          TiledMMA const &tiled_mma,
-          Mma_Tiler const &mma_tiler,
-          int k_iter,
-          BlackwellAsyncPipeline &pipeline) {
+  run(TMA const &tma_a,
+      T *dst_smem, // SMEM destination address
+      TiledMMA const &tiled_mma, Mma_Tiler const &mma_tiler, int k_iter,
+      BlackwellAsyncPipeline &pipeline) {
 
     if (lane_id() == 0) {
       Tensor mA = tma_a.get_tma_tensor(shape(SrcLayout{}));
@@ -325,15 +303,11 @@ public:
       decltype(auto) gA = [&]() {
         if constexpr (MInput) {
           return local_tile(
-              mA,
-              mma_tiler,
-              mma_coord,
+              mA, mma_tiler, mma_coord,
               Step<_1, X, _1>{}); // (MmaTile_M, MmaTile_K, Tiles_K)
         } else {
           return local_tile(
-              mA,
-              mma_tiler,
-              mma_coord,
+              mA, mma_tiler, mma_coord,
               Step<X, _1, _1>{}); // (MmaTile_M, MmaTile_K, Tiles_K)
         }
       }();
@@ -385,13 +359,14 @@ public:
 
       auto [tma_barrier, write_stage] = pipeline.producer_acquire();
 
-      copy(tma_a.with(*tma_barrier, tma_mcast_mask),
-           tAgAX(_, k_iter),
+      copy(tma_a.with(*tma_barrier, tma_mcast_mask), tAgAX(_, k_iter),
            tAsAX(_, write_stage));
 
       pipeline.producer_advance();
     }
   }
 };
+
+#endif // YIRAGE_BACKEND_MACA_ENABLED
 
 } // namespace tb

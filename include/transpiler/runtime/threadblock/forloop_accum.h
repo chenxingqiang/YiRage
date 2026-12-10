@@ -22,7 +22,10 @@ public:
     uint128_t *accum_128 = reinterpret_cast<uint128_t *>(accum);
     for (int elem_idx = thread_idx; elem_idx < NUM_ELEMS / GROUP_SIZE;
          elem_idx += NUM_THREADS) {
-      accum_128[elem_idx] = 0ul;
+      unsigned long long *chunk =
+          reinterpret_cast<unsigned long long *>(&accum_128[elem_idx]);
+      chunk[0] = 0ULL;
+      chunk[1] = 0ULL;
     }
   }
 };
@@ -49,7 +52,7 @@ public:
 
   // TODO(intlsy) Use half2
   static __device__ __forceinline__ void
-      run(T *__restrict__ accum, T const *__restrict__ src, int thread_idx) {
+  run(T *__restrict__ accum, T const *__restrict__ src, int thread_idx) {
     constexpr auto numel = Numel{};
     auto accum_layout = AccumLayout{};
     auto src_layout = SrcLayout{};
@@ -59,10 +62,7 @@ public:
   }
 };
 
-template <typename T,
-          class AccumLayout,
-          class SrcLayout,
-          class RescaleLayout,
+template <typename T, class AccumLayout, class SrcLayout, class RescaleLayout,
           int NUM_THREADS>
 class ForloopAccumRescaleKernel {
 public:
@@ -99,7 +99,7 @@ public:
   CUTE_STATIC_ASSERT_V(Numel{} == size(SrcLayout{}));
 
   static __device__ __forceinline__ void
-      run(T *__restrict__ accum, T const *__restrict__ src, int thread_idx) {
+  run(T *__restrict__ accum, T const *__restrict__ src, int thread_idx) {
     constexpr auto numel = Numel{};
     auto accum_layout = AccumLayout{};
     auto src_layout = SrcLayout{};

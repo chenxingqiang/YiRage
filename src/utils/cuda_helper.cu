@@ -20,14 +20,14 @@ namespace utils {
 
 cudaDataType_t to_cuda_datatype(yirage::type::DataType type) {
   switch (type) {
-    case yirage::type::DT_FLOAT16:
-      return CUDA_R_16F;
-    case yirage::type::DT_FLOAT32:
-      return CUDA_R_32F;
-    case yirage::type::DT_DOUBLE:
-      return CUDA_R_64F;
-    default:
-      assert(false && "Unspoorted cuda data type");
+  case yirage::type::DT_FLOAT16:
+    return CUDA_R_16F;
+  case yirage::type::DT_FLOAT32:
+    return CUDA_R_32F;
+  case yirage::type::DT_DOUBLE:
+    return CUDA_R_64F;
+  default:
+    assert(false && "Unspoorted cuda data type");
   }
   return CUDA_R_16F;
 }

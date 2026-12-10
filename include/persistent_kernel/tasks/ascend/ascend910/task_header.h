@@ -43,7 +43,7 @@ constexpr int ASCEND910_AI_CORES = 32;
 constexpr int ASCEND910_L1_KB = 256;
 constexpr int ASCEND910_CUBE_SIZE = 16;
 
-constexpr const char* ASCEND910_KERNEL_SOURCE = R"(
+constexpr const char *ASCEND910_KERNEL_SOURCE = R"(
 // =============================================================================
 // Ascend 910 Optimized Kernels (TBE/CANN)
 // First training chip - 32 AI Cores, 256KB L1, FP32 Cube
@@ -392,7 +392,7 @@ extern "C" __global__ __aicore__ void silu_mul_910(GM_ADDR gate, GM_ADDR up,
 }
 )";
 
-}  // namespace ascend910
-}  // namespace ascend
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace ascend910
+} // namespace ascend
+} // namespace persistent_kernel
+} // namespace yirage

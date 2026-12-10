@@ -44,30 +44,28 @@ public:
   bool initialize(SearchConfig const &config) override;
 
   std::vector<CandidateConfig>
-      generate_candidates(kernel::Graph const &graph) override;
+  generate_candidates(kernel::Graph const &graph) override;
 
   float evaluate_candidate(CandidateConfig &candidate,
                            kernel::Graph const &graph) override;
 
   kernel::KernelConfig *
-      select_best_config(std::vector<CandidateConfig> &candidates) override;
+  select_best_config(std::vector<CandidateConfig> &candidates) override;
 
   std::unique_ptr<kernel::KernelConfig>
-      optimize(kernel::Graph const &graph) override;
+  optimize(kernel::Graph const &graph) override;
 
-  type::BackendType get_backend_type() const override {
-    return type::BT_MPS;
-  }
+  type::BackendType get_backend_type() const override { return type::BT_MPS; }
 
   std::string get_statistics() const override;
 
 private:
   int gpu_family_;
   int gpu_cores_;
-  
+
   // Adaptive search state
   bool adaptive_search_enabled_ = true;
-  
+
   // Profile-guided optimization
   static MPSProfiler profiler_;
   bool use_profiler_ = true;
@@ -88,8 +86,8 @@ private:
    * @param k K dimension
    * @return Vector of (tile_m, tile_n, tile_k) tuples
    */
-  std::vector<std::tuple<int, int, int>>
-      generate_tile_configs(int m, int n, int k);
+  std::vector<std::tuple<int, int, int>> generate_tile_configs(int m, int n,
+                                                               int k);
 
   /**
    * @brief Generate memory access pattern candidates
@@ -126,7 +124,7 @@ private:
    * @return true if valid
    */
   bool is_valid_config(kernel::mps::MPSKernelConfig const &config);
-  
+
   /**
    * @brief Generate adaptive candidates based on average characteristics
    * @param graph Kernel graph
@@ -137,16 +135,16 @@ private:
    * @return Vector of refined candidate configurations
    */
   std::vector<CandidateConfig>
-      generate_adaptive_candidates_simple(kernel::Graph const &graph,
-                                          int avg_tg, int avg_tm, 
-                                          int avg_tn, int avg_tk);
-  
+  generate_adaptive_candidates_simple(kernel::Graph const &graph, int avg_tg,
+                                      int avg_tm, int avg_tn, int avg_tk);
+
   /**
    * @brief Apply M3+ Dynamic Caching optimizations
    * @param config Kernel configuration to optimize
    * @return Optimization bonus score
    */
-  float apply_dynamic_caching_optimization(kernel::mps::MPSKernelConfig const &config);
+  float apply_dynamic_caching_optimization(
+      kernel::mps::MPSKernelConfig const &config);
 };
 
 } // namespace search

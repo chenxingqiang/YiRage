@@ -27,7 +27,7 @@ namespace yirage {
 namespace persistent_kernel {
 namespace mps {
 
-constexpr const char* SOFTMAX_KERNEL_SOURCE = R"(
+constexpr const char *SOFTMAX_KERNEL_SOURCE = R"(
 // Row-wise softmax with numerical stability
 // Each threadgroup handles one row
 kernel void softmax_kernel(
@@ -219,6 +219,6 @@ kernel void log_softmax_kernel(
 }
 )";
 
-}  // namespace mps
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace mps
+} // namespace persistent_kernel
+} // namespace yirage

@@ -1,60 +1,541 @@
 # AGENTS.md
 
-## YiRage 无限优化闭环（Infinite Optimization Loop）
+## YiRage 无限优化闭环（Infinite Optimization Loop）— **RuntimeFusion × MetaX MACA**
+
+> **当前主目标（2026-07-27）**：以 **RuntimeFusion（RF）** 将搜索期 **FusionPlan** 裁成可调度的 **FusionCapsule**，嵌入 vLLM / SGLang：引擎保留连续批处理、PagedAttention、RadixAttention 与总调度权；YiRage 在 serving **每一步**按引擎 meta **弹性选择/编排**融合块。这是「引擎原生协同」的工业路径，**不是**把整网烤进独占 MegaKernel 的编译霸权。MACA 真卡与 CUDA 执行能力仍是**支撑轨**。
+
+> **当前主后端**：Loop **默认合并闸门**为 **CPU**（`YIRAGE_BACKEND=cpu` + real torch / `yirage.core`）验证 **逻辑与功能链路**（[G6](#设计目标价值评价锚点)）；CUDA / MetaX MACA / 其它真卡仅在 **目标环境** 做 parity 与 bench（见 [G6 验证阶梯](#g6-验证阶梯cpu-优先--目标环境真卡)）。CPU 闭环历史见文末 [历史归档](#历史归档cpu-无限优化闭环)。MACA↔CUDA 能力矩阵见 [CUDA 对标（支撑轨）](#cuda-对标优化目标与能力矩阵)。
+
+> **概念切断（强制）**：对外叙事与新 Loop **禁止**以 Mirage / MPK / µGraph 作为产品身份。遗留符号（`mugraph`、`MuGraphStore`、`PersistentKernel` 类名等）按 [Legacy 对照表](#概念对照legacy--yirage-标准) 视为实现别名，符号大改名另开 Chore，不阻塞 S1。
+
+> **历史北极星（2026-07-08，已降级为支撑）**：MACA 算子/搜索/融合逐项对标 CUDA。R0–R26 已闭合离线 Qwen3 PK 脚手架；旧 R27 offline latency 归档降级。S0 起主轨为 RuntimeFusion。
 
 本仓库的持续改进**没有终止条件**。每一轮闭环的目标不是「做完就停」，而是：**感知现状 → 选定瓶颈 → 最小落地 → 用证据验证 → 把结论写回文档与契约 → 进入下一轮**。Cloud Agent 与人类协作者都应把 `AGENTS.md` 当作活文档，每轮验证通过后更新本节或下方 Gotchas。
 
 **不要**为此闭环新增独立编排脚本（例如一键跑完全部阶段的 orchestrator），除非用户明确要求。闭环由 Agent 按层执行现有脚本与测试，并把经验沉淀进文档。
 
+## Agent Development Protocol（Mandatory）
+
+> Cloud Agent 与人类协作者均须遵守。与 [Serving 验证禁令](#serving-验证禁令严禁2026-07-27-起永久有效)、[Agent 行为性价比审查](#agent-行为性价比审查每步必做)、[Loop 真实价值判断](#loop-真实价值判断每轮必写) 冲突时，**本协议优先**。
+
+### Core principles
+
+| # | Principle | Requirement |
+|---|-----------|-------------|
+| 1 | **Test-Driven Development (TDD)** | Write tests first, then code. Requirements must be verifiable before implementation lands. |
+| 2 | **Phased development** | Work strictly in **Design → Development → Testing → Verification**. Each phase has a clear objective; do not blur phases. |
+| 3 | **Design-first precision** | The Design phase must be detailed and unambiguous. Do not arbitrarily change Design decisions in later phases; any change needs explicit justification and **human confirmation**. |
+| 4 | **Minimal change** | Verification-phase edits must be minimal and targeted—fix what tests expose, not broad refactors. |
+| 5 | **Production-targeted development** | See [Production standards](#production-standards) below. |
+| 6 | **Real-environment validation** | Validate on the actual target system or a strictly identical environment. Cloud CPU green **does not** substitute GPU/MACA Serving gates. |
+| 7 | **Minimize file creation** | **Modify, don't create.** New files are last resort; require clear architectural justification and **human approval** before adding. |
+| 8 | **Lean documentation** | No superfluous summary reports. After feature completion, update **`README.md`** for user-facing changes; update **`AGENTS.md`** for agent protocol, gates, and loop notes. |
+| 9 | **Pre-modification review** | Before any change, review existing code, tests, and docs. Changes must be minimal, necessary, and applied to existing artifacts where possible. |
+| 10 | **Human approval gate** | Critical design choices, scope changes, new files, and merge-to-main require review and approval by the human programmer unless the user explicitly delegates. |
+| 11 | **Collaborative iteration** | Iterate Design → Development → Testing → Verification → Refinement with the human; declare the current phase in PR notes or conversation when material. |
+
+### Production standards
+
+- **English-only artifacts**: Code, comments, commit messages, and documentation added or modified by Agent must be clear, professional **English** (existing non-English user docs may stay; do not expand Chinese in new agent-authored artifacts unless the user asks).
+- **No mocking / simulation for core logic**: Do not use mocks, stubs, or simulated engines for Serving/RF **verification** paths. Real PyTorch (`TorchEngineModel`), real `vllm` when testing vLLM hooks, and MetaX VM for MACA are required. Legacy offline modules (e.g. `engine_stub.py`) must not be re-wired into cert or pytest.
+- **Production-ready focus**: Every change must be concise, maintainable, and suitable for production integration—not throwaway demos, smoke scripts, or contract-only shortcuts.
+
+### Phase checklist (Agent)
+
+```
+Design       → Requirements clear; test plan drafted; human approves design before coding.
+Development  → Implement to approved design; unit/integration tests written per TDD.
+Testing      → Run tests; report failures; no silent edits during test execution.
+Verification → Minimal fixes from test evidence; human sign-off before merge.
+Refinement   → Update README.md (user-facing) + AGENTS.md (protocol/loop notes); commit per phase.
+```
+
+### Explicit prohibitions (Serving / RF)
+
+These reinforce item 5–6 and [Serving 验证禁令](#serving-验证禁令严禁2026-07-27-起永久有效):
+
+- No `demo/serving/*smoke*.py`, `--contract-only`, or NumPy stub cert paths.
+- No mock vLLM layers or torch fallbacks posing as RuntimeFusion parity.
+- No new verification files when extending `tests/python/test_runtime_fusion_s*.py` suffices.
+
+### 概念对照（Legacy → YiRage 标准）
+
+| 维度 | 遗留概念（Legacy，勿作对外身份） | **YiRage 标准概念** | 工业界语义对齐 |
+|------|----------------------------------|---------------------|----------------|
+| **搜索产物** | µGraph / MuGraph / `MuGraphStore` | **FusionPlan** | 优化后的局部子图执行计划（Execution Plan） |
+| **服务单元** | MegaKernel / MPK / 「一层烤死的 PK」 | **FusionCapsule** | 引擎侧可调度的动态融合粒度（Fused Block） |
+| **运行时** | Mirage-style Persistent MegaKernel 霸占 | **RuntimeFusion（RF）** | 引擎内嵌的动态选择与编排（Dynamic Fusion Runtime） |
+| **图层级（文档用语）** | KN Graph / TB Graph | **Device Graph / Tile Graph** | 设备级与 Tile 级算子抽象（代码符号可暂留 `KN*`/`TB*`） |
+| **执行战术（非产品身份）** | `PersistentKernel` worker/scheduler | Capsule 的可选 launch backend | 持久化 worker 只是实现手段之一 |
+
+**一句话关系**：
+
+```text
+引擎调度 (vLLM / SGLang)
+    ↓ meta（block_table / radix hit / batch / SM 预算）
+RuntimeFusion.step(...)
+    ↓ 本步选择 0..N 个边界可变的
+FusionCapsule+   ← 可降级回引擎原生算子
+    ↑ 来自搜索期缓存的
+FusionPlan 库    ← superoptimize / profile / shape-bucket cache
+```
+
+**与「编译霸权」的刻意对立**：FusionPlan 是搜索期方案，不是整网死刑判决；Capsule 边界可随 step 伸缩；RF 把调度权交还引擎，只拥有**融合身份**。
+
+### 核心冲突与设计抉择（必读）
+
+| 侧 | 假设 | 冲突点 |
+|----|------|--------|
+| **vLLM / SGLang** | 算子级流式调度 + 显存碎片化（`block_table` / Radix 前缀缓存） | 需要细粒度抢占、动态 KV、辅助算子（Sampler、NCCL、Vision）可随时 launch |
+| **错误路径（已废弃）** | 整图/大图烤进独占持久化内核 | 与连续批处理、Radix、辅助流冲突；重复「编译霸权」 |
+| **RuntimeFusion（正道）** | 弹性融合：按 meta 选 Capsule | 须定义 Capsule ABI、最小 `step` 钩子、meta 桥与 SM 预算 |
+
+**结论**：禁止「替换单个 Attention 算子」冒充完成；采用 **Block/Layer-level Override + RF**：
+1. 在 `vllm/model_executor/models/{qwen2,llama}.py`（或 SGLang 等价 model）覆盖可融合区间，而不是只改 `layers/` 内孤立 Linear。
+2. 搜索/构图得到 **FusionPlan**；裁成 **FusionCapsule**（首刀：单层 MLP）。`forward`/`RF.step` 按本步 meta 决定是否启用该 Capsule。
+3. KV / 调度元数据经 meta 缓冲实时注入；需要 Attention Capsule 时须支持 `block_table` / indptr **非连续寻址**（S4）。
+4. Capsule launch 的 SM 占用可配置，给 Sampler / NCCL / 多模态留辅助流（S5）。
+5. Radix：拓扑不必烤死；按 cache-hit meta **跳过或收缩** Capsule 工作集（S6）。
+
+**建议切入点（硬约束）**：S1 交付 **第一个可被 RF 选中的 MLP FusionCapsule + 最小 `step` 钩子**（RMSNorm + Gated-Linear；**PagedAttention 仍留引擎**）。脚手架可复用实现细节：`demo/qwen3/demo_chat.py`、`demo/maca/qwen3_pk_*.py`、`qwen_kernel_utils.superoptimize_mlp_*`——但叙事与 API 外壳须挂在 FusionCapsule / RF 下，不得宣传为 MegaKernel/MPK。
+
 ### 核心原则
 
 | 原则 | 含义 |
 |------|------|
-| **先测后优** | 没有基准与正确性证据，不改 Pass / `cpu_call` / 搜索空间 |
-| **同后端评估** | Search、profile、cache、execute 必须在同一 `backend` 上完成（见 [docs/HARDWARE_OPTIMIZATION.md](docs/HARDWARE_OPTIMIZATION.md)） |
-| **瓶颈驱动** | 优先修「契约缺口 / 静默错误 / 搜索探索了但执行不支持」类问题，再追求微基准 |
-| **最小改动** | 每轮只解决本轮策略选定的 1～2 个瓶颈，避免无关重构 |
-| **验证通过再沉淀** | 测试与 bench JSON 通过后再更新 `cpu_support_matrix.yaml`、`AGENTS.md`、设计 doc |
-| **框架对齐** | 借鉴 PyTorch / TensorFlow 的 CPU 分层思想：原语委托 host BLAS（MKL/oneDNN），图级做融合与内存/布局优化；**不**在 µGraph 里重造 GEMM 微内核 |
-| **执行前价值闸门** | 每轮进入「策略 → 落地」前，必须对照框架目标判断本轮改动是否值得做（见下节）；性能向改动需有 bench / `eval_optimization_value` 证据 |
+| **Serving / RF 优先于离线 demo** | 新 Loop 须闭合 [RuntimeFusion 能力矩阵](#runtimefusion-能力矩阵对标-vllmsglang) 的一行；纯 offline demo 美化 **降级** |
+| **弹性融合先于全图独占** | 未打通「引擎调度 + MLP Capsule + `RF.step`」前，禁止全模型单一内核替换 |
+| **融合身份 ≠ 调度权** | Capsule/RF 拥有融合；vLLM/SGLang 拥有批处理与 KV 池 |
+| **先测后优** | 没有正确性与可复现 serving/RF **pytest（real torch）**，不改 Capsule ABI / meta / SM 配额 |
+| **同后端评估** | Search/profile/execute 与 serving 插件须在同一 `backend` 完成 |
+| **瓶颈驱动** | 优先：Capsule + `step` 钩子 → 层覆盖 → meta/`block_table` → SM → Radix |
+| **最小改动** | 每轮 1～2 个瓶颈；复用现有搜索/执行实现作 legacy backend；禁止平行重写 runtime |
+| **文档先于符号大挪移** | S0/S1 完成品牌与概念切断；`MuGraphStore` 等改名另开 Chore |
+| **验证通过再沉淀** | RF/serving pytest 或 e2e demo 通过后再更新 `AGENTS.md` |
+| **执行前价值闸门** | 每轮对照 [Serving 分阶](#serving-loop-分阶路线-s0sn) 与四轮自问 |
+| **Loop 真实价值判断** | 每轮策略前按 [设计目标](#设计目标价值评价锚点) 判定 **做/不做/降级**；合并后写入 [轮次笔记](#当前轮次笔记serving--maca由-agent-持续追加) 的 **价值** 字段 |
+| **行为性价比** | 禁止 stub 插件 / torch 回退 / **NumPy stub smoke** 冒充 RuntimeFusion |
+
+### Agent 行为性价比审查（每步必做）
+
+Cloud Agent 在**每一步**行动前须自问并写入 PR / 本轮笔记（可 1 句话）：
+
+| 维度 | 问题 |
+|------|------|
+| **目标对齐** | 本步是否直接闭合当前 Serving 策略卡片（S{n}）的主瓶颈，且服务 [设计目标 G1–G7](#设计目标价值评价锚点)？ |
+| **正式 vs 回退** | 是否在绕开根因（stub 插件、整层 torch 回退、用「烤死 MegaKernel」冒充 RF）？ |
+| **功能闭合** | 是否推进 **G7** 一条 e2e 功能链（或明确段落/基础设施/拒绝零散堆砌）？ |
+| **证据** | 是否有 **G6 CPU** RF pytest（real torch / `yirage.core`）或 **G7** 链路 demo？真卡/MetaX 仅作目标环境补充 |
+| **机会成本** | 是否更应打通 Capsule/`step`/meta/SM，而非 offline 抛光或 legacy 大改名？ |
+
+**结论为「性价比不足」或「属于回退」时**：停止落地，回到策略层重选 backlog；不得为凑 Loop 合并 PR。
+
+### Loop 真实价值判断（每轮必写）
+
+每一轮 Loop（Serving **S{n}** / MACA **R{n}**）在 **策略层写代码之前** 须完成一次 **真实价值判断**，并在 **PR 描述** 与 **合并后的轮次笔记** 中各写 **1～3 句话**。
+
+**核心要求**：价值 **必须围绕 [设计目标](#设计目标价值评价锚点) 评价**——先回答「本轮推进了哪条设计目标、哪一行 RF/MACA 矩阵」，再给出四档结论；**禁止**仅用「pytest 绿了 / bench 跑了 / 文档写了」代替设计对齐。
+
+#### 设计目标（价值评价锚点）
+
+价值判断的**唯一参照系**是 YiRage 产品/design 目标，而非孤立性能数字或提交量。
+
+| # | 设计目标 | 一句话检验 |
+|---|----------|------------|
+| **G1** | **引擎原生协同** | 是否让 vLLM/SGLang **保留**调度、PagedAttention、Radix、连续批处理，RF **只**编排 FusionCapsule？ |
+| **G2** | **弹性融合（非编译霸权）** | 是否增强「按 step meta 选择/跳过/收缩 Capsule」，而非整网/MegaKernel/MPK 独占？ |
+| **G3** | **FusionPlan → Capsule → RF.step 链路** | 是否闭合搜索期 Plan 裁成 Capsule、经 `RF.step` 在 serving 路径可验证地执行？ |
+| **G4** | **Capsule 边界与 meta 桥** | 是否推进 MLP/decoder 片段 Capsule、KV/`block_table`、Radix hit、SM 预算等 **meta 打针**？ |
+| **G5** | **正确性先于吞吐** | 是否有 Capsule/RF **numerical parity** 证据，再谈 latency/speedup？ |
+| **G6** | **CPU 优先验证逻辑与功能链路** | 是否先在 **CPU**（`YIRAGE_BACKEND=cpu` + real torch / `yirage.core`）闭合逻辑、API、功能链路？CUDA/MACA/其它真卡留到 **目标环境**再验，不阻塞 CPU 轮合并 |
+| **G7** | **完整功能闭合（非零散堆砌）** | 是否闭合一条 **端到端可跑通** 的功能链（明确输入→经过 RF/Plan/Capsule/引擎协同→可观测输出），而非仅 registry/命名/单点 helper/归档 JSON？ |
+
+**反模式（默认低价值-拒绝）**：单 Attention 替换、offline demo 抛光、Mirage/MPK/µGraph 对外叙事、孤立 beat cuBLAS/mcPytorch、**registry/命名/FAST_PATH 闭合**、**无 e2e 链路的单测堆砌**、stub/torch 回退冒充 RF。
+
+#### 何时写
+
+| 时机 | 写什么 |
+|------|--------|
+| **策略前（闸门）** | 勾选 **G1–G7** 中本轮主服务项；判定 **做 / 不做 / 降级**；**G7**：本轮闭合哪条功能链，或明确仅为下一链路的阻塞项 |
+| **PR 描述** | 「价值判断」：**设计目标对齐（Gx）** + 四档结论 + 1 条证据 |
+| **合并后进化** | 轮次笔记必填 **价值** 字段（见下方模板） |
+
+#### 价值结论（四档，必选其一）
+
+四档结论 **必须** 能追溯到上表 **G1–G7**（主轨至少 **G1+G3 或 G4** 之一，且说明 **G7** 功能链闭合程度；**G6** 为默认验证阶梯）。
+
+| 结论 | 含义（相对设计目标） | 合并门槛 |
+|------|----------------------|----------|
+| **高价值** | 直接推进 **G1–G5** 并闭合 RF 矩阵一行；且 **G7** 有一条可演示的 e2e 功能链（非单点/registry） | 矩阵 **CPU** 验证 + **G7 功能链** pytest/demo 全绿 |
+| **中价值** | 为 **G3/G4/G5/G6/G7** 建立可回归基线或解除下一档主瓶颈；**G7** 仅闭合链路中的 **一段**（须在笔记写明「部分闭合」与下一段 backlog） | cert pytest 或 archive JSON + **功能链段落说明** |
+| **低价值-拒绝** | 不服务 **G1–G7**；**G7 反模式**（零散 registry/命名/单测无链路）；或跳过 **G6** 用真卡冒充 | **不得合并** |
+| **支撑轨** | 用户点名或编译/ABI **阻塞** Serving 的 **CUDA/MACA** 专项（**不等同于 G6**） | CPU 契约 pytest 绿 + **目标环境**（MetaX/NVIDIA）真卡 smoke；纯 CPU 不得宣称 GPU parity |
+
+#### 策略卡片 + 轮次笔记模板（必填字段）
+
+```text
+价值：<高价值|中价值|低价值-拒绝|支撑轨> — <一句话结论>
+设计目标：<G1–G7 编号 + 如何推进/不推进>
+功能闭合：<G7 — 本轮闭合的 e2e 功能链名 + 输入→输出；或「部分闭合：…」/「仅基础设施，不宣称 G7」>
+矩阵：<RuntimeFusion 能力矩阵 或 MACA 矩阵 哪一行>
+理由：<为何服务设计目标；为何不是零散堆砌>
+证据：<pytest / e2e demo / cert stage；真卡仅当已在目标环境跑过>
+拒绝项：<未做且违背设计目标的工作；无则写「无」>
+```
+
+**示例（Serving S27，围绕设计目标）**：
+
+```text
+价值：中价值 — decode-step bench 验证 G3/G5/G6；G7 部分闭合。
+设计目标：G3（Plan→Capsule 在 q_len=1 可测）、G5（parity 先于 speedup）、G6（CPU）。
+功能闭合：部分闭合 — 「HF prefill → 单步 decode（native vs RF MLP）→ logits parity」；未闭合多步 generation / vLLM 插件全链（G1）。
+矩阵：yirage_cpu MLP Capsule 执行（partial S14）。
+证据：test_runtime_fusion_s27_qwen_decode_bench.py；serving_qwen_decode_bench.py --quick（parity_ok）。
+拒绝项：MLP-only 微 bench — 若只做 timing 无 parity 链，违反 G7，留 S30。
+```
+
+**示例（Serving S29，围绕设计目标）**：
+
+```text
+价值：中价值 — tier archive 服务 G3：为 FusionPlan 搜索 tier（seed_verify vs full_tb_ray）提供选型证据。
+设计目标：G3（Plan 搜索成本可见）；不直接推进 G1/G2 引擎嵌入。
+功能闭合：仅基础设施 — archive/CI 选型 JSON；不宣称 G7 功能完成；链 E 段落闭合留 S30+。
+矩阵：FusionPlan 搜索/缓存（partial）；nightly 量化 full_tb_ray 成本 ~500×。
+理由：设计目标要求 Plan 可缓存、可按 tier 选型；非 latency 优化轮。
+证据：make test-serving-search-tier-nightly-profile；compare_ok JSON。
+拒绝项：decode nightly artifact — 属 G5/G7 延伸，留 S30。
+```
+
+#### G6 验证阶梯（CPU 优先 → 目标环境真卡）
+
+```text
+1. CPU（默认合并闸门）：逻辑 + 功能链路 — real torch、`yirage.core`（若触及）、RF pytest / e2e demo
+2. 目标环境（后置、按需）：CUDA / MetaX MACA / 其它卡 — 同 seed 图 parity、融合 bench、mxcc 等
+3. 禁止：无 CPU 逻辑/链路证据 → 用 Cloud CPU 绿或单次真卡 smoke 宣称 MACA/CUDA parity 完成
+```
+
+**示例（MACA 支撑轮，G6 + 支撑轨分工）**：
+
+```text
+价值：支撑轨 — mxcc 编译闭合，Serving 在 MetaX 可跑 Capsule。
+设计目标：G6 已在 CPU 完成 API/搜索契约；本轮在目标环境补 MACA 执行证据（非替代 G6）。
+矩阵：MACA 能力矩阵「构建/transpiler」行。
+证据：pytest test_maca_config（CPU）+ MetaX VM demo_maca_superopt_test（目标环境）。
+拒绝项：仅改文档不跑 MetaX — 不得合并 parity 项。
+```
+
+#### G7 功能闭合检验（完整功能 vs 零散堆砌）
+
+**G7 问的是**：用户/引擎能否感知到一条 **跑通的功能**，而不是仓库里多了几个名字或单测。
+
+| 闭合程度 | 含义 | 典型证据 | 能否宣称 G7 完成 |
+|----------|------|----------|------------------|
+| **全链闭合** | 输入→引擎 meta（若有）→ RF.step → Capsule 执行 → 输出可对照 | `demo/serving/qwen05b_cpu_e2e.py`、`vllm_mlp_e2e.py`、`test_runtime_fusion_s11_*` | 是 |
+| **段落闭合** | 链路中 **一段** 端到端可跑（如单步 decode、单层 MLP RF） | S27 decode bench、S14 yirage_core e2e | **部分闭合**（笔记须写下一段） |
+| **基础设施** | API/搜索/归档/契约 only | archive JSON、registry 键、config 单测 | **否**（不得写「功能完成」） |
+| **零散堆砌（拒绝）** | 命名/FAST_PATH/矩阵 tier 无 runnable 链 | 仅 `kn_*_batch2_fast` parity | **低价值-拒绝** |
+
+**功能链命名（策略卡片必填其一）**：
+
+```text
+链 A — MLP Capsule 最小链：tensor in → RF.step → MlpFusionCapsule → tensor out（test_runtime_fusion_s1）
+链 B — HF Qwen decode 单步：prefill KV → next_token → RF MLP layers → logits parity（S27）
+链 C — vLLM 插件全链：engine forward → layer override → RF.step → parity（S11）
+链 D — SGLang ForwardBatch 全链：batch meta → hook → RF.step（S12）
+链 E — Plan 搜索可执行：seed graph → superoptimize → execute vs reference（S14/S19）
+```
+
+**合并闸门（G7）**：
+
+- **高价值**轮：须新增或加粗一条 **全链或段落闭合** 证据（e2e demo 或等价 pytest 含输入/输出断言）。
+- **中价值**轮：须写明 **部分闭合** 哪一段、下一段 backlog 是什么；**禁止**用 archive/registry  alone 冒充 G7。
+- **验证轮**（仅 registry/命名）：降级为 **低价值-拒绝**，除非用户显式要求 Chore。
+
+#### 与行为性价比审查的关系
+
+- **行为性价比**：逐步行动是否绕开根因（每步 1 句话）。
+- **真实价值判断**：**整轮**是否服务 **G1–G7 设计目标**（策略前 + PR + 笔记）；**G7** 防止「绿单测但无功能链」。
+- 二者任一为「不足/拒绝」→ 停止落地或降级 backlog。
 
 ### 执行前闸门：框架目标与优化价值（每轮必做）
 
-**在勾选检查清单第 2 步「策略」、写代码之前**，Agent 必须先完成本闸门；若结论为「价值不足」，改选 backlog 中更高优先级项，**不得**为凑 Loop 而做低价值微优化。
+**在勾选检查清单第 2 步「策略」、写代码之前**，Agent 必须先完成本闸门；若结论为「价值不足」，改选更高优先级 backlog。
 
-#### YiRage CPU 框架目标（对齐 PyTorch / TensorFlow 分工）
+#### YiRage 框架目标（RuntimeFusion 主轨 + MACA 支撑轨）
 
-| 层级 | PyTorch 参考 | TensorFlow / oneDNN 参考 | YiRage CPU 对应 |
-|------|----------------|---------------------------|-----------------|
-| **原语** | `ATen` → MKL/OpenBLAS；孤立 `matmul` 不自定义微内核 | oneDNN / Eigen 算子库 | P0：`cpu_matmul` / `torch.matmul`；`cpu_rms_matmul` 语义快路径 |
-| **图级** | TorchScript / Inductor 融合、算子调度 | XLA / Grappler 融合、布局与 buffer 复用 | µGraph search：融合、tiling、TB customized、减内存流量 |
-| **执行** | 线程池 + OpenMP 与 BLAS 协同 | 线程亲和、NCHW/NHWC 布局选择 | `get_cpu_search_config()`、TB interpreter、同 backend profile |
-| **验证** | 数值与 reference 对齐 | 图等价 + 回归 | `ProbabilisticVerifier` + `runtime_verify_mugraph` vs torch |
+| 层级 | 工业参考 | YiRage 对应 | 本阶段重点 |
+|------|----------|-------------|------------|
+| **Serving 调度** | vLLM / SGLang | 引擎侧；RF 只消费 meta | S2+ 层覆盖 |
+| **RuntimeFusion** | Dynamic fusion runtime | `RF.step(meta) → Capsule*` | S1 最小钩子 |
+| **FusionCapsule** | Fused block | MLP Capsule（首刀）；后续 decoder 片段 | S1 |
+| **FusionPlan** | Execution plan | `superoptimize` 产物 + cache（legacy: mugraph） | 搜索/复用 |
+| **Device / Tile Graph** | 设备与 tile 抽象 | 代码暂留 KN/TB；文档用新名 | 实现层 |
+| **原语** | cuBLAS / mcPytorch | `.cu` / `.maca`；不重造孤立 GEMM | 仅阻塞时修 |
+| **验证** | generate 数值 + 吞吐 | Capsule vs eager；RF pytest | **G6：CPU 逻辑/链路优先**；真卡后置 |
 
-**借鉴要点（非照搬实现）**：
+**借鉴要点**：
 
-- **原语下沉、融合上浮**：与 PyTorch/TF 一样，重计算 GEMM/conv 交给成熟 BLAS/DNN；YiRage 的搜索价值在**图结构**（例如 rms_norm+matmul 融合、forloop epilogue），而非 beat `torch.matmul` 的单算子微基准。
-- **同机同后端评判**：只在目标 CPU 上与 documented MKL 基线比较融合收益（见 [docs/HARDWARE_OPTIMIZATION.md](docs/HARDWARE_OPTIMIZATION.md)）；跨后端对比不能作为主指标。
-- **布局与内存**：TF/oneDNN 强调 layout 与 buffer 生命周期；YiRage backlog 中的 concat/split/chunk 等应在「减少拷贝 / 对齐融合」语境下排期，而非孤立加 op。
-- **正确性优先于速度**：与框架一致，先契约 tier + value verify，再谈 superoptimize 收益。
+- **调度在外、融合在内**：引擎拥有批处理与 KV；RF 只编排约定 Capsule。
+- **Plan ≠ 死刑**：FusionPlan 可缓存、可按 shape bucket 命中；本步可不选或降级。
+- **meta 打针**：`block_tables` / Radix hit / SM 预算 → RF.step。
+- **SM 非全占**：Capsule launch 预留辅助流。
+- **正确性优先**：先 Capsule/RF numerical parity，再 latency/throughput。
 
 #### 四轮自问（策略卡片必填）
 
-在 PR 描述或本轮笔记中**用 1～2 句话**回答：
+1. **层级**：Serving/RF（Capsule/`step`/meta/SM）还是支撑轨？若仅为 beat 孤立 GEMM、offline 抛光、或 Mirage 式整网烤核 → **拒绝**。
+2. **RF 对标**：闭合 [RuntimeFusion 能力矩阵](#runtimefusion-能力矩阵对标-vllmsglang) 哪一行？是否仍在用 legacy MPK/µGraph 对外叙事？
+3. **路径**：Capsule 边界是否清晰？`RF.step` 是否消费本轮所需 meta？SM 是否预留？
+4. **收益**：Capsule 通路 / 层覆盖 / KV 桥 / SM / Radix / e2e？性能向须写基线（eager 引擎 vs RF）。
+5. **验证入口**：**G6** — `make test-serving-cpu-cert-pytest` / RF e2e demo（CPU 逻辑+功能链路）；GPU/MACA 仅当本轮触及且在 **目标环境** 补跑；**禁止** stub/smoke 冒充完成。
+6. **功能闭合**：**G7** — 本轮闭合哪条功能链（链 A–E 或自定义 input→output）？全链 / 段落 / 基础设施 / 零散堆砌？
+7. **机会成本**：是否挤掉更高优先级的 Capsule/`step` backlog？
+8. **真实价值**：本轮服务 [设计目标 G1–G7](#设计目标价值评价锚点) 哪几条？四档结论？若为 **低价值-拒绝**（不服务 G1–G7 或命中 G7 反模式）→ 改选 backlog，不得开 PR。
 
-1. **层级**：本轮改的是原语层还是图级/搜索层？若原语层，是否因契约缺口/静默错误（必须修）？若仅为 beat MKL 孤立 GEMM → **拒绝或降级**。
-2. **路径**：是否落在 P0→P1→P2 分层（`HARDWARE_OPTIMIZATION.md`）？与当前 matrix tier / `cpu_search_explore_not_supported()` 是否一致？
-3. **收益**：预期收益类型是什么 — 正确性、搜索可探索、融合加速、还是实验路径（MLIR JIT）？性能向须写明对照基线（如 `bench_fused_vs_mkl_baseline --quick`）。
-4. **机会成本**：同一轮是否还有更高优先级 backlog（失败测试、explore 与执行不一致、unsupported 常用 op）？
-
-**性能向轮次**在感知阶段额外跑：
+**性能向轮次**（按后端）：
 
 ```bash
-PYTHONPATH=. python3 scripts/eval_optimization_value.py
-PYTHONPATH=. python3 scripts/bench_fused_vs_mkl_baseline.py --quick --json
+# CUDA / RF hybrid（主轨）
+export YIRAGE_BACKEND=cuda PYTHONPATH=.
+# S1+：pytest tests/python/test_runtime_fusion_s*.py；e2e demo/serving/torch_e2e.py
+
+# MACA 支撑（仅触及 MACA 时）
+export MACA_PATH=/opt/maca
+export LD_LIBRARY_PATH=${MACA_PATH}/lib:${MACA_PATH}/mxgpu_llvm/lib:$LD_LIBRARY_PATH
+export YIRAGE_BACKEND=maca
+PYTHONPATH=. /opt/conda/bin/python3 benchmark/maca_vs_pytorch.py --quick
 ```
 
-若 JSON 显示融合已不慢于 MKL、且本轮仅微调无关热点，**暂停该性能项**，转向契约/搜索 gap。
+若 RF 混合通路未打通，**禁止**用 `maca_vs_pytorch` 冒充本轮主收益。
+
+---
+
+## RuntimeFusion 闭环（主轨，2026-07-27）
+
+### Serving Loop 分阶路线（S0…Sn）
+
+| 阶段 | 目标 | 复用脚手架（实现） | 验证门槛 | 状态 |
+|------|------|--------------------|----------|------|
+| **S0** | 北极星改为 FusionPlan / FusionCapsule / RF；Legacy 对照表；冻结反模式 | 本文档 | 文档评审合入 | **done（本 PR 含）** |
+| **S1** | **第一个可被 RF 选中的 MLP FusionCapsule** + **最小 `RF.step` 钩子** | `python/yirage/serving/` | `pytest tests/python/test_runtime_fusion_s1.py` | **done** |
+| **S2** | vLLM 形 MLP Override：Attention 留引擎；MLP 走 `RF.step` | `layer_override.py` | `test_runtime_fusion_s2_s3.py` | **done** |
+| **S3** | 前 K 层 MLP Capsule 可配置混合 | `hybrid_model.py` | K∈{1,2,4}；`test_runtime_fusion_s2_s3.py` | **done** |
+| **S4** | **PagedAttention meta 桥**（`block_table` → paged_kv_*） | `kv_meta.py`；`RF.step` auto-bridge | `test_runtime_fusion_s4_kv.py` | **done** |
+| **S5** | **SM 预算**与 Sampler/NCCL 共驻 | `sm_budget.py`；`RF.step` 超预算 skip + engine fallback | `test_runtime_fusion_s5_sm.py`；`make test-serving-cpu-cert` | **done** |
+| **S6** | SGLang **Radix**：hit meta → 跳过/收缩 Capsule | `radix_meta.py` | `test_runtime_fusion_s6_radix.py` | **done** |
+| **S7** | 多 Capsule / 大段 Decoder Override | `capsule_orchestration.py`；`split_mlp_capsule.py`；`segment_override.py` | `test_runtime_fusion_s7_multi_capsule.py` | **done** |
+| **S8** | vLLM Qwen2 MLP 插件契约 + segment torch 实测 bench 归档 | `torch_plugin.py`；`vllm_plugin.py`（须安装 vllm） | `test_runtime_fusion_s8_*`；`segment_torch_bench.py` | **done** |
+| **S9** | **SGLang ForwardBatch meta 桥**（`extend_seq_lens` → Radix skip/shrink + KV） | `radix_meta.build_sglang_rf_step_meta` | `test_runtime_fusion_s9_sglang_meta.py` | **done** |
+| **S10** | **SGLang model MLP hook**（ForwardBatch → RF meta + Qwen2 layer hook） | `sglang_plugin.rf_step_meta_from_forward_batch`；`SglangQwen2MlpRfHook` | `test_runtime_fusion_s10_sglang_plugin.py` | **done** |
+| **S11** | **vLLM 全链路 MLP RF e2e**（单层 hook + 多层 hybrid + 可选真实 vllm） | `vllm_e2e.run_torch_vllm_*` / `run_vllm_qwen2_mlp_rf_e2e` | `test_runtime_fusion_s11_vllm_e2e.py`；`vllm_mlp_e2e.py` | **done** |
+| **S12** | **SGLang ForwardBatch 全链路 e2e**（Radix partial/all-hit + KV meta + 可选 sglang） | `sglang_e2e.run_torch_sglang_*` / `run_sglang_qwen2_mlp_rf_e2e` | `test_runtime_fusion_s12_sglang_e2e.py`；`sglang_mlp_e2e.py` | **done** |
+| **S13** | **vLLM PagedAttention 全层 MLP hook** | `vllm_paged_e2e.VllmPagedKvBatchSpec` + `run_torch_vllm_paged_full_layer_e2e` | `test_runtime_fusion_s13_vllm_paged_e2e.py`；`vllm_paged_e2e.py` | **done** |
+| **S14** | **yirage.core MLP capsule 全层 hybrid e2e** | `yirage_core_e2e.run_yirage_core_full_layer_e2e` + `HybridModelOverride(mlp_backend=yirage_cpu)` | `test_runtime_fusion_s14_yirage_core_e2e.py`；`yirage_core_full_e2e.py` | **done** |
+| **S15** | **MACA serving meta + vLLM-metax 插件 tier** | `maca_serving_meta.MacaServingRfSpec` + `vllm_metax_plugin` + `maca_serving_e2e` | `test_runtime_fusion_s15_maca_serving.py`；`maca_serving_e2e.py` | **done** |
+| **S16** | **yirage_maca 全层 capsule + SGLang-metax 对称 tier** | `YirageMacaServingMlpRunner` + `yirage_maca_e2e` + `sglang_metax_plugin` + `sglang_metax_e2e` | `test_runtime_fusion_s16_metax_tiers.py`；`yirage_maca_full_e2e.py`（MetaX VM）；`sglang_metax_e2e.py` | **done** |
+| **S17** | **yirage_maca generation latency 归档 + SGLang-metax 真 fork e2e** | `yirage_maca_generation` decode loop + bench archive + `run_sglang_metax_fork_e2e` | `test_runtime_fusion_s17_maca_generation.py`；`yirage_maca_generation_bench.py` | **done** |
+| **S18** | **generation mcPytorch baseline JSON + SGLang-metax 多层 real fork** | `run_yirage_maca_generation_mcpytorch_baseline_archive` + `run_sglang_metax_multilayer_fork_e2e` | `test_runtime_fusion_s18_maca_baseline.py`；`yirage_maca_generation_bench.py --baseline-json` | **done** |
+| **S19** | **Qwen2-0.5B YiRage CPU superoptimize + coordinator cert tier** | `hf_qwen_cpu_e2e` + `yirage_exec.superoptimize_down_matmul_via_coordinator` + `DistributedSearchCoordinator` | `test_runtime_fusion_s19_yirage_cpu_search.py`；`test_serving_ray_search.py`；`qwen05b_cpu_e2e.py --use-ray` | **done** |
+| **S20** | **Ray cluster coordinator e2e for serving down matmul** | `superoptimize_down_matmul_via_coordinator(use_ray=True)` + `graph.superoptimize(use_ray=True)` blockdim partition | `test_serving_coordinator_ray_e2e.py`；`test_runtime_fusion_s20_coordinator_ray.py` | **done** |
+| **S21** | **Tractable full TB down matmul search (no seed-verify)** | `YIRAGE_SERVING_FULL_TB_SEARCH=1` + capped TB matmul explore | `test_runtime_fusion_s21_full_tb_search.py`；`qwen05b_cpu_e2e.py --full-tb` | **done（本轮）** |
+
+**明确不做什么（反模式）**：
+
+- 对外宣称 YiRage 是 Mirage MPK / µGraph 复刻或对齐。
+- 只换 Attention 单算子却不解决 RF/`step`/meta/SM。
+- 把 S1 做成「不可选择的整层 MegaKernel 独占」，无 `step` 钩子。
+- 未打通 S2 就宣称「已支持 vLLM」。
+- 用整网 torch 回退冒充 RuntimeFusion。
+- 在 S1 阶段做 `MuGraphStore` 等大规模符号重命名 Chore。
+
+### Serving 验证禁令（**严禁**，2026-07-27 起永久有效）
+
+> Cloud Agent 与人类协作者：**不得**再引入下列测试形态；已有项已删除，**禁止回滚或换名复活**。
+
+| 严禁项 | 说明 |
+|--------|------|
+| **`demo/serving/*smoke*.py`** | 任何带 `smoke` 后缀的 Serving demo；能力须写入 `tests/python/test_runtime_fusion_s*.py` |
+| **`--contract-only` / NumPy stub cert** | 无 torch 的「契约-only」cert 分支；`EngineModelStub` + `BACKEND_NUMPY_REF` **不得**作为 cert/pytest 主路径 |
+| **Mock / duck-typed vLLM 层** | 如 `_MockVllmQwen2Layer`；vLLM 路径须真实 `pip install vllm` 或测负路径 `pytest.skip` |
+| **重复验证脚本** | 与 pytest 同义的 one-off demo；仅保留 **`torch_e2e.py`**、**`segment_torch_bench.py`**、**`vllm_mlp_e2e.py`**、**`sglang_mlp_e2e.py`**、**`vllm_paged_e2e.py`**、**`maca_serving_e2e.py`**、**`sglang_metax_e2e.py`**、**`yirage_maca_generation_bench.py`**（实测 e2e/bench），以及可选 **`yirage_superopt_e2e.py`** / **`yirage_core_full_e2e.py`** / **`yirage_maca_full_e2e.py`**（yirage-core/MACA tier） |
+
+**唯一认可的 Serving 验证栈**：
+
+```bash
+make test-serving-cpu-cert-pytest   # S1–S19 real torch pytest
+make test-serving-cpu-cert          # 上式 + torch_e2e + segment_torch_bench
+```
+
+新能力：**先写/扩 pytest**（`TorchEngineModel`、`BACKEND_TORCH`、`tests/python/serving_test_utils.py`），必要时再加 **非 smoke 命名**的 e2e demo；**不得**为凑 stage 数新建 smoke 文件。
+
+- 将旧 R27 offline latency 归档置于 S1–S2 之上。
+
+### RuntimeFusion 能力矩阵（对标 vLLM/SGLang）
+
+| 能力域 | 工业参照 | YiRage 落点（现状） | 真机验证入口（目标） | tier |
+|--------|----------|--------------------|---------------------|------|
+| **FusionPlan 搜索/缓存** | Execution plan + cache | `FusionPlan` API（S1）；存储仍 legacy mugraph | `test_runtime_fusion_s1` plan 契约；cache chore 另开 | partial |
+| **MLP FusionCapsule** | Fused MLP block | `yirage.serving.MlpFusionCapsule`（默认 `backend=torch`；**S14** 全层 `yirage_cpu`） | `test_runtime_fusion_s1.py`；`test_runtime_fusion_s14_yirage_core_e2e.py` | **partial（S1/S14）** |
+| **RF.step 钩子** | Dynamic fusion runtime | `RuntimeFusion.step`（select/skip） | 同上 | **partial（S1）** |
+| **Model 层 Override** | `vllm/.../models/qwen2.py` | `RuntimeFusionMlpLayerOverride` + `TorchDecoderMlpRfHook` | `test_runtime_fusion_s2_s3.py` | **partial（S2）** |
+| **前 K 层混合** | 可配置 fused layers | `HybridModelOverride(max_rf_mlp_layers=K)` | `test_runtime_fusion_s2_s3.py` | **partial（S3）** |
+| **meta / KV 桥** | `block_tables` | `block_tables_to_paged_kv` + `StepMeta.with_paged_kv_bridge` + **S13 全层 hook** | `test_runtime_fusion_s4_kv.py`；`test_runtime_fusion_s13_vllm_paged_e2e.py` | **partial（S4/S13）** |
+| **SM 配额共驻** | 引擎多流 | `resolve_sm_worker_quota` + `RF.step` 超预算 skip | `test_runtime_fusion_s5_sm.py` | **partial（S5）** |
+| **Radix skip** | SGLang RadixAttention | `radix_meta` + `build_sglang_rf_step_meta` + `sglang_plugin` | `test_runtime_fusion_s6_radix.py`；`test_runtime_fusion_s9_sglang_meta.py`；`test_runtime_fusion_s10_sglang_plugin.py` | **partial（S6/S9/S10）** |
+| **SGLang MLP 插件** | SGLang Qwen2 layer hook | `SglangQwen2MlpRfHook`（**须安装 sglang**）；实测 `SglangBatchTorchMlpRfHook` + `sglang_e2e` | `test_runtime_fusion_s10_*`；`test_runtime_fusion_s12_sglang_e2e.py`；`sglang_mlp_e2e.py`；`test_runtime_fusion_s47_*`；`test_runtime_fusion_s48_*`；`test_runtime_fusion_s49_*`；CPU cert job runs s12 `test_sglang_qwen2_mlp_rf_e2e` and s48 native generation on Python 3.12 + `sglang==1.0.0` (separate from the vLLM CPU wheel interpreter; a skip fails that step) | **partial（S10/S12/S47 generation vs torch / S48 native MLP generation / S49 SM-budget skip during generation）** |
+| **多 Capsule 编排** | 大段 fused blocks | `split_mlp_capsule` gate_up→down pipeline + `DecoderSegmentOverride` | `test_runtime_fusion_s7_multi_capsule.py` | **partial（S7）** |
+| **vLLM MLP 插件** | `vllm/.../qwen2.py` hook | `VllmQwen2MlpRfHook`（**须安装 vllm**）；实测 `TorchDecoderMlpRfHook` + `vllm_e2e` | `test_runtime_fusion_s8_*`；`test_runtime_fusion_s11_vllm_e2e.py`；`vllm_mlp_e2e.py` | **partial（S8/S11）** |
+| **Segment torch bench** | 实测 latency JSON | `run_segment_torch_bench_archive` | `segment_torch_bench.py`；cert | **partial（S8）** |
+| **MLP capsule micro-bench** | Isolated fused MLP parity + timing | `run_mlp_capsule_bench`（G7 链 A 段落） | `benchmark/serving_mlp_capsule_bench.py`；`test_runtime_fusion_s30_*` | **partial（S30）** |
+| **Qwen decode bench archive** | Decode parity + latency nightly JSON | `run_serving_qwen_decode_bench_archive` | `scripts/serving_decode_bench_archive.py`；`test_runtime_fusion_s31_*` | **partial（S31）** |
+| **Engine G1 regression** | vLLM + SGLang torch 全链 parity（G7 C/D） | `run_engine_g1_regression` | `benchmark/serving_engine_g1_regression.py`；`test_runtime_fusion_s32_*` | **partial（S32）** |
+| **HF multistep generation** | 多步 greedy decode token parity（G7 链 B 延伸） | `run_qwen_multistep_generation_bench` | `benchmark/serving_qwen_multistep_generation_bench.py`；`test_runtime_fusion_s33_*` | **partial（S33）** |
+| **Combined nightly archive** | decode + G1 + multistep + engine multistep + paged multistep 联合 JSON | `run_serving_combined_nightly_archive` | `scripts/serving_combined_nightly_archive.py`；`test_runtime_fusion_s34_*` / `s38_*` | **partial（S34/S38）** |
+| **Engine native multistep** | vLLM/SGLang 多步 MLP parity（G7 链 C/D multistep） | `run_engine_native_multistep_bench` | `benchmark/serving_engine_native_multistep_bench.py`；`test_runtime_fusion_s35_*` | **partial（S35）** |
+| **Unified serving dashboard** | combined archive → JSON + markdown + HTML + validate CLI | `build_serving_dashboard_from_combined_archive` | `scripts/render_serving_dashboard.py`；`scripts/validate_serving_dashboard.py`；`test_runtime_fusion_s41_*` | **partial（S36/S39/S41）** |
+| **Combined nightly bundle validate** | archive + dashboard meta 联合 validate（G7 归档闭合） | `validate_serving_combined_nightly_bundle` | `scripts/validate_serving_combined_nightly_bundle.py`；`test_runtime_fusion_s42_*` / `s44_*` | **partial（S42/S44）** |
+| **vLLM paged multistep** | PagedAttention 多步 decode hidden + greedy token parity + native tier（G7 链 C paged） | `run_vllm_paged_multistep_bench`；S50 `run_vllm_paged_generation_sm_budget` | `benchmark/serving_vllm_paged_multistep_bench.py`；`test_runtime_fusion_s37_*` / `s40_*` / `s43_*` / `s46_*` / `s50_*` | **partial（S37/S40/S43/S46 generation vs torch / S50 SM-budget skip）** |
+| **MACA / vLLM-metax** | MetaX vLLM fork | `maca_serving_meta` + `vllm_metax_plugin` + `maca_serving_e2e` | `test_runtime_fusion_s15_maca_serving.py`；MetaX VM `yirage_maca` tier | **partial（S15/S16）** |
+| **SGLang-metax / yirage_maca capsule** | SGLang-metax fork | `sglang_metax_plugin` + `YirageMacaServingMlpRunner` + `yirage_maca_e2e` | `test_runtime_fusion_s16_metax_tiers.py`；MetaX VM `yirage_maca_full_e2e.py` | **partial（S16/S17）** |
+| **yirage_maca generation archive** | Multi-step decode latency | `yirage_maca_generation` + baseline archive vs mcPytorch | `test_runtime_fusion_s17_maca_generation.py`；`test_runtime_fusion_s18_maca_baseline.py` | **partial（S17/S18）** |
+
+### 现有脚手架 → RuntimeFusion 映射
+
+| 脚手架（实现） | 路径 | RF 用途 |
+|----------------|------|---------|
+| 融合 MLP 构图 | `demo/qwen3/demo_chat.py` | S1 Capsule 形状参考 |
+| 层追加 MLP 段 | `demo/maca/qwen3_pk_utils._append_maca_pk_decoder_layer` | 跨后端裁 Capsule 模板 |
+| HF attach | `qwen3_pk_hf_utils.maca_pk_hf_weight_attach_map` | S2 权重名 |
+| Plan 搜索 MLP | `qwen_kernel_utils.superoptimize_mlp_*` | FusionPlan 来源之一（过渡） |
+| meta 缓冲 | `build_qwen3_pk_meta_tensors` 等 | S4 扩展，挂到 RF.step |
+| 离线全图 demo | `demo/qwen3/demo.py` | **实现参考 only**；非 S1 产品目标 |
+| C++ paged params | `pk_task_kernels.h` | S4 |
+| Plan 持久化 | `MuGraphStore` / `~/.yirage/mugraphs/` | legacy FusionPlan 存储；改名 Chore 另开 |
+
+### Serving 感知 / 策略 / 验证（主轨）
+
+**感知**：读本表 + Legacy 对照；确认无 in-tree RF/`serving` 插件；列 S{n} gap。
+
+**策略**：每轮闭合矩阵 **1 行**；优先 S1（Capsule+`step`）→ S2 → S4 → S5；Radix/多 Capsule 垫后。
+
+**落地落点**：
+
+- 新建薄 API 外壳：`python/yirage/serving/` 或等价（`FusionCapsule`、`RuntimeFusion.step`）；内部可委托 legacy 构图/launch
+- 复用 `persistent_kernel/`、搜索缓存作 backend，**不**在叙事上称 MPK
+- MACA：仅当 Capsule 在 C500 需 mxcc 时改支撑轨
+
+**验证**：**`make test-serving-cpu-cert`** = S1–S15 **real torch pytest** + `torch_e2e` + `segment_torch_bench`；见 [Serving 验证禁令](#serving-验证禁令严禁2026-07-27-起永久有效)。可选 **`--yirage-core`** tier。
+
+---
+
+### CUDA 对标：优化目标与能力矩阵
+
+> **支撑轨**：下列矩阵服务 MetaX MACA ↔ CUDA **能力/语义/融合 parity**，以及离线 PK 回归。主迭代缺口请优先查 [RuntimeFusion 能力矩阵](#runtimefusion-能力矩阵对标-vllmsglang)。仅当 Serving 被 MACA 编译/ABI 阻塞时，本轮才选本表 gap。
+
+MACA 支撑闭环的目标：在 MetaX 真卡上对齐 CUDA 后端能力边界；性能基线为同机 mcPytorch；功能完备性以 CUDA 正式路径为金标准。
+
+#### 三层对齐（优化目标）
+
+| 对齐层 | 含义 | 通过标准 |
+|--------|------|----------|
+| **能力 parity** | CUDA 已支持的算子、TB epilogue、搜索 explore、transpiler 产物在 MACA 上可构图、可搜索、可 mxcc 编译、可执行 | 矩阵 tier ≠ `unsupported`；真卡 smoke exit 0 |
+| **语义 parity** | 同 seed 图在 MACA/CUDA 上数值一致（允许 fp16/bf16 tol） | fingerprint 或 runtime vs reference 通过 |
+| **融合 parity** | CUDA 上已验证的融合模式（rms+matmul、MLP、attention tile、forloop accum 等）MACA 可 superoptimize 且不慢于 mcPytorch 基线 | `maca_vs_pytorch` / e2e bench JSON `speedup ≥ 1.0`（同后端） |
+
+**刻意不对齐（须文档化，不得当 bug 凑 parity）**：
+
+| CUDA / NVIDIA 假设 | MACA / MetaX 现实 | 闭环处理 |
+|--------------------|-------------------|----------|
+| warp = 32 | **warp = 64** | block 为 64 倍数；shuffle 6 步；见 `MACA_WARP_SIZE` |
+| smem 96KB（Volta 档） | **smem 64KB/block** | `maca::MAX_SMEM_SIZE`、搜索 smem 上限 |
+| nvcc + PTX `mma.sync` | **mxcc + xcore1000** | 软件 MMA shadow（`YIRAGE_MACA_SOFTWARE_MMA`）等 |
+| `torch.cuda` → cudart | mcPytorch → mcruntime | API 兼容，**评判仍用 YiRage backend=maca** |
+
+#### 能力矩阵（对标 CUDA 路径）
+
+维护原则：**CUDA 列**以 `YIRAGE_BACKEND=cuda` 正式 transpiler 路径为准；**MACA 列**以 mxcc 编译 + 真卡执行为准；**验证**列须在 MetaX VM 有对应命令（不可仅 CPU pytest）。
+
+| 能力域 | CUDA 参照（金标准） | MACA 落点 | 真卡验证入口 |
+|--------|---------------------|-----------|--------------|
+| **构建 / transpiler** | `generate_cuda_program` + nvcc | `generate_cuda_program` + **mxcc**（`get_mxcc_cc_cmd`） | `demo/maca_superopt_test.py`；`tests/python/test_maca_config.py` |
+| **搜索配置** | `get_cuda_search_config()` / CUDA `GeneratorConfig` | `get_maca_search_config()`、`maca_strategy.cc` | `demo/demo_maca_optimization.py`；`pytest -k maca` |
+| **KN 原语 kernel** | `src/kernel/cuda/*.cu` | `src/kernel/maca/*.maca`（matmul、elementwise、reduction…） | `benchmark/maca_native_benchmark.py` |
+| **TB customized / 融合** | customized CUDA kernel | `customized_kernel.maca` + TB interpreter 回退 | `maca_superopt_test.py`；`maca_vs_pytorch.py` |
+| **RMSNorm + matmul 融合** | CUDA fused FusionPlan | 同构图 `backend=maca` superoptimize | `maca_vs_pytorch.py`（rms workload） |
+| **Attention / softmax tile** | CUDA attention kernel 路径 | `attention_kernel.maca`、`softmax_kernel.maca` | `demo/maca/attention_smoke.py --inspect-only`（Cloud）；MetaX `--quick` superoptimize |
+| **Persistent kernel** | CUDA PK backend | `maca_pk_backend.cc` + `demo/maca/qwen3_persistent_kernel_demo.py` | `--compile-plan`/`--compile-inspect`（Cloud）；MetaX `--compile-only` minimal embed + `--quick` |
+| **Verifier** | CUDA fingerprint | MACA GPU fingerprint | `superoptimize(backend="maca")` 无 abort |
+| **融合 vs 库基线** | fused vs `torch` CUDA | fused vs **mcPytorch** on MACA | `benchmark/maca_vs_pytorch.py --quick` |
+| **Ray 分布式搜索** | `superoptimize(use_ray=True)` + `DistributedSearchCoordinator` | 同 API；MACA demo 暂 `use_ray=False` | `tests/integration/test_ray_maca_e2e.py`（MetaX VM）；CPU 镜像 `test_ray_cpu_e2e.py` |
+| **RL 分层搜索** | `ConstrainedGraphEnv` + AccelForge prescreen + walkthrough | RL 编码含 `maca`；CPU walkthrough + **MACA walkthrough** | `tests/python/test_maca_rl_ray_capability.py`；**MetaX** `scripts/maca_capability_walkthrough.py` |
+| **Qwen 全链路推理** | `demo/qwen2.5/demo.py`（HF load → superoptimize → decode） | `demo/maca/qwen_inference_demo.py`（合成权重 smoke）；`demo/maca/qwen_from_pretrained_demo.py`（HF 全权重） | **MetaX VM** `qwen_inference_demo.py --quick`；`qwen_from_pretrained_demo.py --max-layers 1 --quick` |
+
+矩阵扩展时：在「当前轮次笔记」或 PR 中增一行 **CUDA 参照 PR/commit + MACA 验证命令**；禁止只改文档不补真卡测试。
+
+#### RL / Ray 搜索优化：CUDA 对标（能力匹配）
+
+搜索优化工具链须与 CUDA 路径 **同 API、同阶段、同 backend 语义**；MACA 上 Ray/RL 不得仅 CPU 单测绿而宣称对齐。
+
+| 能力 | CUDA 参照 | MACA 现状 | 契约 / 真卡验证 |
+|------|-----------|-----------|-----------------|
+| **`superoptimize(..., use_ray=True)`** | 多 `griddims` 分区 + C++ search | 代码传 `backend=maca`；**烟雾默认 `use_ray=False`** | `tests/python/test_maca_rl_ray_capability.py`；MetaX Ray maca e2e（backlog） |
+| **`DistributedSearchCoordinator.parallel_search`** | `backend=cuda` | 接受 `backend=maca` | `tests/integration/test_ray_maca_e2e.py` |
+| **`RayDistributedEngine`** | GPU bundle via `torch.cuda` | 无 MACA 专用 placement；mcPytorch 或 CPU fallback | MetaX `gpus_per_worker` smoke（backlog） |
+| **`scripts/bench_ray_search.py`** | CPU 公平 seq vs Ray | `--backend maca` + `--quick` | `scripts/bench_ray_search.py --backend maca --quick` |
+| **`business_capability_walkthrough`** | YiRage×Ray×AccelForge×RL | CPU 版 `backend=cpu`；**MACA 版** `scripts/maca_capability_walkthrough.py` | MetaX VM `--quick` |
+| **`ConstrainedGraphEnv` / FINISH** | `accelforge_metrics` + verify | `config_space` 含 maca warp=64；**无 maca env e2e** | `test_accelforge` + maca FINISH（backlog） |
+| **`VerifierPool` / GPU verify** | `backend=cuda` | `VerifierPool(backend=maca)` + env default | `tests/python/test_rl/test_maca_verifier_pool.py`；MetaX Ray smoke |
+
+**RL/Ray 对齐策略**：
+
+1. **感知**：`PYTHONPATH=. pytest tests/python/test_maca_rl_ray_capability.py -v` + 对照上表 tier=`gap`/`partial` 项。
+2. **策略**：每轮闭合 1 项（优先 Ray maca e2e 或 walkthrough maca，高于微基准）。
+3. **落地**：复用 CUDA Ray 分区逻辑；MACA 差异仅 warp=64 / smem / mxcc；**禁止**永久 `use_ray=False` 而不记 backlog。
+4. **验证**：契约 pytest 绿 + **MetaX VM** 上对应 Ray/RL smoke exit 0。
+
+权威清单（与文档同步）：`tests/python/test_maca_rl_ray_capability.py` → `maca_rl_ray_capability_matrix()`。
+
+#### Qwen 全链路推理：CUDA 对标
+
+| | CUDA | MACA |
+|---|------|------|
+| **参照 demo** | `demo/qwen2.5/demo.py`（`Qwen/Qwen3-8B`、chat template、CUDA Graph decode） | `demo/maca/qwen_inference_demo.py`（合成）；`demo/maca/qwen_from_pretrained_demo.py`（HF 全权重） |
+| **融合内核** | `modeling_qwen2.superoptimize_kernels()` → 默认 cuda transpiler | `modeling_qwen2_maca.superoptimize_kernels()` → `backend=maca` via `qwen_kernel_utils` |
+| **Decode 路径** | `q_len==1` → YiRage MLP + attn kernels；CUDA Graph decode | 同语义；`qwen_decode_loop.py` 默认 CUDA Graph（`--no-cuda-graph` 回退 eager） |
+| **e2e bench** | CI `tests/ci-tests/qwen2.5/demo.py` | `benchmark/end-to-end/maca/qwen_maca.py` |
+| **Qwen3 PK** | `demo/qwen3/demo.py --use-yirage` | `demo/maca/qwen3_persistent_kernel_demo.py`（PK runtime smoke；`PersistentKernel.compile()` mxcc when `YIRAGE_BACKEND=maca`） |
+| **真卡验证** | NVIDIA GPU | **MetaX VM** `--quick` smoke；`tests/integration/test_maca_qwen_inference_demo.py` |
+
+**尚未对标（backlog）**：`demo/qwen3/demo.py --use-yirage` 全量多 layer task-graph e2e on MetaX（R17–R26 已闭合 scaffold/runtime/generation；**旧 R27 latency 归档降为支撑**）。**主轨改为** RuntimeFusion S1–S7（MLP FusionCapsule + RF.step → vLLM override → KV/SM/Radix → 多 Capsule）。
+
+
+#### 对齐策略（每轮策略层）
+
+1. **感知**：先查 [Serving 能力矩阵](#mpk-serving-能力矩阵对标-vllmsglang) gap；再查「CUDA supported ∧ MACA unsupported / 编译失败 / 无真卡测试」（仅当阻塞 Serving 或支撑回归时）。
+2. **策略**：主轨每轮闭合 **1 个 Serving 阶段**（S1→S2→…）；支撑轨每轮至多 1 个 MACA parity 域。
+3. **落地**：Serving 优先复用 PK API 与 meta；MACA 仅改执行层常量/编译；**禁止**用 `YIRAGE_MACA_TORCH_MATMUL` 等回退冒充 parity 或 Serving。
+4. **验证**：Serving 真机入口或本域 MetaX 入口 **exit 0** 后方可合并宣称完成。
+5. **进化**：更新 Serving 矩阵行 +（若触及）CUDA/MACA 矩阵 + 轮次笔记。
+
+#### 效果检查手段（证据链）
+
+| 检查类型 | 手段 | 适用场景 | 运行环境 |
+|----------|------|----------|----------|
+| **配置契约** | `pytest tests/python/test_maca_config.py`、`test_backends.py -k maca` | mxcc 命令、smem 上限、search quick | 可无卡；**合并前仍须真卡 smoke** |
+| **编译 + 搜索 smoke** | `demo/maca_superopt_test.py` | transpiler→mxcc、FusionPlan 编译/profile | **MetaX 真卡 VM** |
+| **设备 + search 感知** | `demo/demo_maca_optimization.py` | SDK、GPU 名、grid/block 约束 | **MetaX 真卡 VM** |
+| **融合性能** | `benchmark/maca_vs_pytorch.py`（`--quick` 日常 / 全量 nightly） | 融合 vs mcPytorch；JSON speedup | **MetaX 真卡 VM** |
+| **原语 kernel** | `benchmark/maca_native_benchmark.py` | `.maca` 孤立 kernel | **MetaX 真卡 VM** |
+| **C500 专项 shape** | `benchmark/maca_c500_benchmark.py` | 104 SM / 64KB smem 边界 | **MetaX C500** |
+| **LLM / LoRA e2e** | `benchmark/end-to-end/maca/*.py` | 图级 parity 回归 | **MetaX 真卡 VM** |
+| **Qwen 全链路推理** | `demo/maca/qwen_inference_demo.py --quick` | 对齐 `demo/qwen2.5/demo.py` decode 路径 | **MetaX 真卡 VM** |
+| **RL/Ray 契约** | `pytest tests/python/test_maca_rl_ray_capability.py` | API/矩阵与 CUDA 对齐检查 | 可无卡；Ray/RL 真卡 smoke 另需 MetaX |
+| **CUDA 对照（可选）** | 同 seed 图 `backend=cuda` on NVIDIA 机 | 语义/reference 对照 | NVIDIA GPU（**非**合并硬门槛） |
+
+**合并闸门（MACA + CUDA 对标）**：
+
+- 触及 `.maca` / transpiler / search / fusion 的 PR：**MetaX VM 上表「真卡验证入口」相关项全绿**。
+- 仅文档 / 纯 CPU pytest：**不得**宣称已完成 CUDA parity；须在笔记中标「待真卡 R{n}」。
 
 ### 五层结构
 
@@ -63,7 +544,7 @@ flowchart LR
   P[1 感知 Perceive] --> S[2 策略 Strategy]
   S --> I[3 落地 Implement]
   I --> V[4 验证 Verify]
-  V --> M{本地验证通过?}
+  V --> M{MACA 验证通过?}
   M -->|否| S
   M -->|是| PR[开 PR + 合并 main]
   PR --> E[5 进化 Evolve]
@@ -75,304 +556,333 @@ flowchart LR
 
 #### 第 1 层：感知（Perceive）— 我们在哪？
 
-**目标**：弄清当前后端的能力边界、正确性覆盖、性能相对基线的位置，以及搜索空间与执行路径的不一致。
+**目标**：弄清 **RuntimeFusion 嵌入缺口**（Capsule/`step`、层覆盖、meta/KV、SM、Radix）、FusionPlan 可复用面；以及（支撑）MACA↔CUDA parity。
 
 **典型动作**：
 
-- 读契约与硬件文档：`docs/cpu_support_matrix.yaml`（CPU 算子 tiers）、[docs/HARDWARE_OPTIMIZATION.md](docs/HARDWARE_OPTIMIZATION.md)
-- 跑认证与全量数值验证（CPU）：
-  ```bash
-  export LD_LIBRARY_PATH=build/abstract_subexpr/release:build/formal_verifier/release:$LD_LIBRARY_PATH
-  export YIRAGE_BACKEND=cpu
-  make test-cpu-cert                    # 契约 + superoptimize smoke
-  make test-cpu-value-verify            # 逐 KN/TB 算子 vs torch（50+ 项，随 matrix 增长）
-  PYTHONPATH=. python3 scripts/cpu_certification.py --json
-  PYTHONPATH=. python3 scripts/cpu_verify_all_functions.py
-  ```
-- 跑性能与优化价值评估：
-  ```bash
-  PYTHONPATH=. python3 scripts/bench_fused_vs_mkl_baseline.py --quick --json
-  PYTHONPATH=. python3 scripts/eval_optimization_value.py
-  PYTHONPATH=. python3 scripts/business_capability_walkthrough.py
-  ```
-- 对照搜索探索列表与执行支持：`cpu_search_explore_not_supported()`（`support_matrix.py`）中的 gap
+- 读 [RuntimeFusion 闭环](#runtimefusion-闭环主轨2026-07-27) + [Legacy 对照](#概念对照legacy--yirage-标准) + [docs/HARDWARE_OPTIMIZATION.md](docs/HARDWARE_OPTIMIZATION.md)；对照 `demo_chat.py` / `qwen3_pk_*.py`（实现参考）
+- 确认本轮后端与硬件（NVIDIA 或 MetaX）
+- RF gap 扫描：是否已有 `python/yirage/serving` / `RF.step` / FusionCapsule API？
+- （支撑）CUDA↔MACA kernel/search diff、`demo_maca_optimization`、`maca_vs_pytorch --quick`
 
-**产出**：一份简短「现状快照」— 失败测试列表、unsupported/experimental 算子、bench 中 fusion vs MKL 倍率、搜索探索但未实现的 op。
+**产出**：简短快照 — **Serving S{n} gap**、可复用实现列表、（可选）MACA 编译/parity 列表。
 
 ---
 
 #### 第 2 层：策略（Strategy）— 下一步改什么？
 
-**目标**：根据感知结果排序，选定**单一**主攻方向（例如：补齐 TB sigmoid 执行路径、对齐 `GeneratorConfig::get_cpu_search_config()`、扩展 customized-op 契约测试）。
+**目标**：按 Serving 分阶排序，选定**单一**主攻（默认：S1 MLP FusionCapsule + RF.step → S2 vLLM override）。
 
-**前置条件**：已完成上文 [执行前闸门](#执行前闸门框架目标与优化价值每轮必做) 的四轮自问；策略卡片须写明「框架层级 + 收益类型 + 为何优于 backlog 其他项」。
+**前置条件**：已完成上文 [执行前闸门](#执行前闸门框架目标与优化价值每轮必做) 的策略自问 + [Loop 真实价值判断](#loop-真实价值判断每轮必写)（四档结论）。
 
 **决策参考**：
 
 | 信号 | 优先策略 |
 |------|----------|
-| `NotImplementedError` / 契约 tier 为 unsupported | 补 `cpu_call` / TB interpreter / Cython builder，并更新 matrix |
-| 搜索探索了但执行不支持 | 收窄 CPU 搜索空间或补执行（与 matrix 一致） |
-| 正确但慢于 MKL 基线 | 图级融合、`cpu_rms_matmul` 快路径、或（实验）MLIR JIT |
-| superoptimize 无收益 | 检查 `resolve_cpu_search_space()`、verifier 配置、MuGraph cache 是否污染计时 |
-| 跨后端对比诱人 | **拒绝**作为主指标；只在目标 backend 上评判 |
+| **无 MLP FusionCapsule / 无 RF.step** | **S1**：Capsule + 最小 step 钩子（委托现有构图实现） |
+| **有 Capsule、无 vLLM 层覆盖** | **S2**：`models/qwen2.py`（或插件）调 RF.step；Attention 留引擎 |
+| **混合通、KV 错/非连续失败** | **S4**：`block_table` → paged_kv_* adapter |
+| **混合通、Sampler/NCCL hang** | **S5**：SM 预算 |
+| **SGLang 前缀缓存语义错** | **S6**：Radix hit meta + Capsule 收缩/跳过 |
+| **对外仍写 Mirage/MPK/µGraph 身份** | 改文档/API 外壳；符号 Chore 另开 |
+| **CUDA 有、MACA 无**且阻塞 Serving/MetaX | 支撑轨：补 `.maca` / config / smoke |
+| `mxcc` 编译失败阻塞 Capsule | 修 kernel / cmake / shims |
+| 仅有 CPU pytest 绿、无 GPU RF smoke | **阻塞 Serving 完成宣称** |
+| 想做 offline latency 归档（旧 R27）或 mugraph 大改名 | **降级**；不挡 S1 |
 
-**文档锚点**：`docs/HARDWARE_OPTIMIZATION.md` 中 P0（host BLAS）→ P1（TB interpreter）→ P2（native / MLIR JIT 实验）分层。
-
-**产出**：本轮「策略卡片」— 1 句话目标、触及文件、预期验证命令（写入 PR 描述即可，无需单独 markdown 文件）。
+**产出**：本轮「策略卡片」— 1 句话目标（含 S{n}）、**价值四档结论**、触及文件、预期验证命令。
 
 ---
 
 #### 第 3 层：落地（Implement）— 最小正确实现
 
-**目标**：按策略做**最小**代码/配置改动，遵循仓库既有风格（见 user rules：reuse、不 over-engineer）。
+**目标**：按策略做**最小**代码/配置改动，遵循仓库既有风格。
 
-**常见落地点**（按历史 CPU 闭环）：
+**常见落地点**（Serving 主轨）：
 
-- 执行：`src/kernel/cpu/`、`cpu_call` 分发、`python/yirage/kernel/graph.py`
-- 构图：`python/yirage/_cython/`、`KNGraph` / TB API
-- 搜索：`include/search/config.h`、`src/search/search_c.cc`、`python/yirage/backends/cpu/config.py`
-- 契约：`docs/cpu_support_matrix.yaml` + `tests/integration/test_cpu_op_contract.py`
+- PK API / 块构建：`python/yirage/persistent_kernel/`、MLP block helper
+- Serving 适配：`python/yirage/serving/` 或 `demo/serving/`（vLLM hook、meta adapter）
+- 权重名：复用 `qwen3_pk_hf_utils` attach map
 
-**禁止**：为「跑闭环」新建 `yirage_optimization_loop.py` 类编排器；用 Makefile 目标串联**已有**脚本即可。
+**常见落地点**（MACA 支撑轨）：
 
-**产出**：可编译、可 import 的增量 patch；Cython 变更后需 `YIRAGE_BACKEND=cpu USE_MLIR=0 pip install -e . --no-build-isolation`。
+- 执行：`src/kernel/maca/*.maca`、`src/backend/maca_backend.cc`
+- 搜索：`python/yirage/backends/maca/config.py`、`maca_strategy.cc`
+- Persistent kernel：`src/persistent_kernel/maca_pk_backend.cc`
+
+**禁止**：新建独立全阶段 orchestrator；用现有 demo/benchmark + 薄适配层串联。
+
+**产出**：可编译可 launch 的增量 patch；触及 Cython/native 则按后端 `pip install -e .`。
 
 ---
 
 #### 第 4 层：验证（Verify）— 证据链
 
-**目标**：正确性先于速度；速度在同 backend 上与 documented 基线比较。
-
-**两层验证**（搜索期 vs 运行期）：
+**目标**：正确性先于速度；**Serving 混合通路先于 offline speedup**。
 
 | 层 | 机制 | 入口 |
 |----|------|------|
-| Search | `ProbabilisticVerifier`（默认）或 `YIRAGE_FORMAL_VERIFY=1` | `resolve_verifier_config()` |
-| Runtime | `runtime_verify_mugraph` vs `torch` | 集成测试、`bench_fused_vs_mkl_baseline.py` JSON 中的 `runtime_verified` |
+| Serving | hybrid forward vs eager | S2+ vLLM/SGLang smoke（落地后） |
+| PK 块 | MLP 块 vs torch MLP | S1 unit/demo smoke |
+| Search | `ProbabilisticVerifier` 或 formal | `superoptimize`（支撑） |
+| Runtime | optimized graph vs mcPytorch | `benchmark/maca_vs_pytorch.py`（支撑） |
 
-**CPU 推荐最小验证集**（随 matrix 扩展而扩展）：
+**MACA 支撑最小验证集**（MetaX；仅本轮触及 MACA 时必跑）：
 
 ```bash
-make lint
-make test-cpu-cert
-make test-cpu-value-verify
-make test-cpu-demos
-pytest tests/integration/test_cpu_native_gemm.py tests/integration/test_fused_vs_mkl_baseline.py -v
-pytest tests/python/test_verifier_config.py -v
+export MACA_PATH=/opt/maca
+export LD_LIBRARY_PATH=${MACA_PATH}/lib:${MACA_PATH}/mxgpu_llvm/lib:${LD_LIBRARY_PATH:-}
+export LD_LIBRARY_PATH=build/abstract_subexpr/release:build/formal_verifier/release:${LD_LIBRARY_PATH}
+export YIRAGE_BACKEND=maca PYTHONPATH=.
+pytest tests/python/test_backends.py -k maca -v
+/opt/conda/bin/python3 demo/demo_maca_optimization.py
+/opt/conda/bin/python3 demo/maca/qwen3_persistent_kernel_demo.py --inspect-only
 ```
 
-**产出**：通过的 pytest 摘要、bench `--json` 关键字段（`speedup_*`、`search_verified`、`runtime_verified`）。
-
-**CPU Demo 烟雾（可选，见下节）**：`make test-cpu-demos` — 验证示例脚本在 CPU 上可跑通，作为「用户可复现」证据，**不替代** cert / value-verify。
-
-**合并闸门（Merge gate）**：仅当本节「本地最小验证集」在本机**全部通过**后，Agent 才可合并 PR；不得以「CI 红但本地绿」为借口跳过本地验证。
+**合并闸门**：Serving 改动须对应 S{n} 真机（或 S0 文档）入口通过；MACA kernel/search 须 MetaX 相关入口全绿；Cloud CPU 绿不能替代 GPU Serving/MACA 宣称。
 
 ---
 
-### CPU Demo 测试与优化闭环
+### MACA Demo 与 Benchmark 烟雾层
 
-Demo 脚本是无限优化闭环的**用户可复现烟雾层**：在契约测试（`test-cpu-cert`）与逐算子 value verify 之外，证明「人类/Agent 能直接 `python demo/...py` 在 CPU 上构图并执行」。Cloud Agent 每轮 Loop 应把 demo 测试纳入**验证层**或**合并后感知**，并把清单维护在 `cpu_demo_loop_manifest()`（`scripts/cpu_cert_utils.py`）。
+Demo/benchmark 是 MACA 闭环的**用户可复现烟雾层**，证明 Agent 能在真卡上构图、搜索、执行；同时是 [CUDA 能力矩阵](#cuda-对标优化目标与能力矩阵) 的**真卡验证入口**。
 
-#### Demo 在五层中的位置
+| 闭环层 | 作用 | 典型命令 |
+|--------|------|----------|
+| **感知** | 确认 SDK、mcPytorch、mxcc、GPU 可见 | `mx-smi`；`demo/demo_maca_optimization.py`（device info） |
+| **验证** | 改 kernel/search 后融合仍可跑 | `demo/maca_superopt_test.py`；`benchmark/maca_vs_pytorch.py` |
+| **进化** | 新融合模式 e2e | `benchmark/end-to-end/maca/*.py` |
 
-| 闭环层 | Demo 作用 | 典型命令 |
-|--------|-----------|----------|
-| **感知** | 确认同后端、import、LD_LIBRARY_PATH 对示例子进程可用 | `demo/backend_selection_demo.py` |
-| **验证** | 改 `cpu_call`/构图 API 后，示例仍能跑通 | `make test-cpu-demos` |
-| **进化** | 新增 CPU 可跑 demo 时，同步 manifest + `test_cpu_demos.py` | 见下方清单 |
-
-Demo **不能**替代：`make test-cpu-value-verify`（110 项）、`bench_fused_vs_mkl_baseline.py`（融合 vs MKL）、`cpu_certification.py`（契约归档）。
-
-#### 维护清单（Loop R60+）
-
-权威列表：`scripts/cpu_cert_utils.py` → `cpu_demo_loop_manifest()`。每项含 `script`、`layer`（perceive/verify/evolve）、`framework_tier`、`pytest`（`tests/integration/test_cpu_demos.py` 中的函数名）。
+**推荐清单**：
 
 | id | 脚本 | 层级 | 说明 |
 |----|------|------|------|
-| `backend_selection` | `demo/backend_selection_demo.py` | 感知 | Linux VM 上 backend=cpu |
-| `demo_jit` | `demo/demo_jit.py --device cpu` | 验证 | JIT/构图正确性 |
-| `demo_rms_norm` | `demo/demo_rms_norm.py` | 验证 | RMSNorm+matmul 执行（CPU 不 superoptimize） |
-| `demo_lora` | `demo/demo_lora.py` | 验证 | LoRA blocked GEMM（CPU 无 superoptimize） |
-| `reference_mugraph_rms_norm` | `demo/reference_mugraphs/rms_norm.py --quick` | 验证 | 融合 customized RMS+matmul 参考图 |
-| `reference_mugraph_lora` | `demo/reference_mugraphs/lora.py --quick` | 验证 | LoRA blocked GEMM 参考图 |
-| `reference_mugraph_gated_mlp` | `demo/reference_mugraphs/gated_mlp.py --quick` | 验证 | Gated MLP (SiLU gate) 参考图 |
-| `reference_mugraph_plain_matmul` | `demo/reference_mugraphs/plain_matmul.py --quick` | 验证 | KN plain matmul（P0 cpu_matmul） |
-| `reference_mugraph_matmul_chain` | `demo/reference_mugraphs/matmul_chain.py --quick` | 验证 | 双 matmul chain（P0 cpu_matmul_chain） |
-| `reference_mugraph_concat_matmul` | `demo/reference_mugraphs/concat_matmul.py --quick` | 验证 | dual-concat matmul（bench concat_matmul） |
-| `submission_validate` | `examples/submission.py --validate` | 验证 | 提交示例校验 |
-| `llama3b_moe_pytorch` | `demo/llama3b_moe/demo.py --pytorch-only` | 进化 | 小 shape MoE 前向 |
-| `llama3b_moe_benchmark` | `benchmark/end-to-end/llama3b_moe_cpu.py --skip-search` | 进化 | e2e bench 烟雾 |
+| `demo_maca_optimization` | `demo/demo_maca_optimization.py` | 感知 | MACA 设备检测 + search config |
+| `maca_superopt_test` | `demo/maca_superopt_test.py` | 验证 | superoptimize smoke |
+| `maca_vs_pytorch` | `benchmark/maca_vs_pytorch.py` | 验证 | 融合 vs mcPytorch 基线 |
+| `qwen_inference_maca` | `demo/maca/qwen_inference_demo.py` | 验证 | **Qwen 全链路**（对齐 `demo/qwen2.5/demo.py`） |
+| `qwen_maca_bench` | `benchmark/end-to-end/maca/qwen_maca.py` | 验证 | Qwen e2e 入口 |
+| `maca_native_benchmark` | `benchmark/maca_native_benchmark.py` | 验证 | 原生 kernel bench |
+| `maca_c500_benchmark` | `benchmark/maca_c500_benchmark.py` | 进化 | C500 专项 shape |
+| `llama_maca` | `benchmark/end-to-end/maca/llama_maca.py` | 进化 | LLM 片段 e2e |
+| `lora_maca` | `benchmark/end-to-end/maca/lora_maca.py` | 进化 | LoRA blocked GEMM |
 
-契约测试：`pytest tests/integration/test_cpu_demo_loop.py -v`（manifest 与 `test_cpu_demos.py` 对齐）。
-
-#### 推荐命令（CPU VM / Cloud Agent）
+#### 推荐命令（MetaX GPU VM）
 
 ```bash
-export LD_LIBRARY_PATH=build/abstract_subexpr/release:build/formal_verifier/release:$LD_LIBRARY_PATH
-export YIRAGE_BACKEND=cpu
+export MACA_PATH=/opt/maca
+export LD_LIBRARY_PATH=${MACA_PATH}/lib:${MACA_PATH}/mxgpu_llvm/lib:build/abstract_subexpr/release:build/formal_verifier/release:${LD_LIBRARY_PATH:-}
+export YIRAGE_BACKEND=maca
 export PYTHONPATH=.
+PY=/opt/conda/bin/python3   # mcPytorch，勿用系统 /usr/bin/python3
 
-# 集成烟雾（~1–3 min，视 demo 而定）
-make test-cpu-demos
+$PY -m pip install z3-solver graphviz
+YIRAGE_BACKEND=maca $PY -m pip install -e . --no-build-isolation
 
-# 每轮 Loop 合并后一键闭合（demos + MLIR 契约 + cert e2e profile，~100s）
-make test-cpu-loop-close
-
-# 快速归档 JSON（demos + mlir profile + contract，~40s，跳过 cert e2e）
-make test-cpu-loop-close-profile
-
-# Walkthrough 分 stage 耗时（quick tractability）
-make test-cpu-cert-walkthrough-profile
-
-# 单 demo 手动复现
-python3 demo/backend_selection_demo.py
-python3 demo/demo_rms_norm.py
-python3 demo/demo_jit.py --device cpu --quiet
+$PY demo/demo_maca_optimization.py
+$PY demo/maca_superopt_test.py
+$PY demo/maca/qwen_inference_demo.py --quick
+$PY benchmark/maca_vs_pytorch.py
+pytest tests/python/test_maca_rl_ray_capability.py -v
 ```
-
-#### 与 cert / bench 的组合（每轮 Loop 建议）
-
-| 轮次类型 | 最小集 | 含 Demo |
-|----------|--------|---------|
-| 快速闭合（工具/文档） | `make test-cpu-cert-quick` | 可选跳过 |
-| 算子/执行路径改动 | `make test-cpu-cert` + `make test-cpu-value-verify` | **必须** `make test-cpu-demos` |
-| 性能/融合改动 | 上列 + `bench_fused_vs_mkl_baseline.py --quick` | 建议 `make test-cpu-demos` |
-| 合并后感知 | `make test-cpu-cert-profile` | 建议 `make test-cpu-demos` |
-| **Loop 一键闭合** | `make test-cpu-loop-close` | 内含 demos + mlir 契约 + cert e2e |
-
-#### 新增 CPU Demo 的检查项
-
-1. 脚本在 Linux CPU 上可跑（`demo/_device_utils.py`：`ensure_native_ld_library_path`、`configure_device`）
-2. 在 `cpu_demo_loop_manifest()` 增加条目
-3. 在 `tests/integration/test_cpu_demos.py` 增加 `_run_demo(...)` 子进程测试
-4. 在本节表格与「当前轮次笔记」中记录
-
-**禁止**：在 `demo/mps/` 下新增仅 MPS 的 demo 并标为 CPU Loop 必跑项（`require_mps()` 会在 CPU host 上 exit 1）。
 
 ---
 
 #### 第 5 层：进化（Evolve）— 写回知识，开启下一轮
 
-**目标**：把本轮结论变成下一 Agent 的默认上下文，避免重复踩坑。
+**必须更新的位置**：
 
-**必须更新的位置（按影响面）**：
-
-1. **`AGENTS.md`** — 本节的「当前轮次笔记」或下方 **Gotchas**（新 env、新命令、新陷阱）
-2. **`docs/cpu_support_matrix.yaml`** — tier / fast_path / 探索列表变更
-3. **`docs/HARDWARE_OPTIMIZATION.md`** — 架构级路径或评估标准变更
-4. **集成测试** — 新算子或新融合模式须有契约或 value verify 用例
-
-**本轮结束时在 PR / 提交信息中写清**：
-
-- 感知到的瓶颈 → 策略选择 → 改动摘要 → 验证命令与结果 → **下一轮建议**（回到第 1 层）
+1. **`AGENTS.md`** — 「当前轮次笔记」（**含 `价值：` 字段**）、**[CUDA 能力矩阵](#cuda-对标优化目标与能力矩阵) 行状态** 或 **Gotchas**
+2. **`docs/maca_quick_start.md` / `docs/maca_complete_guide.md`** — 环境/bench 基线、CUDA 差异表变更
+3. **`docs/HARDWARE_OPTIMIZATION.md`** — MACA 评估标准、与 CUDA 分层对照变更
+4. **集成测试 / benchmark** — 新融合或新 `.maca` 原语须补 **MetaX 真卡** smoke（可同步加 `test_maca_config` 契约）
 
 ---
 
-### Cloud Agent 自主连续迭代协议（验证后自动合并 → 发现新问题 → 下一轮）
+### Cloud Agent 自主连续迭代协议（Serving 主轨）
 
-用户未明确喊停时，Cloud Agent **默认连续跑多轮 Loop**，不要在一轮 PR 合并后结束会话。每一轮是：**感知 → 策略 → 落地 → 验证 → 自动合并 → 进化 → 扫描新瓶颈 → 回到感知**。
+用户未明确喊停时，Cloud Agent **默认连续跑多轮 Serving Loop（S{n}）**。每一轮：**感知 → 策略 → 落地 → 验证 → 自动合并 → 进化 → 扫描 backlog → 回到感知**。MACA 支撑轮仅在 Serving 被编译/ABI 阻塞或用户点名时插入。
 
-仍**禁止**新建独立 orchestrator 脚本；连续迭代由 Agent 按本节 checklist **手工串联**现有命令与 git/PR 工具完成。
+#### MetaX GPU 开发机（SSH）
+
+Agent 须在 **MetaX C500 VM** 上验证 **MACA 支撑**改动（Cloud 默认 Linux CPU VM **不能**替代）：
+
+```bash
+# 用户名格式为 root+<vm-id>，非裸 root
+ssh -p 32222 'root+<vm-id>@<host>'
+
+export MACA_PATH=/opt/maca
+export LD_LIBRARY_PATH=${MACA_PATH}/lib:${MACA_PATH}/mxgpu_llvm/lib:$LD_LIBRARY_PATH
+export YIRAGE_BACKEND=maca
+cd /workspace   # 或 YiRage clone 路径
+/opt/conda/bin/python3 -m pip install -e . --no-build-isolation
+```
+
+> **凭据**：SSH 主机/端口/密码由团队密钥管理，**不得**写入仓库。当前开发机：`140.207.205.81:32222`（MetaX C500，`mx-smi` / mcPytorch `2.8.0+metax*`）。
 
 #### 验证通过后的自动合并
 
-满足**全部**条件时，Agent **必须**自行合并 PR（无需再等用户说「merge」）：
-
 | 条件 | 要求 |
 |------|------|
-| 本地验证 | 第 4 层「CPU 推荐最小验证集」在本机 exit 0（或本轮 PR 触及的后端等价命令） |
-| 分支规范 | `cursor/<descriptive-name>-78f5`，已 push，`base_branch=main` |
-| PR 状态 | `mergeable`；若仍为 draft，先 `gh pr ready` |
-| 合并方式 | `gh pr merge <n> --merge --delete-branch`（与仓库惯例一致） |
-| 合并后 | `git checkout main && git pull origin main`，再开始下一轮感知 |
+| 本地验证 | Serving：对应 S{n} 入口；MACA 支撑：MetaX 相关烟雾 exit 0；纯文档 S0：审阅即可 |
+| 分支规范 | `cursor/<descriptive-name>-c4c0`（或仓库约定后缀），已 push，`base_branch=main` |
+| PR 状态 | `mergeable`；若 draft，先 ready |
+| 合并方式 | 使用仓库允许的 merge 流程（Cloud：`ManagePullRequest`；勿用只读 `gh` 写） |
+| 合并后 | `git checkout main && git pull origin main` |
 
-**不自动合并**（阻塞并修复或向用户说明）：
+**不以远端 CI 绿作为 Serving/MACA 硬门槛**（CI 多在 CPU 上跑）；以 **真机烟雾** 为准。
 
-- 本地验证失败、import/编译失败、Cython 未重装导致的行为异常
-- 合并冲突需人工决策
-- 用户当轮明确说「先别合并」「只写文档」等
-
-**关于 GitHub Actions**：`main` 上可能存在与本轮改动无关的 CI 失败（如 LLVM submodule、历史 clang-format）。**不以远端 CI 绿作为合并硬门槛**；以**本地 Loop 验证集**为准。合并后在 PR / 「当前轮次笔记」中注明 CI 状态即可。
-
-#### 合并后自动发现「下一轮潜在问题」
-
-合并到 `main` 并 `git pull` 后，**立即**执行感知扫描，产出有序 backlog（写入策略层，选最高优先级 1 项进入下一轮落地）：
+#### 合并后感知扫描
 
 ```bash
-export LD_LIBRARY_PATH=build/abstract_subexpr/release:build/formal_verifier/release:$LD_LIBRARY_PATH
-export YIRAGE_BACKEND=cpu
-
-# 1) 契约与全量数值
-make test-cpu-value-verify
-make test-cpu-cert
-PYTHONPATH=. python3 scripts/cpu_certification.py --skip-walkthrough --json
-
-# 2) 搜索 vs 执行一致性
-PYTHONPATH=. python3 -c "from yirage.backends.cpu.support_matrix import cpu_search_explore_not_supported; print(cpu_search_explore_not_supported())"
-
-# 3) 性能与同后端价值（快速）
-PYTHONPATH=. python3 scripts/bench_fused_vs_mkl_baseline.py --quick --json
-
-# 4) CPU Demo 烟雾（用户可复现）
-make test-cpu-demos
+# Serving：检查 S{n+1} gap 与 in-tree serving/ 插件是否存在
+# MACA 支撑（若本轮触及）：
+export MACA_PATH=/opt/maca YIRAGE_BACKEND=maca PYTHONPATH=.
+PY=/opt/conda/bin/python3
+$PY demo/demo_maca_optimization.py
+$PY demo/maca/qwen3_persistent_kernel_demo.py --inspect-only
+pytest tests/python/test_maca_config.py -v
 ```
 
-**从结果中提取候选问题**（优先级从高到低）：
-
-1. **失败测试** / `runtime_verified: false` / `NotImplementedError`
-2. **`cpu_search_explore_not_supported()` 非空**（搜索探索了但 matrix 标 unsupported）
-3. **matrix `experimental` tier** 且无 value verify 覆盖
-4. **matrix `unsupported` 但产品路径常用**（如 `tb_forloop_accum_red_ld_mean_op`）
-5. **bench JSON**：融合慢于 MKL 基线、superoptimize 无收益、误差边界逼近 tol
-6. **「当前轮次笔记」中的「下一轮感知建议」**（合并前写的条目）
-
-若无失败项且 backlog 为空，仍进入下一轮感知（扩大 shape、walkthrough、或换后端），**不得**宣称「CPU 已完成」。
+**backlog 优先级**：见上文 Serving 优先序。
 
 #### 连续迭代终止条件
 
-仅在以下情况停止自动开下一轮：
-
-- 用户明确停止（「停」「先到这里」「不要合并」等）
-- 本地验证无法通过且已尝试合理修复仍失败（向用户报告阻塞项）
-- 本轮仅为纯文档且用户未要求继续代码 Loop
-
-默认：**合并 → 感知扫描 → 若有 backlog 则开新分支 `cursor/...-78f5` → 下一轮**。
+- 用户明确停止
+- 本轮所需 GPU（NVIDIA Serving 或 MetaX）不可用且无法修复
+- 本轮纯文档且用户未要求继续（**S0 类文档轮除外**：用户已要求改目标时可合入）
 
 ---
 
-### Cloud Agent 单轮检查清单
-
-复制此清单执行一轮；完成后勾选并更新「进化」项。
+### Cloud Agent 单轮检查清单（Serving 主轨）
 
 ```
-[ ] 0. 闸门：完成「框架目标与优化价值」四轮自问；性能向已跑 eval_optimization_value / bench --quick
-[ ] 1. 感知：跑 cert / value-verify / bench / walkthrough，记录失败与 gap
-[ ] 2. 策略：只选 1 个主攻瓶颈，对照 HARDWARE_OPTIMIZATION 分层 + PyTorch/TF 原语 vs 图级分工
-[ ] 3. 落地：最小 patch，无 orchestrator 新脚本
-[ ] 4. 验证：lint + 相关 pytest + bench JSON；Cython 则重装 editable
-[ ] 5. 开 PR：push 分支，create/update PR，base=main
-[ ] 6. 自动合并：本地验证全绿 → gh pr ready（若 draft）→ gh pr merge --merge --delete-branch
+[ ] 0. 闸门：策略卡片（含 Serving S{n} + 真机验证）+ [行为性价比审查](#agent-行为性价比审查每步必做) + [Loop 真实价值判断](#loop-真实价值判断每轮必写)（**G1–G7 设计目标对齐** + **G7 功能链闭合程度** + 四档结论 + 证据）
+[ ] 1. 感知：RF 矩阵 gap、FusionPlan/Capsule 可复用面、Legacy 对照；（若触及 MACA）mx-smi / demo_maca_*
+[ ] 2. 策略：只选 1 个 Serving 阶段（默认 S1 Capsule+step → S2→S4…）；拒绝 Mirage/MPK 叙事与单 Attention 替换
+[ ] 3. 落地：最小 patch；优先 `serving/` RF 外壳 / Capsule / meta 桥；legacy 仅作委托；每步过行为性价比
+[ ] 4. 验证：**G6 CPU 优先** + **G7 功能链** — `make test-serving-cpu-cert-pytest` 或对应 S{n} e2e pytest/demo；触及 MACA/CUDA 时在笔记标「待目标环境」；**禁止** stub cert / 零散单测冒充 G7
+[ ] 5. 开 PR：push 分支 cursor/...-c4c0（或仓库约定后缀），base=main；PR 含 S{n} 与验证摘要
+[ ] 6. 自动合并：验证闸门通过 → merge
 [ ] 7. 同步 main：git checkout main && git pull
-[ ] 8. 进化：更新 AGENTS.md「当前轮次笔记」+ matrix / HARDWARE_OPTIMIZATION（可在合并前 commit，合并后补记合并 SHA）
-[ ] 9. 扫描 backlog：cert --json、search gaps、matrix experimental/unsupported、bench JSON
-[ ] 10. 下一轮：若有 backlog → 新分支从 main 继续 Loop R{n+1}；否则扩大感知范围后仍继续
+[ ] 8. 进化：更新 AGENTS.md Serving 矩阵行状态 + 轮次笔记（**含价值字段**）
+[ ] 9. 扫描 backlog：S{n+1}、KV/SM/Radix、（支撑）MACA gap
+[ ] 10. 下一轮：新分支继续 Serving Loop S{n+1}
 ```
 
-### 现有工具索引（按层）
+### 现有工具索引
 
 | 层 | 工具 / 路径 |
 |----|-------------|
-| 感知 | `docs/cpu_support_matrix.yaml`, `scripts/cpu_certification.py`, `scripts/cpu_verify_all_functions.py`, `scripts/bench_fused_vs_mkl_baseline.py`, `scripts/eval_optimization_value.py`, `scripts/business_capability_walkthrough.py`, `scripts/bench_ray_search.py` |
-| 策略 | `docs/HARDWARE_OPTIMIZATION.md`, `python/yirage/backends/cpu/config.py`, `GeneratorConfig::get_cpu_search_config()`, AccelForge prescreen（walkthrough / RL） |
-| 落地 | `src/kernel/cpu/`, `python/yirage/kernel/graph.py`, `src/search/`, MLIR JIT（实验，`USE_MLIR=1`） |
-| 验证 | `tests/integration/test_cpu_op_contract.py`, `tests/integration/test_cpu_full_value_verify.py`, `tests/integration/test_fused_vs_mkl_baseline.py`, `runtime_verify_mugraph`, `make test-cpu-cert`, `make test-cpu-value-verify` |
-| 进化 | **`AGENTS.md`（本文件）**, matrix yaml, `docs/HARDWARE_OPTIMIZATION.md`, 集成测试与 PR 描述 |
+| 感知 | [RF 矩阵](#runtimefusion-能力矩阵对标-vllmsglang)、[Legacy 对照](#概念对照legacy--yirage-标准)、`demo_chat.py`、`qwen3_pk_*.py` |
+| 策略 | Serving S0–S7（RF）、[CUDA 支撑矩阵](#cuda-对标优化目标与能力矩阵) |
+| 落地 | 拟议 `python/yirage/serving/`（RF/Capsule API）、legacy `persistent_kernel/` / mugraph store 委托、MACA 支撑 |
+| 验证 | `make test-serving-cpu-cert-pytest`；`demo/serving/torch_e2e.py`；`test_maca_*` |
+| 进化 | **`AGENTS.md`（Serving + MACA 笔记）**, `docs/maca_*.md`, `docs/HARDWARE_OPTIMIZATION.md` |
 
-### 当前轮次笔记（由 Agent 持续追加）
+### 当前轮次笔记（Serving + MACA，由 Agent 持续追加）
 
-> **维护说明**：每合并一轮优化 PR，在此追加 3～5 行：日期、瓶颈、验证命令、下一轮建议。不要删除历史条目，便于追溯闭环演进。
+> **维护说明**：每合并一轮主轨（Serving）或支撑轨（MACA）PR，在此追加 3～5 行；**每行须含 `价值：` 与 `功能闭合：` 字段**（含 **G1–G7 设计目标编号** 与 G7 闭合程度，见 [Loop 真实价值判断](#loop-真实价值判断每轮必写)）。CPU 历史见 [归档](#历史归档cpu-无限优化闭环)。
 
+- **Serving Loop S0（2026-07-27，RuntimeFusion 概念定稿）**：闸门：文档/协议层。北极星定为 **FusionPlan / FusionCapsule / RuntimeFusion（RF）**；写入 [Legacy 对照表](#概念对照legacy--yirage-标准)；明确反对 Mirage 式编译霸权与 MPK/µGraph 对外身份。MACA R0–R26 与旧 R27 为支撑。验证：文档审阅（PR #153）。下一轮：**S1** — 第一个可被 RF 选中的 **MLP FusionCapsule** + 最小 **`RF.step` 钩子**（PagedAttention 仍留引擎；不做符号大改名）。
+- **Serving Loop S1（2026-07-27，MLP FusionCapsule + RF.step）**：闸门：Serving/RF API 外壳。新增 `python/yirage/serving/`（`FusionPlan`、`MlpFusionCapsule`、`RuntimeFusion.step`）；S1 执行器为 eager NumPy（Cloud 可测，不依赖 `yirage.core`）；`demo/serving/mlp_capsule_smoke.py`；契约 `tests/python/test_runtime_fusion_s1.py`。验证：pytest S1 + smoke select/skip。下一轮：**S2** — vLLM 模型层 Override 挂 `RF.step`（Attention/Paged 仍留引擎）。
+- **Serving Loop S2（2026-07-27，MLP Layer Override）**：闸门：引擎协同。`RuntimeFusionMlpLayerOverride`：Attention 走 engine stub，MLP 走 `RF.step`，skip→`mlp_forward` fallback；`QWEN2_MLP_HF_ATTACH`；不 vendor vLLM。验证：`test_runtime_fusion_s2_s3` + `vllm_mlp_override_smoke` PASS。
+- **Serving Loop S3（2026-07-27，first-K hybrid）**：闸门：多一层混合。`HybridModelOverride(max_rf_mlp_layers=K)` / `rf_mlp_layer_ids`；K∈{1,2,4} 与 engine 全路径数值对齐。验证：`hybrid_first_k_smoke` + pytest。下一轮：**S4** — `block_table` → paged_kv meta 桥。
+- **Serving Loop S4（2026-07-27，KV meta bridge）**：闸门：引擎 meta。`kv_meta.block_tables_to_paged_kv`（indptr/indices/last_page_len）；`RuntimeFusion.step` 在存在 `block_tables`+`seq_lens` 时自动写入 Capsule extras。验证：`test_runtime_fusion_s4_kv` + `kv_meta_bridge_smoke`。下一轮：**S5** — SM 预算共驻契约。
+- **Serving Loop S5（2026-07-27，SM 预算 + CPU cert）**：闸门：Serving/RF 执行契约。`sm_budget.resolve_sm_worker_quota` + `RF.step` 按 `sm_cost` 分配/超预算 skip；`RuntimeFusionMlpLayerOverride` SM skip→engine MLP fallback；CPU cert：`scripts/serving_cpu_cert.py` + `make test-serving-cpu-cert`。验证：26 pytest + cert 9 stage PASS。下一轮：**S6** — Radix hit meta。
+- **Serving Loop S5b（2026-07-27，实测路径：PyTorch real）**：闸门：拒绝 mock 默认。新增 `torch_engine.TorchEngineModel` / `torch_exec.mlp_torch` / `bench_forward`；`MlpFusionCapsule` 默认 `backend=torch`；cert 仅 real torch（`torch_e2e` + latency ms）。验证：`make test-serving-cpu-cert` PASS。下一轮：**S5c** yirage.core tier。
+- **Serving Loop S6（2026-07-27，Radix hit skip/shrink）**：闸门：SGLang Radix meta 驱动 Capsule 调度。`radix_meta.RadixHitMeta` + `RF.step` all-hit skip（`skipped_radix`）+ partial `apply_radix_shrink`；layer override all-hit → post-attn identity。验证：7 pytest + `radix_hit_smoke` + cert 8 stage PASS。下一轮：**S7** 多 Capsule 编排。
+- **Serving Loop S7（2026-07-27，multi-Capsule segment override）**：闸门：图级编排层。每层 MLP 拆成 gate_up→down 两 Capsule；`StepMeta.pipeline` + `resolve_capsule_pipeline`；`DecoderSegmentOverride` / `SegmentHybridModelOverride` 大段 override（Attention/KV 仍引擎）。验证：7 pytest + `multi_capsule_segment_smoke` + cert。下一轮：**S8** — 真 vLLM 插件 / torch 实测 bench 归档。
+- **Serving Loop S8（2026-07-27，vLLM plugin + segment torch bench）**：闸门：引擎插件 + 实测归档。`TorchDecoderMlpRfHook`（真实 torch 权重/forward，**禁止 mock**）；`VllmQwen2MlpRfHook` 仅当 `vllm` 已安装；`run_segment_torch_bench_archive` JSON ms。验证：cert + smokes 全 real torch。PR #161 待 main 合并。
+- **Serving Loop S8b（2026-07-27，移除 contract-only / numpy stub cert）**：闸门：测试契约层。删除 `--contract-only` manifest；S1–S7 pytest 统一 real torch。验证：`make test-serving-cpu-cert-pytest` + `make test-serving-cpu-cert`。
+- **Serving Loop S8c（2026-07-27，删除 serving smoke 脚本）**：闸门：工具层。删除 `demo/serving/*smoke*.py`；cert manifest 同步。
+- **Serving Loop S8d（2026-07-27，验证禁令入 AGENTS）**：闸门：协议层。写入 [Serving 验证禁令](#serving-验证禁令严禁2026-07-27-起永久有效)；禁止再写 smoke/contract-only/stub cert。
+- **Agent Protocol（2026-07-27，TDD + Production 开发协议）**：闸门：文档/协议层。新增 [Agent Development Protocol](#agent-development-protocolmandatory)（TDD、分阶段、设计冻结、最小改动、真实环境、少建文件、README/AGENTS 分工、人工审批门）。
+- **Serving Loop S9（2026-07-27，SGLang meta bridge）**：闸门：图级/meta 层。`radix_hit_mask_from_sglang_extend_lens` + `build_sglang_rf_step_meta`（`extend_seq_lens`→Radix + 可选 KV 桥）；RF version **s9**。验证：`test_runtime_fusion_s9_sglang_meta.py` + cert。
+- **Serving Loop S10（2026-07-27，SGLang model hook）**：闸门：图级/model 层。`rf_step_meta_from_forward_batch` + `SglangBatchTorchMlpRfHook` / `SglangQwen2MlpRfHook`（须安装 sglang）；RF version **s10**。验证：`test_runtime_fusion_s10_sglang_plugin.py` + cert。
+- **Serving Loop S11（2026-07-27，vLLM full-path e2e）**：闸门：图级/e2e 层。`vllm_e2e.run_torch_vllm_mlp_rf_e2e` + `run_torch_vllm_hybrid_full_e2e` + 可选 `run_vllm_qwen2_mlp_rf_e2e`（须 vllm+transformers）；RF version **s11**。验证：`test_runtime_fusion_s11_vllm_e2e.py` + `vllm_mlp_e2e.py`。
+- **Serving Loop S12（2026-07-27，SGLang ForwardBatch e2e）**：闸门：图级/e2e 层。`sglang_e2e.SglangForwardBatchSpec` + `run_torch_sglang_*` + 可选 `run_sglang_qwen2_mlp_rf_e2e`；RF version **s12**。验证：`test_runtime_fusion_s12_sglang_e2e.py` + `sglang_mlp_e2e.py`。
+- **Serving Loop S13（2026-07-27，vLLM PagedAttention 全层 hook）**：闸门：图级/e2e 层。`VllmPagedKvBatchSpec` + 全层 `HybridModelOverride` + paged KV bridged RF steps；RF version **s13**。验证：`test_runtime_fusion_s13_vllm_paged_e2e.py` + `vllm_paged_e2e.py`。下一轮：**S14** — yirage-core MLP capsule 全层 e2e tier 或 MACA serving 支撑。
+- **Serving Loop S14（2026-07-27，yirage.core 全层 hybrid e2e）**：闸门：图级/执行层。`HybridModelOverride(mlp_backend=yirage_cpu)` + `run_yirage_core_full_layer_e2e`（batch=1 decode；gate_up seed + superopt down）；RF version **s14**。验证：`test_runtime_fusion_s14_yirage_core_e2e.py` + `yirage_core_full_e2e.py`（skip 无 yirage.core）。下一轮：**S15** — MACA serving 支撑或 vLLM-metax 插件 tier。
+- **Serving Loop S15（2026-07-27，MACA serving + vLLM-metax tier）**：闸门：图级/契约层。`MacaServingRfSpec`（64-warp/C500 SM meta 桥）+ `VllmMetaxQwen2MlpRfHook` + 全层 `maca_serving_e2e`；`BACKEND_YIRAGE_MACA` scaffold；RF version **s15**。验证：`test_runtime_fusion_s15_maca_serving.py` + `maca_serving_e2e.py`。下一轮：**S16** — MetaX VM `yirage_maca` 全层 capsule e2e 或 SGLang-metax 对称 tier。
+- **Serving Loop S16（2026-07-27，yirage_maca 全层 + SGLang-metax tier）**：闸门：图级/执行层。`YirageMacaServingMlpRunner` + `MlpFusionCapsule(backend=yirage_maca)` + `yirage_maca_e2e`；`sglang_metax_plugin` + `sglang_metax_e2e`（ForwardBatch + MACA meta）；RF version **s16**。验证：`test_runtime_fusion_s16_metax_tiers.py` + `sglang_metax_e2e.py`（CPU torch）；MetaX VM `yirage_maca_full_e2e.py`。下一轮：**S17** — MetaX VM 全路径 yirage_maca generation latency 归档；SGLang-metax 真 fork e2e。
+- **Serving Loop S17（2026-07-27，yirage_maca generation + SGLang-metax real fork）**：闸门：感知/图级层。`yirage_maca_generation` 多步 decode loop + `run_yirage_maca_generation_bench_archive`；`run_sglang_metax_fork_e2e` + `run_sglang_metax_hybrid_full_e2e_auto`；RF version **s17**。验证：`test_runtime_fusion_s17_maca_generation.py` + `yirage_maca_generation_bench.py`（CPU torch）；MetaX VM maca backend generation。下一轮：**S18** — MetaX VM generation latency JSON 归档 vs mcPytorch；SGLang-metax 多层 real fork。
+- **Serving Loop S18（2026-07-27，mcPytorch baseline + SGLang-metax multi-layer fork）**：闸门：感知/基准层。`run_yirage_maca_generation_mcpytorch_baseline_archive`（`speedup_vs_mcpytorch` JSON）；`run_sglang_metax_multilayer_fork_e2e/auto`；RF version **s18**。验证：`test_runtime_fusion_s18_maca_baseline.py` + `yirage_maca_generation_bench.py --baseline-json`。下一轮：**S19** — Qwen2-0.5B YiRage CPU required superoptimize + coordinator cert tier。
+- **Serving Loop S19（2026-07-29，Qwen2-0.5B YiRage CPU search + coordinator cert）**：闸门：图级/搜索/契约层。`superoptimize_down_matmul_via_coordinator` + `DistributedSearchCoordinator`（blockdim 分区 decode m=1）；`test_runtime_fusion_s19_yirage_cpu_search.py` + `test_serving_ray_search.py` 纳入 `--yirage-core` cert；RF version **s19**；禁止 seed fallback。验证：pytest S19 + ray contract + qwen05b e2e。下一轮：**S20** — Ray 真集群 coordinator e2e。
+- **Serving Loop S20（2026-07-29，Ray cluster coordinator e2e）**：闸门：图级/搜索层。`tests/integration/test_serving_coordinator_ray_e2e.py`（Ray 可选 slow）；RF version **s20**。验证：pytest S20 + integration。下一轮：**S21** — 896×4864 tractable full TB search。
+- **Serving Loop S21（2026-07-29，tractable full TB down matmul search）**：闸门：图级/搜索层。`YIRAGE_SERVING_FULL_TB_SEARCH=1` 禁用 seed-verify；C++ TB matmul-only explore + Python single-point search；`test_runtime_fusion_s21_full_tb_search.py`；RF version **s21**。验证：pytest S21（tiny slow + env 契约）。下一轮：**S22** — Qwen 896×4864 full TB + Ray coordinator 组合 / RL prescreen。
+- **Serving Loop S22（2026-07-29，full TB + Ray coordinator combo）**：闸门：图级/搜索层。`serving_env` 经 coordinator config 传播至 Ray worker；full TB 单点 search + Qwen 896×4864 契约；可选 `YIRAGE_SERVING_ACCELFORGE_PRESCREEN=1`；`test_runtime_fusion_s22_full_tb_ray.py` + integration full TB+Ray；RF version **s22**；修复 `qwen05b_cpu_e2e.py --use-ray`。验证：pytest S22 + integration（Ray）。下一轮：**S23** — Qwen full TB+Ray e2e smoke / AccelForge prescreen 真路径 bench。
+- **Serving Loop S23（2026-07-29，Qwen full TB+Ray e2e + AccelForge prescreen bench）**：闸门：图级/正确性 + 工具层。`resolve_serving_search_tier()` / `inspect_serving_search_tier()`；`bench_serving_accelforge_prescreen()` 真 coordinator payload；Qwen e2e report `serving_search_tier`；demo `--accelforge-prescreen`；`test_runtime_fusion_s23_full_tb_ray_e2e.py`；RF version **s23**。验证：pytest S23（slow Qwen full TB+Ray e2e + prescreen bench）。下一轮：**S24** — multi-layer full TB+Ray e2e / prescreen reject-path contract。
+- **Serving Loop S24（2026-07-29，multi-layer full TB+Ray + prescreen reject）**：闸门：图级/正确性。`YIRAGE_SERVING_ACCELFORGE_LATENCY_BUDGET_MS` prescreen reject-path；Qwen 2-layer full TB+Ray e2e（`quick=False`）；`test_runtime_fusion_s24_multilayer_prescreen.py`；RF version **s24**。验证：pytest S24。下一轮：**S25** — full-model all-layer RF + search tier archive JSON。
+- **Serving Loop S25（2026-07-29，all-layer RF + search tier archive）**：闸门：图级/工具层。`all_rf_layers` + `run_hf_qwen05b_search_tier_bench_archive()`；`ServingBenchArchive.search_tier` JSON；demo `--all-rf-layers --archive-json`；`test_runtime_fusion_s25_all_layer_archive.py`；RF version **s25**。验证：pytest S25（slow 24-layer archive）。下一轮：**S26** — archive CI artifact + multi-tier nightly compare。
+- **Serving Loop S26（2026-07-29，multi-tier archive CI + nightly compare）**：闸门：感知/工具层。`search_tier_archive.py`（tier presets、`compare_serving_search_tier_archives`、`ServingMultiTierBenchArchive`）；`scripts/serving_search_tier_archive.py` + `validate_serving_search_tier_archive.py`；Makefile `test-serving-search-tier-archive-profile`；`.github/workflows/serving-search-tier-archive.yml`；`test_runtime_fusion_s26_multi_tier_archive.py`；RF version **s26**。验证：pytest S26 + seed_verify archive CI gate。下一轮：**S27** — decode fused vs torch bench 或 full_tb_ray nightly tier。
+- **Serving Loop S27（2026-07-30，Qwen decode-step fused vs native bench）**：闸门：感知/性能层。`qwen_decode_bench.py` + `benchmark/serving_qwen_decode_bench.py`；RF **s27**。验证：pytest S27。**价值：中价值｜G3+G5+G6**。**功能闭合：G7 段落闭合（链 B）** — HF prefill → 单步 decode RF MLP → logits parity；未闭合 vLLM 全链（G1）。拒绝项：MLP-only 无 parity → S30。
+- **Serving Loop S28（2026-07-30，multi-layer decode bench）**：闸门：感知/性能层。`run_qwen_multilayer_decode_bench()` + `--all-rf-layers`；RF **s28**。验证：pytest S28。**价值：中价值｜G3+G5+G6**。**功能闭合：G7 段落闭合（链 B 多层）** — 多层 per-layer superopt decode parity；未闭合 generation 多步。拒绝项：full_tb_ray nightly → S29。
+- **Serving Loop S29（2026-07-30，full_tb_ray nightly multi-tier archive）**：闸门：感知/工具层。multi-tier archive + nightly workflow；RF **s29**。验证：pytest S29。**价值：中价值｜G3+G6**。**功能闭合：仅基础设施** — tier archive/CI；不宣称 G7 完成。拒绝项：decode nightly → S30。下一轮：**S30** — MLP-only micro-bench 须带 parity 链（G5+G6+G7 段落）或 vLLM/SGLang G1 回归。
+- **Serving Loop G7（2026-07-31，完整功能闭合协议）**：闸门：文档/协议层。新增 **G7** 设计目标与 [G7 功能闭合检验](#g7-功能闭合检验完整功能-vs-零散堆砌)；价值四档、策略模板、行为审查、检查清单对齐 **G1–G7**；明确全链/段落/基础设施/零散堆砌四档。**价值：中价值｜G6+G7** — Loop 评价锚点补全，防止 registry/单测堆砌冒充功能完成。验证：AGENTS.md 审阅 + 模板示例 S27/S29。
+- **Serving Loop S30（2026-07-31，MLP capsule micro-bench + G7 链 A）**：闸门：感知/正确性层。`mlp_capsule_bench.py` + `benchmark/serving_mlp_capsule_bench.py`；RF **s30**。验证：pytest S30。**价值：中价值｜G3+G5+G6+G7**。**功能闭合：G7 段落闭合（链 A）** — tensor in → RF.step → MlpFusionCapsule → parity vs eager + timing；非 HF/vLLM 全链。拒绝项：decode nightly artifact → S31；纯 timing 无 parity。下一轮：**S31** — decode bench nightly archive 或 vLLM/SGLang G1 回归。
+- **Serving Loop S31（2026-07-31，decode bench nightly archive）**：闸门：感知/工具层。`decode_bench_archive.py` + archive/validate scripts + nightly workflow；RF **s31**。验证：pytest S31（contract）+ `make test-serving-decode-bench-nightly-profile`（yirage.core）。**价值：中价值｜G3+G5+G6+G7**。**功能闭合：G7 段落闭合（链 B 归档）** — HF prefill → decode parity + latency JSON；`parity_ok` 为合并闸门。拒绝项：vLLM G1 全链回归 → S32。下一轮：**S32** — vLLM/SGLang G1 回归或 multi-step generation 链。
+- **Serving Loop S32（2026-07-31，Engine G1 regression — vLLM/SGLang 链 C/D）**：闸门：图级/正确性层。`engine_g1_regression.py` 统一 torch 路径 vLLM hybrid + SGLang ForwardBatch hybrid；RF **s32**。验证：pytest S32 + `benchmark/serving_engine_g1_regression.py --quick`。**价值：中高价值｜G1+G3+G5+G6+G7**。**功能闭合：G7 段落闭合（链 C+D torch）** — 引擎 Attention/KV/Radix meta → RF MLP → parity；真 vllm/sglang 仅报告 availability。拒绝项：multi-step generation 全链 → S33。下一轮：**S33** — HF multi-step decode generation 链 B 延伸或 native vllm/sglang tier。
+- **Serving Loop S33（2026-07-31，HF multi-step greedy generation）**：闸门：图级/正确性层。`qwen_multistep_generation_bench.py` — native ``generate`` vs ``greedy_decode_with_rf_mlp`` token parity；RF **s33**。验证：pytest S33（contract + slow torch/yirage_cpu）。**价值：中高价值｜G3+G5+G6+G7**。**功能闭合：G7 段落闭合（链 B 多步）** — prefill → N 步 RF MLP decode → token ids 对齐；闭合 S27 单步与 S32 引擎路径之间的 generation gap。拒绝项：native vllm/sglang multistep → S34。下一轮：**S34** — vLLM/SGLang 真引擎 multistep 或 decode+G1 联合 nightly。
+- **Serving Loop S34（2026-07-31，Combined nightly archive — decode+G1+multistep）**：闸门：感知/工具层。`combined_nightly_archive.py` 联合 S31/S32/S33 为单一 validated JSON；RF **s34**；CI nightly `make test-serving-combined-nightly-profile`。验证：pytest S34（contract + slow full archive）。**价值：中高价值｜G5+G6+G7**。**功能闭合：G7 全链归档闭合（链 A/B/C/D）** — 单 artifact 含 decode parity、引擎 G1 regression、multistep token parity；非 registry 堆砌。拒绝项：native vllm/sglang multistep tier → S35。下一轮：**S35** — 真引擎 multistep 或 unified serving dashboard。
+- **Serving Loop S35（2026-07-31，Engine native multistep — 链 C/D multistep）**：闸门：图级/正确性层。`engine_native_multistep_bench.py` N 步 vLLM/SGLang hybrid + 可选 native tier；G1 regression 增 native 执行；combined archive 增 ``engine_multistep``；RF **s35**。验证：pytest S35 + bench CLI。**价值：中高价值｜G1+G3+G5+G6+G7**。**功能闭合：G7 段落闭合（链 C/D multistep）** — 引擎 meta 逐步演化 → RF MLP 逐步 parity；native tier 报告 ``native_parity_ok``。拒绝项：full LLM native generation → S36。下一轮：**S36** — unified serving dashboard 或 vLLM paged multistep generation。
+- **Serving Loop S36（2026-08-03，Unified serving dashboard）**：闸门：感知/工具层。`serving_dashboard.py` 从 combined archive 生成 JSON + markdown 摘要；``make test-serving-combined-nightly-profile`` 产出 ``serving-dashboard.*``；RF **s36**。验证：pytest S36 + render CLI。**价值：中价值｜G5+G6+G7**。**功能闭合：G7 归档消费闭合** — 单视图 merge gate + 各链 metrics；非零散 validate 脚本堆砌。拒绝项：vLLM paged full generation → S37。下一轮：**S37** — vLLM paged multistep token parity 或 dashboard HTML。
+- **Serving Loop S37（2026-08-03，vLLM paged multistep token parity）**：闸门：图级/正确性层。`vllm_paged_multistep_bench.py` N 步 evolving ``VllmPagedKvBatchSpec`` → hybrid vs engine hidden parity + greedy token match；RF **s37**。验证：pytest S37 + bench CLI。**价值：中高价值｜G1+G3+G5+G6+G7**。**功能闭合：G7 段落闭合（链 C paged multistep）** — paged KV meta 逐步演化 → RF MLP 逐步 parity + token ids 对齐。拒绝项：combined archive/dashboard 接入 → S38。下一轮：**S38** — wire paged_multistep 进 combined archive/dashboard 或 dashboard HTML。
+- **Serving Loop S38（2026-08-03，paged multistep in combined archive + dashboard）**：闸门：感知/工具层。combined archive 增 ``paged_multistep`` 子节 + dashboard 行；metadata ``paged_multistep_*``；RF **s38**。验证：pytest S38 + S34/S36 synthetic。**价值：中价值｜G5+G6+G7**。**功能闭合：G7 归档消费闭合（链 C paged）** — nightly 单 artifact 含 paged multistep token parity。拒绝项：dashboard HTML → S39。下一轮：**S39** — dashboard HTML 或 full native vLLM paged generation。
+- **Serving Loop S39（2026-08-03，Serving dashboard HTML）**：闸门：感知/工具层。`render_serving_dashboard_html` + ``--html-output``；nightly profile 产出 ``serving-dashboard.html``；RF **s39**。验证：pytest S39 + render CLI。**价值：中价值｜G5+G6+G7**。**功能闭合：G7 归档消费闭合（HTML 视图）** — CI artifact 可浏览器 triage；非 registry 堆砌。拒绝项：full native vLLM paged generation → S40。下一轮：**S40** — native vLLM paged generation e2e 或 dashboard 上传 artifact 契约。
+- **Serving Loop S40（2026-08-03，Native vLLM paged multistep tier）**：闸门：图级/正确性层。`vllm_paged_multistep_bench` 增 optional native vLLM MLP + evolving paged meta；``native_parity_ok`` 报告；combined metadata ``paged_multistep_native_parity_ok``；RF **s40**。验证：pytest S40（torch gate + skipif vllm）。**价值：中高价值｜G1+G3+G5+G6+G7**。**功能闭合：G7 段落闭合（链 C paged native）** — 真 vLLM 单 layer MLP + paged KV meta 多步 parity；cert 仍以 torch 路径为闸门。拒绝项：full-layer native paged generation → S41。下一轮：**S41** — full-layer native vLLM paged decode 或 dashboard artifact validate CLI。
+- **Serving Loop S41（2026-08-03，Dashboard artifact validate CLI）**：闸门：感知/工具层。`validate_serving_dashboard_artifact_bundle` + ``scripts/validate_serving_dashboard.py``；nightly profile 产出 ``serving-dashboard.meta.json``；RF **s41**。验证：pytest S41 + validate CLI。**价值：中价值｜G5+G6+G7**。**功能闭合：G7 归档消费闭合（artifact 契约）** — JSON/HTML/markdown 三件套可 validate；非 registry 堆砌。拒绝项：full-layer native paged decode → S42。下一轮：**S42** — full-layer native vLLM paged decode 或 combined archive 含 dashboard meta 联合 validate。
+- **Serving Loop S42（2026-08-03，Combined nightly bundle validate）**：闸门：感知/工具层。`validate_serving_combined_nightly_bundle` + ``scripts/validate_serving_combined_nightly_bundle.py``；nightly profile 产出 ``serving-nightly-bundle.meta.json``；RF **s42**。验证：pytest S42 + bundle validate CLI。**价值：中价值｜G5+G6+G7**。**功能闭合：G7 归档消费闭合（bundle 契约）** — archive meta + dashboard meta 交叉校验 + merge_gate 对齐；非 registry 堆砌。拒绝项：full-layer native vLLM paged decode → S43。下一轮：**S43** — full-layer native vLLM paged decode 或 nightly bundle CI contract tests。
+- **Serving Loop S43（2026-08-03，Full-layer native vLLM paged multistep）**：闸门：图级/正确性层。`vllm_paged_multistep_bench` 增 ``native_full_layer_parity_ok`` — 全 layer vLLM MLP hook + evolving paged meta；combined metadata ``paged_multistep_native_full_layer_parity_ok``；RF **s43**。验证：pytest S43（torch gate + skipif vllm native full layer）。**价值：中高价值｜G1+G3+G5+G6+G7**。**功能闭合：G7 段落闭合（链 C paged native full-layer）** — 真 vLLM 每层 MLP + 多步 paged KV parity；cert 仍以 torch 路径为闸门。拒绝项：真 vLLM 全 decoder（含 Attention）多步 generation → S44。下一轮：**S44** — vLLM 全 decoder native generation 或 nightly bundle CI contract 扩展。
+- **Serving Loop S44（2026-08-03，Nightly bundle CI contract）**：闸门：感知/工具层。`serving_nightly_bundle_ci_contract()` + bundle metadata ``paged_multistep_native_full_layer_parity_ok`` 交叉校验；dashboard paged 行增 ``native_full_layer_parity_ok``；RF **s44**。验证：pytest S44 + integration contract。**价值：中价值｜G5+G6+G7**。**功能闭合：G7 归档消费闭合（CI 契约）** — nightly artifact 清单 + validate 路径可审计；非 registry 堆砌。拒绝项：真 vLLM 全 decoder native generation → S45。下一轮：**S45** — vLLM 全 decoder native multistep generation。
+- **Serving Loop S45（2026-08-03，Native decoder paged multistep）**：闸门：图级/正确性（闭合 S44 backlog 真 vLLM 全 decoder）。`vllm_e2e` 增 ``_vllm_chain_native_decoder_layers*``；``vllm_paged_multistep_bench`` 增 ``native_decoder_*`` tier（native attn+MLP vs RF-on-MLP + greedy token match）；archive/bundle/dashboard metadata 增 ``paged_multistep_native_decoder_*``；RF **s45**。验证：pytest S45 + S44 bundle 契约。**价值：高价值｜G7**。**功能闭合：G7 chain C paged native decoder multistep** — 自包含 native tier，非 torch cert gate。下一轮：**S46** — multi-layer native decoder generation e2e vs torch 或 MPK serving backlog。
+- **Serving Loop S46 (2026-10-22, multi-layer decoder generation vs torch)**: Gate: graph-level correctness. `vllm_paged_multistep_bench` adds a token-embed multi-layer generation loop: TorchEngineModel vs RF hybrid is the CPU gate; optional native vLLM decoder vs torch-MLP hybrid runs when vllm is installed. Archive, dashboard, and bundle metadata gain `paged_multistep_generation_*` and `paged_multistep_native_decoder_generation_*`. RF version **s46**. Evidence: `tests/python/test_runtime_fusion_s46_decoder_generation.py`. **Value: high — G1+G3+G5+G6+G7**. **Closure: G7 partial (chain C multi-layer generation)** — prompt token -> embed -> N decoder layers (engine attention + RF MLP) -> greedy tokens matched to the torch engine. Native tier matches the same embed trajectory inside vLLM. Rejected: whole-model exclusive kernel / MPK serving.
+- **Serving Loop S47 (2026-10-22, SGLang ForwardBatch multi-layer generation)**: Gate: graph-level correctness. `run_sglang_multilayer_generation` embeds prompt tokens and runs N decoder layers under evolving ForwardBatch meta (partial, miss, and all-hit Radix). TorchEngineModel reference versus RF MLP hybrid is the CPU gate. Native SGLang decoder generation stays unset. Archive/dashboard/bundle gain optional `sglang_generation_*` metadata. RF **s47**. Evidence: `tests/python/test_runtime_fusion_s47_sglang_generation.py`. **Value: high — G1+G2+G3+G5+G6+G7**. **Closure: G7 partial (chain D multi-layer generation)** — token -> embed -> ForwardBatch meta -> RF MLP -> greedy tokens matched to torch, including Radix skip. Rejected: whole-model exclusive kernel; native SGLang decoder generation left for a later tier.
+- **Serving Loop S48 (2026-10-22, native SGLang MLP generation)**: Gate: graph-level correctness. When sglang is installed, `run_sglang_multilayer_generation(try_native=True)` runs N native post-attention MLPs versus the RF MLP hook on one token-embed trajectory (extend_seq_lens all miss, so the capsule is not skipped). Attention stays with the engine. Without sglang the native fields stay null and the S47 torch Radix generation gate is unchanged. Archive/dashboard/bundle gain `sglang_native_generation_*`. RF **s48**. Evidence: `tests/python/test_runtime_fusion_s48_sglang_native_generation.py`. **Value: high — G1+G2+G3+G5+G6+G7**. **Closure: G7 partial (chain D native MLP generation)** — token -> embed -> native MLP stack vs RF hook -> greedy tokens. CPU cert does not require sglang. Rejected: whole-model exclusive kernel; native attention replacement.
+- **Serving Loop S49 (2026-10-22, SM-budget skip during SGLang generation)**: Gate: graph-level elasticity. `run_sglang_generation_sm_budget` alternates `sm_budget=0` (every MLP capsule skipped, engine MLP runs) with a wide budget (RF MLP runs) on a full-miss ForwardBatch. Hidden states and greedy tokens match the engine MLP reference on both kinds of step. Archive/dashboard/bundle gain optional `sglang_sm_budget_*` metadata. RF **s49**. Evidence: `tests/python/test_runtime_fusion_s49_sglang_sm_budget.py`. **Value: high — G1+G2+G4+G5+G6+G7**. **Closure: G7 partial (chain D SM-budget generation)** — token -> embed -> RF skip or run -> greedy tokens. Rejected: whole-model exclusive kernel; attention replacement.
+- **Serving Loop S50 (2026-10-22, SM-budget skip during vLLM paged generation)**: Gate: graph-level elasticity on chain C. `run_vllm_paged_generation_sm_budget` alternates `sm_budget=0` and a wide budget while paged KV meta stays attached. Hidden states and greedy tokens match the engine MLP. Archive/dashboard/bundle gain optional `vllm_paged_sm_budget_*` metadata. RF **s50**. Evidence: `tests/python/test_runtime_fusion_s50_vllm_sm_budget.py`. **Value: high — G1+G2+G4+G5+G6+G7**. **Closure: G7 partial (chain C paged SM-budget generation)** — token -> embed -> paged meta -> RF skip or run -> greedy tokens. Rejected: whole-model exclusive kernel; attention replacement.
+- **Serving Loop S51 (2026-12-09, SGLang native MLP execution gate)**: Gate: chain D native execution, not another contract test. `serving-cpu-cert-gate` keeps the vLLM 0.26 CPU wheel on the system interpreter, then runs `test_sglang_qwen2_mlp_rf_e2e`, `test_sglang_native_mlp_generation_when_installed`, and `test_native_mlp_generation_step_count_matches_decode` on Python 3.12 with `sglang==1.0.0`. A skip fails the step. The two stacks stay on separate interpreters because sglang pins `torch==2.14.1` and the CPU wheel pins `torch==2.11.0+cpu`. Local evidence: those three tests passed (the absent-sglang test skipped, as required when sglang is present). vLLM native MLP e2e and native decoder paged multistep also passed locally on vLLM 0.26.0 CPU after `python3.12-dev` provided `Python.h`. **Value: high — G1+G2+G3+G5+G6+G7**. **Closure: G7 partial (chain D native MLP)** — token embed -> native SGLang MLP vs RF hook -> greedy tokens. Rejected: installing sglang into the vLLM CPU environment; treating a skip as a native pass. Production release stays NO-GO until this job is green on main and `native_parity_ok` is boolean true.
+- **Backend build isolation (2026-12-09)**: Gate: compiler, not a new Serving feature. Unset `USE_*` is OFF except CPU and OpenMP. `USE_ASCEND=ON` requires `acl/acl.h`; `USE_CUDNN=ON` requires `USE_CUDA=ON` and `cudnn.h`. Build Test and the MLIR CPU jobs use Python 3.12 because `accelforge` depends on `hwcomponents` (`requires-python >= 3.12`), and `protobuf>=3.20.3` so it can resolve with `ray>=2.55`. A failed `pip install -r requirements.txt` fails the job. Evidence: `tests/python/test_backend_build_isolation.py`; CPU configure omits Ascend/cuDNN sources; `libyirage_runtime.a` links; `import yirage` loads `yirage.core` and `get_available_backends()` is `['cpu']`. **Value: high — clean source build.** Rejected: treating a package stub or `SKIP_BUILD` as a passing build. Production release stays NO-GO.
+
+- **MACA 后端基线（2026-07-07）**：主优化目标从 CPU 切换为 MetaX MACA；开发机 MetaX C500（`mx-smi` 2.2.12，mcPytorch `2.8.0+metax3.5.3.9`）；构建 `YIRAGE_BACKEND=maca pip install -e .`；文档锚点 `docs/maca_quick_start.md`。
+- **Loop R0（2026-07-07，目标切换）**：闸门：文档/协议层。`AGENTS.md` 主闭环改为 MACA；Cloud Agent 须在 MetaX SSH VM 验证；CPU Loop R1–R137 迁入归档。验证：MetaX VM `mx-smi` + mcPytorch OK；下一轮：**R1 感知** — 跑 `demo_maca_optimization` + `maca_vs_pytorch`，建立 fusion vs mcPytorch 基线 JSON。
+- **Loop R1（2026-07-07，demo/kernel 性能路径，PR #152）**：闸门：执行层 + 感知/工具层。根因：`yirage.maca_config` 缺失、`maca_call` 走 ascend 解释器、`compile()` 仅 nvcc、demo/bench 用 `backend=cpu` 与占位计时；**正式路径阻塞**：`USE_MACA` 链 `transpiler_stub` 致 `generate_cuda_program` segfault。修复：`maca_config.py` shim、`get_maca_search_config_quick`/`resolve_maca_search_config`、`maca_call→cuda_call`（mcPytorch）、`mxcc` JIT、`CMakeLists` MACA 启用 CUDA transpiler（`YIRAGE_BACKEND_CUDA_ENABLED`）、**撤销** `YIRAGE_MACA_SKIP_PROFILE`/`YIRAGE_MACA_TORCH_MATMUL` 回退、`demo/_maca_utils.py` + demo/bench 真实 `superoptimize(backend=maca)`；mxcc `maca_compat/` shims + resilient MACA profiling。验证：`pytest tests/python/test_maca_config.py`；MetaX VM：`demo_maca_optimization` + `maca_superopt_test` exit 0（search ~31–49s，部分 µGraph smem/mma 跳过）。
+- **Loop R2（2026-07-08，smem 64KB 对齐，PR #152）**：闸门：执行/契约层（C500 65536 B/block vs Volta 98304 误判）。`maca::MAX_SMEM_SIZE`→64KB；`get_shared_memory_capacity()` MACA/mxcc 返回 `MACA_SHARED_MEM_PER_BLOCK`；`test_maca_config` smem 闸门。MetaX VM：`get_shared_memory_capacity(70)=65536`；`demo_maca_optimization`/`maca_superopt_test`/`test_maca_config` PASS；C++ `plan_stensor_memory` 仍报 98304 直至 VM 重编 `yirage.core`。下一轮：**R3** — mxcc 软件 MMA（`mma.sync` invalid on xcore1000）、VM 重编闭合 smem 警告、`maca_vs_pytorch`/`maca_native_benchmark` 全量 bench。
+- **Loop R3（2026-07-08，mxcc 软件 MMA + bench quick，PR #152）**：闸门：执行/原语层（闭合 R2 mxcc `mma.sync` invalid on xcore1000）。`maca_compat/cute/arch/mma_sm70.hpp` warp-shuffle 软件 m8n8k4；`get_mxcc_cc_cmd()` 改 `YIRAGE_MACA_SOFTWARE_MMA=1`、移除 `CUTE_ARCH_MMA_SM70_ENABLED`/`LDSM_SM75`；`maca_vs_pytorch.py --quick`。MetaX VM：`maca_superopt_test` µGraph **14–15 编译+profile 成功**（原 mma 失败）；`maca_vs_pytorch --quick` **~154s PASS**；`demo_maca_optimization`/`test_maca_config` PASS。C++ `MAX_SMEM_SIZE(98304)` 警告仍在（VM 未重编 `yirage.core`）。下一轮：**R4** — VM 重编闭合 smem 警告、搜索 smem 超限 µGraph 收窄、`maca_native_benchmark --quick`。
+- **Loop R4（2026-07-08，CUDA 对标协议文档，PR #152）**：闸门：文档/契约层（用户要求 MACA **对标 CUDA** 优化目标写入闭环）。`AGENTS.md` 增 [CUDA 对标：优化目标与能力矩阵](#cuda-对标优化目标与能力矩阵)（三层 parity、能力表、对齐策略、真卡效果检查、合并闸门）；核心原则/感知/策略/验证/检查清单/backlog 改为 **CUDA 路径为金标准 + MetaX 真卡必验**。下一轮：**R5** — VM 重编 `yirage.core` 闭合 smem；按能力矩阵补 attention/PK 真卡 smoke backlog。
+- **Loop R5（2026-07-08，RL/Ray parity + Qwen 全链路 demo，PR #152）**：闸门：图级/正确性 + 工具契约层。`AGENTS.md` 增 RL/Ray CUDA 对标表 + Qwen 推理对标表；`demo/maca/qwen_inference_demo.py`（对齐 `demo/qwen2.5/demo.py`：maca superoptimize → prefill+decode）；`benchmark/end-to-end/maca/qwen_maca.py`；`tests/python/test_maca_rl_ray_capability.py`；`tests/integration/test_maca_qwen_inference_demo.py`。验证：pytest RL/Ray 契约（可无卡）；MetaX VM `qwen_inference_demo --quick`。下一轮：**R6** — `test_ray_maca_e2e`、`maca_capability_walkthrough`、HF Qwen `from_pretrained` MACA 路径。
+- **Loop R6（2026-07-08，Ray MACA e2e + walkthrough，PR #152）**：闸门：图级/工具契约层（闭合 R5 Ray/walkthrough backlog）。`tests/integration/test_ray_maca_e2e.py`（镜像 CPU Ray e2e，`backend=maca`，block=256 warp 对齐）；`scripts/maca_capability_walkthrough.py`（YiRage×Ray×AccelForge×RL on MACA）；`test_maca_rl_ray_capability.py` 契约更新。验证：pytest 契约层（可无卡）；MetaX VM `test_ray_maca_e2e` + `maca_capability_walkthrough --quick`。下一轮：**R7** — VM 重编 `yirage.core` 闭合 smem 98304；`VerifierPool(backend=maca)`；HF Qwen `from_pretrained`。
+- **Loop R7（2026-07-08，VerifierPool backend=maca，PR #152）**：闸门：RL/工具契约层（闭合 R6 `VerifierPool` gap）。`VerifierPool` 增 `backend` 参数（默认 `YIRAGE_BACKEND`）；Ray/local verifier 传递 `backend=maca`；`tests/python/test_rl/test_maca_verifier_pool.py`。验证：pytest 契约（可无卡）；MetaX VM Ray verifier smoke。下一轮：**R8** — VM 重编 `yirage.core` 闭合 smem 98304；`bench_ray_search.py backend=maca`；HF Qwen `from_pretrained`。
+- **Loop R8（2026-07-08，bench_ray_search backend=maca，PR #152）**：闸门：感知/工具层（闭合 R7 `bench_ray_search` gap）。`scripts/bench_ray_search.py` 增 `--backend maca|cpu`、`--quick`、`--json`；MACA griddim 套件 + 64-warp blockdims；`tests/python/test_bench_ray_search_maca.py`。验证：pytest 契约（可无卡）；MetaX VM `bench_ray_search.py --backend maca --quick`。下一轮：**R9** — VM 重编 `yirage.core` 闭合 smem 98304；HF Qwen `from_pretrained`；`demo/_maca_utils` Ray opt-in。
+- **Loop R9（2026-07-08，MACA Ray opt-in + smem 源码契约，PR #152）**：闸门：图级/工具契约层（闭合 R8 `use_ray` 硬编码 gap）。`demo/_maca_utils.py` 增 `resolve_maca_use_ray()` / `maca_superoptimize_ray_kwargs()`（`YIRAGE_MACA_USE_RAY=1` opt-in）；`maca_superopt_test`/`demo_maca_optimization`/`qwen_inference_demo` 统一调用；`test_maca_config` 增 `config.h` MACA smem 64KB 断言。验证：pytest `test_maca_config` + `test_maca_rl_ray_capability`（可无卡）；MetaX VM `YIRAGE_MACA_USE_RAY=1 maca_superopt_test.py`。下一轮：**R10** — VM 重编 `yirage.core` 闭合 smem 98304；HF Qwen `from_pretrained`；`RayDistributedEngine` MACA placement。
+- **Loop R10（2026-07-08，RayDistributedEngine MACA placement，PR #152）**：闸门：图级/工具契约层（闭合 R9 `RayDistributedEngine` placement gap）。`maca/config.py` 增 `is_maca_torch_device_available` / `resolve_maca_gpus_per_worker` / `maca_ray_gpu_placement_kwargs`；`RayDistributedEngine._effective_gpus_per_worker` + `create_engine(backend=maca)` 接入；`test_ray_maca_e2e` 改用 placement helper。验证：pytest `test_maca_config` + `test_maca_rl_ray_capability`（可无卡）；MetaX VM `test_ray_maca_e2e::test_ray_distributed_engine_maca`。下一轮：**R11** — VM 重编 `yirage.core` 闭合 smem 98304；HF Qwen `from_pretrained`。
+- **Loop R11（2026-07-08，HF Qwen config scaffold + smem rebuild script，PR #152）**：闸门：图级/工具契约层（闭合 R10 HF/smem backlog 的可 Cloud 落地部分）。`demo/maca/qwen_hf_utils.py`（Hub `config.json` 形状 + `--model`/`--config-only`）；`qwen_inference_demo.py` HF flags；`scripts/maca_rebuild_core.sh`（MetaX VM `YIRAGE_BACKEND=maca pip install -e .` + smem 65536 断言）；`test_maca_qwen_hf_contract.py`。验证：pytest 契约（可无卡）；MetaX VM `bash scripts/maca_rebuild_core.sh` + `qwen_inference_demo --model Qwen/Qwen3-8B --config-only --quick`。下一轮：**R12** — MetaX 全权重 `from_pretrained` + `modeling_qwen2.superoptimize_kernels` on MACA；PersistentKernel qwen3 路径。
+- **Loop R12（2026-07-08，HF from_pretrained + modeling_qwen2_maca，PR #152）**：闸门：图级/正确性（闭合 R11 HF 全权重 backlog）。`demo/maca/qwen_kernel_utils.py`（共享 MACA superoptimize）；`demo/maca/models/modeling_qwen2_maca.py`（无 flashinfer，`superoptimize_kernels` → `backend=maca`）；`demo/maca/qwen_from_pretrained_demo.py`（对齐 `demo/qwen2.5/demo.py`）；`qwen_inference_demo` 复用 kernel utils；`test_maca_qwen_hf_contract` 扩展。验证：pytest 契约（可无卡）；MetaX VM `qwen_from_pretrained_demo.py --model Qwen/Qwen3-8B --max-layers 1 --quick`。下一轮：**R13** — CUDA Graph decode on MACA；`demo/qwen3` PersistentKernel 路径；VM `maca_rebuild_core.sh` smem 闭合。
+- **Loop R13（2026-07-08，CUDA Graph decode on MACA，PR #152）**：闸门：图级/正确性（闭合 R12 CUDA Graph backlog）。`demo/maca/qwen_decode_loop.py`（prefill eager + decode CUDA Graph capture/replay，对齐 `demo/qwen2.5/demo.py`）；`qwen_from_pretrained_demo.py` 默认 CUDA Graph + `--no-cuda-graph`；`test_maca_qwen_from_pretrained_demo.py`。验证：pytest 契约（可无卡）；MetaX VM `qwen_from_pretrained_demo.py --max-layers 1 --quick --max-tokens 16`。下一轮：**R14** — `demo/qwen3` PersistentKernel MACA 路径；VM `maca_rebuild_core.sh` smem 闭合。
+- **Loop R14（2026-07-08，Qwen3 PersistentKernel MACA scaffold，PR #152）**：闸门：图级/契约层（闭合 R13 qwen3 PK backlog 的可 Cloud 落地部分）。`demo/maca/qwen3_pk_utils.py` + `qwen3_persistent_kernel_demo.py`（对齐 `demo/qwen3/demo.py --use-yirage`；`--inspect-only` Cloud 契约 + MetaX `--quick` PKRuntime offline smoke）；`get_available_backends()` MetaX 检测；`BACKEND_CAPABILITIES` MACA smem 64KB；`test_maca_qwen3_persistent_kernel_demo.py`。验证：pytest 契约（可无卡）；MetaX VM `qwen3_persistent_kernel_demo.py --quick` + `maca_rebuild_core.sh`。下一轮：**R15** — 全量 `ypk.compile()` mxcc task-graph；VM smem 98304 警告闭合。
+- **Loop R15（2026-07-08，PK smem 64KB + mxcc compile path，PR #152）**：闸门：执行/图级层（闭合 R14 mxcc compile + smem 98304 backlog）。`maca_pk_backend.cc` `get_shared_memory_size`→`maca::MAX_SMEM_SIZE`；`PersistentKernel.compile()` 增 `get_maca_pk_compile_command` + `_resolve_persistent_kernel_compiler`；`maca_rebuild_core.sh` PK smem 源码闸门；`test_maca_pk_smem_contract.py`。验证：pytest 契约（可无卡）；MetaX VM `bash scripts/maca_rebuild_core.sh` + qwen3 PK e2e smoke。下一轮：**R16** — attention smoke + qwen3 PK compile-inspect。
+- **Loop R16（2026-07-08，attention smoke + PK compile-inspect，PR #152）**：闸门：图级/契约层（闭合 attention matrix backlog 与 R15 qwen3 PK e2e 前置）。`demo/maca/attention_utils.py` + `attention_smoke.py`（chameleon attention superoptimize；`--inspect-only` Cloud + MetaX `--quick`）；`inspect_maca_pk_compile_contract()` + `qwen3_persistent_kernel_demo.py --compile-inspect`；`test_maca_attention_contract.py` + `test_maca_attention_smoke.py`。验证：pytest 契约（可无卡）；MetaX VM `attention_smoke.py --quick` + `qwen3_persistent_kernel_demo.py --compile-inspect`。下一轮：**R17** — minimal qwen3 PK `ypk.compile()` e2e。
+- **Loop R17（2026-07-08，minimal PK embed compile e2e，PR #152）**：闸门：执行/图级层（闭合 R16 全量 qwen3 e2e 前置）。`build_qwen3_pk_meta_tensors()` + `maca_pk_minimal_compile_smoke()`（embed-only task-graph + mxcc `ypk.compile()`）；`--compile-plan` Cloud + MetaX `--compile-only`；契约/集成测试扩展。验证：pytest 契约（可无卡）；MetaX VM `qwen3_persistent_kernel_demo.py --compile-only` + `maca_rebuild_core.sh`。下一轮：**R18** — 单层 Qwen3 PK task-graph（embed+attn+mlp）mxcc compile。
+- **Loop R18（2026-07-08，one-layer Qwen3 PK compile e2e，PR #152）**：闸门：图级/执行层（闭合 R17 全量多 layer 前置）。`_build_maca_pk_one_layer_graph()`（对齐 `demo/qwen3/demo.py` layer[0]：embed+rmsnorm/linear QKV+paged_attention+o_proj residual+MLP silu_mul+down_proj residual）；`maca_pk_one_layer_compile_smoke()` + `inspect_maca_pk_compile_plan(variant=one_layer)`；`--compile-plan-variant one_layer` Cloud + MetaX `--compile-one-layer`。验证：pytest 契约（可无卡）；MetaX VM `qwen3_persistent_kernel_demo.py --compile-one-layer` + `maca_rebuild_core.sh`。下一轮：**R19** — N-layer stack + lm_head/argmax mxcc compile。
+- **Loop R19（2026-07-08，stack PK compile + lm_head/argmax，PR #152）**：闸门：图级/执行层（闭合 R18 全量 `demo/qwen3/demo.py --use-yirage` 前置）。重构 `_append_maca_pk_decoder_layer` + `_append_maca_pk_lm_head_argmax`；`maca_pk_stack_compile_smoke()`（默认 2 layers + lm_head/argmax）；`--compile-plan-variant stack` Cloud + MetaX `--compile-stack`。验证：pytest 契约（可无卡）；MetaX VM `qwen3_persistent_kernel_demo.py --compile-stack --pk-compile-layers 2`。下一轮：**R20** — HF 全权重 multi-layer PK runtime e2e；attention native kernel bench。
+- **Loop R20（2026-07-08，PK stack runtime + attention bench，PR #152）**：闸门：图级/执行层（闭合 R19 compile-only gap）。`prepare_maca_pk_runtime_meta` + `maca_pk_stack_runtime_smoke`（1 layer 默认 compile + `ypk()` launch）；`inspect_maca_pk_runtime_plan` / `inspect_maca_pk_hf_runtime_plan` Cloud 契约；`maca_attention_native_bench_quick`（mugraph vs mcPytorch reference）；demo `--runtime-stack` / `--bench`。验证：pytest 契约（可无卡）；MetaX VM `qwen3_persistent_kernel_demo.py --runtime-stack --pk-compile-layers 1` + `attention_smoke.py --bench --quick`。下一轮：**R21** — HF 权重注入 PK stack graph + 全 layer runtime e2e。
+- **Loop R21（2026-07-08，HF 权重注入 PK stack runtime，PR #152）**：闸门：图级/正确性（闭合 R20 HF backlog）。`qwen3_pk_hf_utils.py`（`load_maca_pk_hf_weight_bundle` + attach_map）；`_build_maca_pk_stack_graph(hf_bundle=)` embed/layer/lm_head HF 路径；`maca_pk_hf_stack_runtime_smoke`；demo `--hf-weight-plan` / `--hf-runtime-stack`；修复 `_append_maca_pk_decoder_layer` 重复 attach_input。验证：pytest 契约（可无卡）；MetaX VM `qwen3_persistent_kernel_demo.py --hf-runtime-stack --pk-compile-layers 1`。下一轮：**R22** — 全 layer HF runtime、 padded lm_head (153600) argmax、对标 CUDA `demo/qwen3/demo.py` generation loop。
+- **Loop R22（2026-07-08，padded lm_head + multi-layer + generation scaffold，PR #152）**：闸门：图级/正确性（闭合 R21 next_steps）。`use_padded_lm_head`（153600）贯穿 HF loader/stack runtime；`inspect_maca_pk_hf_padded_lm_head_plan` / `inspect_maca_pk_hf_generation_plan`；`maca_pk_hf_generation_smoke`（单步 launch + output_token）；demo `--hf-padded-plan` / `--hf-generation-plan` / `--hf-padded-lm-head`。验证：pytest 契约（可无卡）；MetaX VM `--hf-runtime-stack --pk-compile-layers 2` + `--hf-padded-lm-head`。下一轮：**R23** — multi-step decode generation loop + tokenizer vs CUDA demo。
+- **Loop R23（2026-07-08，multi-step decode loop + tokenizer utils，PR #152）**：闸门：图级/正确性（闭合 R22 generation backlog）。`qwen3_pk_generation_utils.py`（`prepare_maca_pk_prompt_meta` / `advance_maca_pk_decode_step` / `run_maca_pk_decode_loop` / tokenizer encode-decode）；`_maca_pk_hf_init_compiled_stack` 共享 compile；`maca_pk_hf_generation_smoke(decode_steps, use_tokenizer)`；`multi_step_decode_ready=True`；demo `--hf-decode-step-plan` / `--hf-generation-smoke --decode-steps N`。验证：pytest 契约（可无卡）；MetaX VM `--hf-generation-smoke --decode-steps 4` + `--use-tokenizer`。下一轮：**R24** — tokenizer 全链路 generation e2e vs CUDA `demo/qwen3/demo.py --use-yirage`；multi-request batching。
+- **Loop R24（2026-07-08，tokenizer full-path + multi-request batch，PR #152）**：闸门：图级/正确性（闭合 R23 backlog）。`compute_maca_pk_generation_latency`；`prepare_maca_pk_batched_prompt_meta`；`inspect_maca_pk_hf_tokenizer_generation_plan` / `inspect_maca_pk_multi_request_batch_plan`；`maca_pk_hf_tokenizer_generation_smoke`（tokenizer + latency）；demo `--hf-tokenizer-generation-plan` / `--hf-multi-request-batch-plan` / `--hf-tokenizer-generation-smoke`。验证：pytest 契约（可无卡）；MetaX VM `--hf-tokenizer-generation-smoke --decode-steps 4`。下一轮：**R25** — multi-request ypk() decode loop；MetaX generation e2e 对标 CUDA 全 layer。
+- **Loop R25（2026-07-08，batched decode loop + full-layer e2e，PR #152）**：闸门：图级/正确性（闭合 R24 backlog）。`advance_maca_pk_batched_decode_step` / `run_maca_pk_batched_decode_loop`；`maca_pk_hf_batched_tokenizer_generation_smoke`；`maca_pk_hf_full_layer_tokenizer_generation_smoke`；`inspect_maca_pk_batched_decode_plan` / `inspect_maca_pk_hf_full_layer_generation_plan`；demo `--hf-batched-decode-plan` / `--hf-batched-generation-smoke` / `--hf-full-layer-generation-smoke`。验证：pytest 契约（可无卡）；MetaX VM `--hf-batched-generation-smoke --active-requests 2` + `--hf-full-layer-generation-smoke --decode-steps 4`。下一轮：**R26** — padded lm_head 全 layer batched e2e；per-request divergent prompts。
+- **Loop R26（2026-07-08，divergent batch + full-layer batched padded，PR #152）**：闸门：图级/正确性（闭合 R25 backlog）。`prepare_maca_pk_batched_divergent_prompt_meta`；`maca_pk_hf_divergent_batched_tokenizer_generation_smoke`；`maca_pk_hf_full_layer_batched_padded_generation_smoke`；`inspect_maca_pk_divergent_batch_plan` / `inspect_maca_pk_hf_full_layer_batched_padded_generation_plan`；demo `--hf-divergent-batch-plan` / `--hf-divergent-generation-smoke` / `--hf-full-layer-batched-generation-smoke`。验证：pytest 契约（可无卡）；MetaX VM `--hf-full-layer-batched-generation-smoke --active-requests 2` + `--hf-divergent-generation-smoke --chat-prompts "Hello,What is AI?"`。下一轮（历史）：曾规划 **R27** offline latency 归档；**已由 Serving S0（2026-07-27）接管主轨**，R27 降为支撑 backlog。
+
+- **协议（2026-07-07）**：MACA 改动须在 MetaX GPU VM 验证通过后合并；禁止用 CPU cert/loop-close 替代。
+- **协议（2026-07-08，CUDA 对标）**：MACA 算子/融合/搜索须逐项对齐 CUDA 后端能力；每项能力须有 MetaX **真卡**验证入口；性能同后端对 mcPytorch，**功能**以 CUDA 正式路径为参照（**支撑轨**）。
+- **协议（框架对齐）**：每轮策略前必过执行前闸门 — 融合上浮、原语对齐库，64-thread warp（MACA）。
+- **协议（2026-07-27，RuntimeFusion）**：主轨为 **FusionPlan → FusionCapsule → RF.step** 嵌入 vLLM/SGLang；融合身份归 Capsule/RF，调度权归引擎；禁止 Mirage/MPK/µGraph 对外叙事与单 Attention 替换冒充完成；S1=可选择的 MLP Capsule+`step`，而非烤死 MegaKernel；完成宣称须真机 smoke。
+
+---
+
+## 历史归档：CPU 无限优化闭环
+
+> 以下内容为 2026-06 至 2026-07 间 CPU 后端无限优化闭环笔记，**不再作为默认 Agent 主目标**。CPU 命令与 matrix 仍有效，见 `docs/cpu_support_matrix.yaml`、`make test-cpu-cert`。
 - **CPU 后端基线（main）**：同后端 superoptimize 价值评估、`bench_fused_vs_mkl_baseline.py`、`eval_optimization_value.py`、P0 host BLAS + TB interpreter 路径已文档化于 `HARDWARE_OPTIMIZATION.md`。
 - **Loop R1（2026-06-09，CPU 认证落地）**：合并 `cpu_support_matrix.yaml`、`make test-cpu-cert` / `test-cpu-value-verify`（47→49 项）、`get_cpu_search_config()` 搜索对齐、`search_explore_gaps=[]`。感知：`make test-cpu-cert` 26 passed，`bench_fused_vs_mkl_baseline --quick` rms_norm_matmul speedup≈1.01。
 - **Loop R2（2026-06-09，forloop accum）**：瓶颈 `tb_forloop_accum_red_ld_sum_op` 解释器误用逐元素 `+=`（应为 last-dim reduce-sum）；补齐 value verify builders；`red_ld_sum` 从 experimental 升为 supported。验证：`make test-cpu-value-verify` **49 passed**，`make test-cpu-cert` 26 passed。
@@ -536,10 +1046,17 @@ make test-cpu-demos
 - **Loop R145（YiRage main，depthwise_bias batch1 KN 激活/op + graph doc，PR #141）**：闸门：图级/正确性（``kn_conv2d_depthwise_bias_{relu,gelu,silu}_batch1_fast`` + ``conv2d_depthwise_bias_op_fast`` + ``graph.py`` depthwise_bias 激活 See Also + unit smoke）。FAST_PATH + parity。验证：**590 passed**。
 - **Loop R146（YiRage main，KN depthwise_bias batch2 激活 FAST_PATH，PR #142）**：闸门：图级/正确性（``kn_conv2d_depthwise_bias_{,relu,gelu,silu}_batch2_fast``）。FAST_PATH + parity。验证：**594 passed**。
 - **Loop R147（YiRage main，depthwise batch2 op + KN separable base FAST_PATH，PR #143）**：闸门：图级/正确性（``conv2d_depthwise_batch2_op_fast`` + ``kn_conv2d_separable_{,relu,gelu}_fast``）。FAST_PATH + parity。验证：**598 passed**。
+- **Loop R148（YiRage main，KN separable silu/batch1 激活/op + graph doc，PR #144）**：闸门：图级/正确性（``kn_conv2d_separable_silu_fast`` + ``kn_conv2d_separable_{relu,gelu}_batch1_fast`` + ``conv2d_separable_op_fast`` + ``graph.py`` separable 激活 See Also + unit smoke）。FAST_PATH + parity。验证：**602 passed**。
+- **Loop R149（YiRage main，KN separable silu batch1 + batch1 op + batch2 base FAST_PATH，PR #145）**：闸门：图级/正确性（``kn_conv2d_separable_silu_batch1_fast`` + ``conv2d_separable_batch1_op_fast`` + ``kn_conv2d_separable_{,relu}_batch2_fast``）。FAST_PATH + parity。验证：**606 passed**。
+- **Loop R150（YiRage main，KN separable batch2 激活/op + bias base FAST_PATH，PR #146）**：闸门：图级/正确性（``kn_conv2d_separable_{gelu,silu}_batch2_fast`` + ``conv2d_separable_batch2_op_fast`` + ``kn_conv2d_separable_bias_fast``）。FAST_PATH + parity。验证：**610 passed**。
+- **Loop R151（YiRage main，KN separable_bias 激活/op + graph doc，PR #147）**：闸门：图级/正确性（``kn_conv2d_separable_bias_{relu,gelu,silu}_fast`` + ``conv2d_separable_bias_op_fast`` + ``graph.py`` separable_bias 激活 See Also + unit smoke）。FAST_PATH + parity。验证：**614 passed**。
+- **Loop R152（YiRage main，KN separable_bias batch1 激活/op FAST_PATH，PR #148）**：闸门：图级/正确性（``kn_conv2d_separable_bias_{relu,gelu,silu}_batch1_fast`` + ``conv2d_separable_bias_batch1_op_fast``）。FAST_PATH + parity。验证：**618 passed**。
+- **Loop R153（YiRage main，KN separable_bias batch2 base/激活/op FAST_PATH，PR #149）**：闸门：图级/正确性（``kn_conv2d_separable_bias_{,relu,gelu}_batch2_fast`` + ``conv2d_separable_bias_batch2_op_fast``）。FAST_PATH + parity。验证：**622 passed**。
+- **Loop R154（YiRage main，KN separable_bias silu batch2 + batch op/doc，PR #151）**：闸门：图级/正确性（``kn_conv2d_separable_bias_silu_batch2_fast`` + ``kn_conv2d_separable_bias_batch{1,2}_{,op}_fast`` + ``graph.py`` separable_bias batch See Also + unit smoke）。FAST_PATH + parity。验证：**626 passed**。
 - **Loop 节奏（2026-06，用户确认：混合 C）**：**2 轮验证 + 1 轮实现** 交替，避免纯 registry 命名闭合凑 passed。
   - **验证轮**：registry + parity + inventory 闸门；闸门类型「图级/正确性 / 命名闭合」；**不改** `graph.py`/C++/search，除非发现静默错误。
   - **实现轮**：须动生产栈（`graph.py`、Cython/C++、matrix tier、search explore、fast path）；PR 描述必填「四轮自问」+ bench/cert 证据。
-  - **下一批**：**R148 实现**候选（``kn_conv2d_separable_silu_fast`` + separable batch1 KN 激活/op + ``graph.py`` See Also + unit smoke）。
+  - **下一批**：**R155–R156 验证**候选（CV/separable 命名余量闭合或转向 **gated_mlp f16 稳定性** / attention 图级 backlog）。
 - **Loop R16（2026-06-09，CPU concat_matmul 搜索变换，PR #69 → `7484e59`）**：闸门：图级融合（LoRA 类 concat+matmul 模式）。`get_cpu_search_config()` 调用 `enable_concat_matmul_transformation()`；matrix 注明 `tb_concat_then_matmul_op` 为搜索宏。验证：value verify **63 passed**；cert **29 passed**（~927s）。
 - **Loop R17（2026-06-09，KN chunk CPU，PR #70 → `07075eb`）**：闸门：layout 层（`torch.chunk`，对齐 TB concat）。Cython `chunk()` + `graph.py` 解释器；matrix 三档 `supported` + builders。验证：value verify **66 passed**；cert **32 passed**（~927s）。
 - **Loop R18（2026-06-09，KN concat CPU，PR #71 → `66cbba9`）**：闸门：layout 层（`torch.cat`）。新增 `KNConcatOp` + Cython/解释器（含 `kn_concat_first_op_id` 别名）；matrix 三档 `supported`。验证：value verify **69 passed**；cert **35 passed**（~927s）。
@@ -665,86 +1182,104 @@ make test-cpu-demos
 - **协议（2026-06-09）**：本地验证通过后 Agent **自动合并** PR，合并后立即感知扫描 backlog 并开下一轮。
 - **协议（2026-06-09，框架对齐）**：每轮策略前必过 [执行前闸门](#执行前闸门框架目标与优化价值每轮必做) — 借鉴 PyTorch/TensorFlow CPU 分层（原语→BLAS、图级→融合），用四轮自问 + 可选 `eval_optimization_value` 避免低价值微优化。
 
+
 ---
 
-## Cursor Cloud specific instructions
+## Cursor Cloud specific instructions（Serving 主轨 + MetaX MACA 支撑）
 
-YiRage is a **library** (Python + native C++/Cython), not a long-running web app. There is no dev server to start for normal work.
+YiRage is a **library**（Python + native C++/Cython + RuntimeFusion / FusionPlan 实现 + `.maca` kernels），不是长驻 Web 应用。主迭代见 [RuntimeFusion 闭环](#runtimefusion-闭环主轨2026-07-27)。
 
-### One-time / VM image assumptions
+### 双环境模型
 
-These are **not** in the startup update script; install via apt if missing:
+| 环境 | 用途 | 后端 |
+|------|------|------|
+| **Cloud Agent CPU VM** | 编辑代码、契约单测、开 PR、RF API 外壳 | `cpu` / 无卡 pytest |
+| **NVIDIA GPU**（团队机） | Serving S1+ FusionCapsule / RF.step / vLLM hybrid | `cuda` |
+| **MetaX GPU SSH VM** | MACA 构建、支撑轨 bench | `maca` |
 
-- `python3-dev`, `libboost-all-dev`, `libz3-dev` (needed to compile `yirage.core`)
-- Rust **stable ≥ 1.85** (`rustup default stable`) — older Cargo cannot build `abstract_subexpr` / `formal_verifier`
+**合并闸门**：Serving/RF 功能宣称须 **real torch pytest** 绿；MACA kernel/search 改动须 MetaX 验证；Cloud CPU 绿 **不能** 替代。
 
-### After `git pull` (dependency refresh)
+**Serving 验证**：见 [Serving 验证禁令](#serving-验证禁令严禁2026-07-27-起永久有效) — **严禁** `demo/serving/*smoke*.py`、`--contract-only`、NumPy stub cert。
 
-Standard flow from the repo root:
+### MetaX GPU VM 一次性设置
+
+Prerequisites（通常已预装）：MACA SDK `/opt/maca`、mcPytorch（`/opt/conda/bin/python3`）、`mxcc`、`mx-smi`。
 
 ```bash
+ssh -p 32222 'root+<vm-id>@<host>'   # 凭据见团队密钥库，勿提交仓库
+
+export MACA_PATH=/opt/maca
+export LD_LIBRARY_PATH=${MACA_PATH}/lib:${MACA_PATH}/mxgpu_llvm/lib:${LD_LIBRARY_PATH:-}
+export PATH=${MACA_PATH}/mxgpu_llvm/bin:$PATH
+
+# 验证
+mx-smi
+/opt/conda/bin/python3 -c "import torch; print(torch.__version__, torch.cuda.get_device_name(0))"
+which mxcc
+```
+
+### After `git pull`（MetaX VM）
+
+```bash
+cd /workspace   # YiRage 根目录
 git submodule update --init --recursive
-export PATH="$HOME/.local/bin:/usr/local/cargo/bin:$PATH"
-export LD_LIBRARY_PATH="/workspace/build/abstract_subexpr/release:/workspace/build/formal_verifier/release:${LD_LIBRARY_PATH:-}"
+export MACA_PATH=/opt/maca
+export LD_LIBRARY_PATH=${MACA_PATH}/lib:${MACA_PATH}/mxgpu_llvm/lib:build/abstract_subexpr/release:build/formal_verifier/release:${LD_LIBRARY_PATH:-}
+export PATH=$HOME/.local/bin:/usr/local/cargo/bin:${MACA_PATH}/mxgpu_llvm/bin:$PATH
+export YIRAGE_BACKEND=maca
+export PYTHONPATH=.
 
-python3 -m pip install z3-solver numpy graphviz tqdm accelforge "ray>=2.55"
-python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-YIRAGE_BACKEND=cpu python3 -m pip install -e ".[dev]" --no-build-isolation
+/opt/conda/bin/python3 -m pip install z3-solver numpy graphviz tqdm
+YIRAGE_BACKEND=maca /opt/conda/bin/python3 -m pip install -e ".[dev]" --no-build-isolation
 ```
 
-If linking fails with missing `libabstract_subexpr.so` / `libformal_verifier.so`, build Rust helpers once:
+Rust helpers（若链接失败）：
 
 ```bash
-(cd src/search/abstract_expr/abstract_subexpr && \
-  cargo build --release --target-dir ../../../../build/abstract_subexpr)
-(cd src/search/verification/formal_verifier_equiv && \
-  cargo build --release --target-dir ../../../../build/formal_verifier)
+(cd src/search/abstract_expr/abstract_subexpr && cargo build --release --target-dir ../../../../build/abstract_subexpr)
+(cd src/search/verification/formal_verifier_equiv && cargo build --release --target-dir ../../../../build/formal_verifier)
 ```
 
-(`pip install` usually triggers this via `setup.py` when Cargo is new enough.)
+`config.cmake` 参考（`USE_MACA ON`，`USE_CUDA OFF`）— 见 [docs/maca_quick_start.md](docs/maca_quick_start.md)。
 
-### Lint / test / run
+### Lint / test / run（MACA）
 
-| Task | Command |
-|------|---------|
-| Lint | `make lint` (flake8/mypy; many mypy findings are pre-existing) |
-| Default tests | `make test` — set `LD_LIBRARY_PATH` as above |
-| Fast E2E | `make test-e2e-fast` |
-| C++ tests | `make build` then `make test-cpp` |
-| Verify import | `python3 -c "import yirage as yr; print(yr.__version__, yr.get_available_backends())"` |
+| Task | 命令 | 环境 |
+|------|------|------|
+| Lint | `make lint` | CPU VM OK |
+| MACA 配置单测 | `pytest tests/python/test_backends.py -k maca -v` | CPU VM OK |
+| MACA 烟雾 | `demo/demo_maca_optimization.py` | **MetaX VM** |
+| superoptimize smoke | `demo/maca_superopt_test.py` | **MetaX VM** |
+| Fusion bench | `benchmark/maca_vs_pytorch.py` | **MetaX VM** |
+| Verify import | `python3 -c "import yirage as yr; print(yr.__version__, yr.get_available_backends())"` | 构建后 |
 
-On this Linux VM without a GPU, expect **`cpu`** as the only available backend; CUDA/MPS-marked tests skip.
+### Gotchas（MACA）
 
-### Gotchas
+- **`MACA_PATH` / `LD_LIBRARY_PATH`**：缺 `mcruntime` 时 `import yirage.core` 失败；须含 `${MACA_PATH}/lib` 与 `mxgpu_llvm/lib`。
+- **mcPytorch 非 stock PyTorch**：须用 `/opt/conda/bin/python3`；`assert "metax" in torch.__version__.lower()`。
+- **`torch.cuda.*` 即 MACA**：mcPytorch 通过 CUDA API 暴露 MetaX GPU；tensor `device="cuda"`。
+- **64-thread warp**：`MACA_WARP_SIZE=64`；`block_dims` 探索须为 64 倍数（`get_maca_search_config()`）。
+- **`mxcc` 编译**：改 `src/kernel/maca/*.maca` 后需重建 `yirage_runtime` 或 `pip install -e .`。
+- **SSH 用户名**：`root+<vm-id>@host`，非裸 `root@host`。
+- **FusionPlan cache（legacy 路径）**：`superoptimize(..., use_persistent_cache=True)` 现仍落在 `~/.yirage/mugraphs/`（`MuGraphStore`）；对外称 FusionPlan 缓存，符号改名 Chore 另开。
+- **同后端优化**：Search/profile/execute 均同一 `backend`；见 [docs/HARDWARE_OPTIMIZATION.md](docs/HARDWARE_OPTIMIZATION.md)。
+- **CPU 闭环归档**：`make test-cpu-cert` 等仍可用于 CPU 回归，但 **不是** Serving / MACA 合并闸门。
+- **Serving 反模式**：不要只换 Attention 算子，也不要宣传 Mirage/MPK/µGraph；**严禁** `*smoke*` demo / contract-only / stub cert（见 [Serving 验证禁令](#serving-验证禁令严禁2026-07-27-起永久有效)）。
+- **旧 R27**：offline latency 归档已降级；勿自动开 R27 分支除非 RF 明确依赖。
 
-- **`LD_LIBRARY_PATH`**: `tests/python/conftest.py` prepends `build/abstract_subexpr/release` and `build/formal_verifier/release` at session start when those dirs exist. For manual shells, export them before `import yirage`.
-- **RL test shim**: `tests/python/test_rl/conftest.py` only installs the bare `yirage` namespace stub when `yirage.core` is **not** built; otherwise integration tests get the real package (see `_prefer_real_yirage_over_rl_shim` autouse fixture).
-- **`z3-solver` before editable install**: `setup.py` imports `z3` during metadata generation; install `z3-solver` first if `pip install -e` fails with `No module named 'z3'`.
-- **PyTorch**: `yirage.core` imports `torch` at load time; CPU wheels from the PyTorch CPU index are enough for non-GPU development.
-- **Ray**: Used in-process by tests (`ray.init` in fixtures); no separate Ray cluster is required for default pytest.
-- **Ray on CPU (no GPU)**: Set `gpus_per_worker=0` in `GPUPlacementConfig` when using `RayDistributedEngine`; default `gpus_per_worker=1` times out on GPU-less hosts (PR #36 auto-falls back to CPU-only placement when CUDA is absent). For `graph.superoptimize(..., backend="cpu", use_ray=True)`, Ray partitions `griddims` across workers — use a small custom `griddims`/`blockdims` in tests to keep runtime short. CPU Ray smoke: `pytest tests/integration/test_ray_cpu_e2e.py tests/python/test_ray_availability.py -v`.
-- **MuGraph persistent cache**: `superoptimize(..., use_persistent_cache=True)` saves optimized graphs under `~/.yirage/mugraphs/` (with `graph_json` for restore). A later run with the same graph hash + search config skips search when `graph_json` is present. Ray workers use per-partition checkpoint files (`*.ray0`, `*.ray1`, …) when `use_cached_graphs=True`. Tests: `pytest tests/integration/test_mugraph_persistent_reuse.py -v`.
-- **CPU execution (P0/P1)**: Default `cpu_call` uses host BLAS — `cpu_matmul`, semantic `rms_norm+matmul` (unfused or fused `kn_customized_op`) via `cpu_rms_matmul` (`YIRAGE_CPU_RMS_MATMUL_FAST=1`, default). Other fused graphs fall back to TB interpreter. **Do not** set `YIRAGE_CPU_MLIR_JIT` for production CPU runs.
-- **CPU certification**: `docs/cpu_support_matrix.yaml` is the op contract; `make test-cpu-cert` or `PYTHONPATH=. python3 scripts/cpu_certification.py` runs op contract + superoptimize smoke (+ optional walkthrough). **Fast path**: `make test-cpu-cert-quick` or `cpu_certification.py --quick` (skips superoptimize smoke + walkthrough). **Full per-function value verify**: `make test-cpu-value-verify` or `PYTHONPATH=. python3 scripts/cpu_verify_all_functions.py` (every supported KN/TB op vs torch; planned **110** via `tests/integration/cpu_inventory.py`). Unsupported KN/TB ops raise `NotImplementedError` (no silent passthrough). CPU search uses `GeneratorConfig::get_cpu_search_config()` (no clamp in explore). Rebuild after Cython changes: `YIRAGE_BACKEND=cpu USE_MLIR=0 pip install -e . --no-build-isolation`.
-- **CPU native rms_matmul (P2, opt-in)**: One-time apt: `libopenblas-dev` (or `libblas-dev`). CMake links OpenBLAS/cblas into `yirage_runtime`; `setup.py` adds `-lblas` when needed. Runtime: `YIRAGE_CPU_RMS_MATMUL_NATIVE=1` (default off — PyTorch/MKL is faster on typical builds). Symbol: `yirage.core.cpu_rms_matmul_f32`.
-- **CPU MLIR JIT (`USE_MLIR=1`, experimental)**: System packages (one-time apt): `llvm-17-dev libmlir-17-dev mlir-17-tools lld-17 ninja-build libzstd-dev` plus `pip install pybind11`. Build: `export MLIR_DIR=/usr/lib/llvm-17/lib/cmake/mlir LLVM_DIR=/usr/lib/llvm-17/lib/cmake/llvm YIRAGE_LLVM_SOURCE=system USE_MLIR=1 YIRAGE_BACKEND=cpu`; `pip install -e . --no-build-isolation` (setup links `libLLVM`/`libMLIR` into `yirage.core` when `USE_MLIR=ON`); rebuild `(cd build && cmake --build . --target _yirage_mlir yirage-cpu-opt)` if needed. Runtime JIT in `cpu_call` requires **`YIRAGE_CPU_MLIR_JIT=1` and `YIRAGE_CPU_MLIR_JIT_EXPERIMENTAL=1`**; also `LD_LIBRARY_PATH=/usr/lib/llvm-17/lib:...`. Hand emit uses f32 accumulators and optional bgraph tiling attrs; dialect path via `YIRAGE_CPU_MLIR_JIT_DIALECT=1`. Tests: `pytest tests/python/test_cpu_mlir_jit.py tests/integration/test_cpu_mlir_jit_e2e.py -v`. Bench JIT: `scripts/bench_fused_vs_mkl_baseline.py --mlir-jit` (sets both env vars).
-- **Optional Ray dashboard demo** (`demo/mps/ray_dashboard_demo.py`): HTTP on port **8265** — only when explicitly running that script.
-- **Ray vs sequential benchmark** (`scripts/bench_ray_search.py`): isolates MuGraph cache via temp `HOME`; use `use_persistent_cache=False` for fair timing. On CPU VMs Ray is often slower than sequential (Ray startup + OpenMP oversubscription); value shows up with larger `griddims` on multi-node GPU hosts.
-- **E2E capability walkthrough** (`scripts/business_capability_walkthrough.py`): YiRage → Ray search → AccelForge prescreen → RL FINISH metrics; reports prescreen `rejections` explicitly.
-- **RL AccelForge graph JSON**: `ConstrainedGraphEnv` seeds `kernel_graph_json` from `HierarchicalEnvConfig.target_graph_json` on `reset()`; FINISH step adds `info["accelforge_metrics"]`.
-- **Same-backend optimization**: Search, profile, cache, and execute use one backend per deployment (CPU on CPU, CUDA on GPU). See [docs/HARDWARE_OPTIMIZATION.md](docs/HARDWARE_OPTIMIZATION.md). **CPU P0 path**: `cpu_matmul` / `cpu_rms_matmul` → host BLAS; fused graphs → TB interpreter; `YIRAGE_CPU_NATIVE=1` for experimental C++ SIMD only. **Search verification**: default fast fingerprint; `YIRAGE_FORMAL_VERIFY=1` / `--formal-verify` for formal path. **CPU MLIR JIT** (research): both `YIRAGE_CPU_MLIR_JIT=1` and `YIRAGE_CPU_MLIR_JIT_EXPERIMENTAL=1`. **Fusion vs MKL bench**: `PYTHONPATH=. python3 scripts/bench_fused_vs_mkl_baseline.py` (`--quick` default; P0 seeds skip `superoptimize` when `YIRAGE_CPU_BENCH_SKIP_FUSION_SEARCH=1` — see bench module doc / `docs/HARDWARE_OPTIMIZATION.md`; `--mlir-jit` for experimental JIT). Integration: `pytest tests/integration/test_fused_vs_mkl_baseline.py tests/python/test_bench_fusion_search_skip.py -v`.
-- **持续优化闭环**：所有后端改进按本文 [无限优化闭环](#yirage-无限优化闭环infinite-optimization-loop) 五层执行；本地验证通过后 Agent **自动合并** PR，合并后立即感知扫描 backlog 并进入下一轮（见「自主连续迭代协议」），勿新建独立 Loop 编排脚本。
+### Running MACA demos
 
-See [README.md](README.md) and [docs/INSTALLATION.md](docs/INSTALLATION.md) for backend-specific (CUDA, MPS, Ascend, etc.) setup.
+```bash
+export MACA_PATH=/opt/maca YIRAGE_BACKEND=maca PYTHONPATH=.
+PY=/opt/conda/bin/python3
+$PY demo/demo_maca_optimization.py
+$PY demo/maca_superopt_test.py
+$PY benchmark/maca_vs_pytorch.py
+$PY benchmark/end-to-end/maca/llama_maca.py   # 较慢
+```
 
-### Running demos as scripts
+See [docs/maca_quick_start.md](docs/maca_quick_start.md), [docs/maca_complete_guide.md](docs/maca_complete_guide.md), [docs/INSTALLATION.md](docs/INSTALLATION.md) § MetaX MACA.
 
-- Set `PYTHONPATH` to the repo root (or run from repo root after `pip install -e .`).
-- MPS-only demos under `demo/mps/` call `require_mps()` and exit with code 1 on Linux/CPU hosts.
-- Shared helpers: `demo/_device_utils.py` (`configure_device`, `ensure_native_ld_library_path`, `require_mps`).
-- **CPU optimize loop demos**: see [CPU Demo 测试与优化闭环](#cpu-demo-测试与优化闭环); manifest in `cpu_demo_loop_manifest()`.
-- CPU integration smoke tests: `make test-cpu-demos` or `pytest tests/integration/test_cpu_demos.py tests/integration/test_cpu_demo_loop.py tests/integration/test_cpu_loop_close.py -v`.
-- **Loop close (merge gate)**: `make test-cpu-loop-close` — demos + MLIR bench contract + cert e2e profile (~100s).
-- **Loop close archive**: `make test-cpu-loop-close-profile` — emits `YIRAGE_CPU_LOOP_CLOSE_JSON_*` (~40s). Full: `make test-cpu-loop-close-archive` (nightly workflow).
-- **MLIR JIT CI**: `.github/workflows/cpu-mlir-jit-contract.yml` — `USE_MLIR=1` build + rms timing + dialect smoke + **mlir bench profile JSON artifact** (`--output`).
-- **Loop close nightly**: `.github/workflows/cpu-loop-close-nightly.yml` — daily `test-cpu-loop-close-archive` + JSON artifact upload (`--output`).
+### CPU 闭环（归档，非默认）
+
+CPU 认证与 demo 清单仍维护于 `docs/cpu_support_matrix.yaml`、`make test-cpu-cert`、`cpu_demo_loop_manifest()`；详见上文 [历史归档](#历史归档cpu-无限优化闭环)。

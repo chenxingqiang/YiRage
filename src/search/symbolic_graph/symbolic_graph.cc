@@ -83,367 +83,357 @@ bool SymbolicTBGraph::add_operator(type::TBOperatorType op_type,
   }
 
   switch (op_type) {
-    case type::TBOperatorType::TB_CONCAT_0_OP:
-    case type::TBOperatorType::TB_CONCAT_1_OP:
-    case type::TBOperatorType::TB_CONCAT_2_OP: {
-      int concat_dim = (int)op_type - (int)type::TBOperatorType::TB_CONCAT_0_OP;
-      assert(input_indices.size() == 2);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      SymbolicSTensor B = this->tensors[input_indices[1]];
-      if (A.dims.size() != B.dims.size()) {
-        return false;
-      }
-      if (concat_dim > (int)A.dims.size()) {
-        return false;
-      }
-      {
-        std::unordered_set<TensorDimConstraint> constraints;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          if ((int)i != concat_dim) {
-            constraints.insert(make_equal_constraint(A.dims[i], B.dims[i]));
-          }
-        }
-        if (!conds.add_constraints(constraints)) {
-          return false;
-        }
-      }
-      this->operators.push_back(
-          SymbolicTBOp(op_type, std::make_shared<TBConcatOpArgs>(concat_dim)));
-      {
-        std::vector<SymbolicTensorDim> dim_templates;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          if ((int)i != concat_dim) {
-            dim_templates.push_back(A.dims[i]);
-          } else {
-            std::shared_ptr<TensorDimExpr const> dim_expr =
-                std::make_shared<TensorDimAdd const>(A.dims[i].dim_expr,
-                                                     B.dims[i].dim_expr);
-            dim_templates.push_back(SymbolicTensorDim(dim_expr));
-          }
-        }
-        SymbolicSTensor C(dim_templates, A.after_accum);
-        this->tensors.push_back(C);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_EXP_OP:
-    case type::TBOperatorType::TB_SQUARE_OP:
-    case type::TBOperatorType::TB_SQRT_OP:
-    case type::TBOperatorType::TB_SILU_OP:
-    case type::TBOperatorType::TB_GELU_OP:
-    case type::TBOperatorType::TB_RELU_OP:
-    case type::TBOperatorType::TB_SIGMOID_OP:
-    case type::TBOperatorType::TB_LOG_OP:
-    case type::TBOperatorType::TB_MUL_SCALAR_OP: {
-      assert(input_indices.size() == 1);
-      conds.add_constraints({});
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      this->operators.push_back(SymbolicTBOp(op_type));
-      this->tensors.push_back(A);
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_ADD_OP:
-    case type::TBOperatorType::TB_SUB_OP:
-    case type::TBOperatorType::TB_MUL_OP:
-    case type::TBOperatorType::TB_DIV_OP: {
-      assert(input_indices.size() == 2);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      SymbolicSTensor B = this->tensors[input_indices[1]];
-      if (A.dims.size() != B.dims.size()) {
-        return false;
-      }
-      {
-        std::unordered_set<TensorDimConstraint> constraints;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          constraints.insert(
-              make_equal_or_one_constraint(A.dims[i], B.dims[i]));
-        }
-        if (!conds.add_constraints(constraints)) {
-          return false;
-        }
-      }
-      this->operators.push_back(SymbolicTBOp(op_type));
-      this->tensors.push_back(A);
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_NO_RED_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_RMS_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
-      assert(input_indices.size() == 1);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      if (A.after_accum) {
-        return false;
-      }
-      conds.add_constraints({});
-      this->operators.push_back(SymbolicTBOp(op_type));
-      {
-        std::vector<SymbolicTensorDim> dim_templates;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          dim_templates.push_back(A.dims[i]);
-        }
-        if (op_type == type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_OP ||
-            op_type == type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP ||
-            op_type == type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_RMS_OP) {
-          dim_templates[dim_templates.size() - 1] =
-              SymbolicTensorDim(std::make_shared<TensorDimConst>(1));
-        } else if (op_type ==
-                   type::TBOperatorType::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP) {
-          dim_templates[dim_templates.size() - 1] = SymbolicTensorDim(
-              std::make_shared<TensorDimConst>(this->reduction_dimx));
-        }
-        SymbolicSTensor B(dim_templates, true);
-        this->tensors.push_back(B);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP:
-    case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
-      assert(input_indices.size() == 2);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      SymbolicSTensor B = this->tensors[input_indices[1]];
-      if (A.after_accum) {
-        return false;
-      }
-      if (A.dims.size() != B.dims.size()) {
-        return false;
-      }
-      {
-        std::unordered_set<TensorDimConstraint> constraints;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          constraints.insert(
-              make_equal_or_one_constraint(A.dims[i], B.dims[i]));
-        }
-        if (!conds.add_constraints(constraints)) {
-          return false;
-        }
-      }
-      conds.add_constraints({});
-      this->operators.push_back(SymbolicTBOp(op_type));
-      {
-        std::vector<SymbolicTensorDim> dim_templates;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          dim_templates.push_back(A.dims[i]);
-        }
-        if (op_type ==
-            type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP) {
-          dim_templates[dim_templates.size() - 1] =
-              SymbolicTensorDim(std::make_shared<TensorDimConst>(1));
-        }
-        SymbolicSTensor C(dim_templates, true);
-        this->tensors.push_back(C);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_MATMUL_OP: {
-      assert(input_indices.size() == 2);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      SymbolicSTensor B = this->tensors[input_indices[1]];
-      if (A.dims.size() != B.dims.size()) {
-        return false;
-      }
-      {
-        std::unordered_set<TensorDimConstraint> constraints;
-        for (size_t i = 0; i < A.dims.size() - 2; i++) {
-          constraints.insert(make_equal_constraint(
-              A.dims[i],
-              SymbolicTensorDim(std::make_shared<TensorDimConst>(1))));
-          constraints.insert(make_equal_constraint(
-              B.dims[i],
-              SymbolicTensorDim(std::make_shared<TensorDimConst>(1))));
-        }
-        constraints.insert(make_equal_constraint(A.dims[A.dims.size() - 1],
-                                                 B.dims[B.dims.size() - 2]));
-        if (!conds.add_constraints(constraints)) {
-          return false;
-        }
-      }
-      this->operators.push_back(SymbolicTBOp(op_type));
-      {
-        std::vector<SymbolicTensorDim> dim_templates;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          dim_templates.push_back(A.dims[i]);
-        }
-        dim_templates[dim_templates.size() - 1] = B.dims[B.dims.size() - 1];
-        SymbolicSTensor C(dim_templates, A.after_accum);
-        this->tensors.push_back(C);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_REDUCTION_0_OP:
-    case type::TBOperatorType::TB_REDUCTION_1_OP:
-    case type::TBOperatorType::TB_REDUCTION_2_OP: {
-      int reduction_dim =
-          (int)op_type - (int)type::TBOperatorType::TB_REDUCTION_0_OP;
-      assert(input_indices.size() == 1);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() <= reduction_dim) {
-        return false;
-      }
-      conds.add_constraints({});
-      this->operators.push_back(SymbolicTBOp(
-          op_type, std::make_shared<TBReductionOpArgs>(reduction_dim, 1)));
-      {
-        std::vector<SymbolicTensorDim> dim_templates = A.dims;
-        dim_templates[reduction_dim] =
-            SymbolicTensorDim(std::make_shared<TensorDimConst>(1));
-        SymbolicSTensor B(dim_templates, A.after_accum);
-        this->tensors.push_back(B);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_REDUCTION_0_TO_DIMX_OP:
-    case type::TBOperatorType::TB_REDUCTION_1_TO_DIMX_OP:
-    case type::TBOperatorType::TB_REDUCTION_2_TO_DIMX_OP: {
-      int reduction_dim =
-          (int)op_type - (int)type::TBOperatorType::TB_REDUCTION_0_TO_DIMX_OP;
-      assert(input_indices.size() == 1);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() <= reduction_dim) {
-        return false;
-      }
-      conds.add_constraints({});
-      this->operators.push_back(
-          SymbolicTBOp(op_type,
-                       std::make_shared<TBReductionOpArgs>(
-                           reduction_dim, this->reduction_dimx)));
-      {
-        std::vector<SymbolicTensorDim> dim_templates = A.dims;
-        dim_templates[reduction_dim] = SymbolicTensorDim(
-            std::make_shared<TensorDimConst>(this->reduction_dimx));
-        SymbolicSTensor B(dim_templates, A.after_accum);
-        this->tensors.push_back(B);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_SPLIT_0_OP:
-    case type::TBOperatorType::TB_SPLIT_1_OP:
-    case type::TBOperatorType::TB_SPLIT_2_OP: {
-      int split_dim = (int)op_type - (int)type::TBOperatorType::TB_SPLIT_0_OP;
-      assert(input_indices.size() == 1);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() <= split_dim) {
-        return false;
-      }
-      DimVarAssignments empty;
-      int axis = A.dims[split_dim].dim_expr->get_value(empty);
-      if (axis < 2) {
-        return false;
-      }
-      int split_size = axis / 2;
-      std::shared_ptr<TensorDimExpr const> first_dim_expr =
-          dim_expr_make_div(A.dims[split_dim].dim_expr,
-                            dim_expr_make_const(2));
-      std::shared_ptr<TensorDimExpr const> second_dim_expr =
-          dim_expr_make_div(A.dims[split_dim].dim_expr,
-                            dim_expr_make_const(2));
-      this->operators.push_back(
-          SymbolicTBOp(op_type,
-                       std::make_shared<TBSplitOpArgs>(split_dim, split_size)));
-      {
-        std::vector<SymbolicTensorDim> first_dims = A.dims;
-        first_dims[split_dim] = SymbolicTensorDim(first_dim_expr);
-        SymbolicSTensor first_out(first_dims, A.after_accum);
-        this->tensors.push_back(first_out);
-        std::vector<SymbolicTensorDim> second_dims = A.dims;
-        second_dims[split_dim] = SymbolicTensorDim(second_dim_expr);
-        SymbolicSTensor second_out(second_dims, A.after_accum);
-        this->tensors.push_back(second_out);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back(
-          {(int)this->tensors.size() - 2, (int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_CHUNK_0_OP:
-    case type::TBOperatorType::TB_CHUNK_1_OP:
-    case type::TBOperatorType::TB_CHUNK_2_OP: {
-      int chunk_dim = (int)op_type - (int)type::TBOperatorType::TB_CHUNK_0_OP;
-      assert(input_indices.size() == 1);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() <= chunk_dim) {
-        return false;
-      }
-      DimVarAssignments empty;
-      int axis = A.dims[chunk_dim].dim_expr->get_value(empty);
-      if (axis < 2 || axis % 2 != 0) {
-        return false;
-      }
-      int num_chunks = 2;
-      std::shared_ptr<TensorDimExpr const> part_dim_expr =
-          dim_expr_make_div(A.dims[chunk_dim].dim_expr,
-                            dim_expr_make_const(num_chunks));
-      this->operators.push_back(
-          SymbolicTBOp(op_type,
-                       std::make_shared<TBChunkOpArgs>(chunk_dim, num_chunks)));
-      std::vector<int> out_indices;
-      for (int part = 0; part < num_chunks; ++part) {
-        std::vector<SymbolicTensorDim> part_dims = A.dims;
-        part_dims[chunk_dim] = SymbolicTensorDim(part_dim_expr);
-        out_indices.push_back((int)this->tensors.size());
-        this->tensors.push_back(SymbolicSTensor(part_dims, A.after_accum));
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back(out_indices);
-      break;
-    }
-    case type::TBOperatorType::TB_REDUCTION_0_MAX_OP:
-    case type::TBOperatorType::TB_REDUCTION_1_MAX_OP:
-    case type::TBOperatorType::TB_REDUCTION_2_MAX_OP: {
-      int reduction_dim =
-          (int)op_type - (int)type::TBOperatorType::TB_REDUCTION_0_MAX_OP;
-      assert(input_indices.size() == 1);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() <= reduction_dim) {
-        return false;
-      }
-      conds.add_constraints({});
-      this->operators.push_back(SymbolicTBOp(
-          op_type, std::make_shared<TBReductionOpArgs>(reduction_dim, -1)));
-      {
-        std::vector<SymbolicTensorDim> dim_templates = A.dims;
-        dim_templates[reduction_dim] =
-            SymbolicTensorDim(std::make_shared<TensorDimConst>(1));
-        SymbolicSTensor max_out(dim_templates, A.after_accum);
-        this->tensors.push_back(max_out);
-        SymbolicSTensor diff_out(dim_templates, A.after_accum);
-        this->tensors.push_back(diff_out);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back(
-          {(int)this->tensors.size() - 2, (int)this->tensors.size() - 1});
-      break;
-    }
-    case type::TBOperatorType::TB_RMS_NORM_OP: {
-      assert(input_indices.size() == 1);
-      SymbolicSTensor A = this->tensors[input_indices[0]];
-      conds.add_constraints({});
-      this->operators.push_back(SymbolicTBOp(op_type));
-      this->tensors.push_back(A);
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    default: {
+  case type::TBOperatorType::TB_CONCAT_0_OP:
+  case type::TBOperatorType::TB_CONCAT_1_OP:
+  case type::TBOperatorType::TB_CONCAT_2_OP: {
+    int concat_dim = (int)op_type - (int)type::TBOperatorType::TB_CONCAT_0_OP;
+    assert(input_indices.size() == 2);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    SymbolicSTensor B = this->tensors[input_indices[1]];
+    if (A.dims.size() != B.dims.size()) {
       return false;
     }
+    if (concat_dim > (int)A.dims.size()) {
+      return false;
+    }
+    {
+      std::unordered_set<TensorDimConstraint> constraints;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        if ((int)i != concat_dim) {
+          constraints.insert(make_equal_constraint(A.dims[i], B.dims[i]));
+        }
+      }
+      if (!conds.add_constraints(constraints)) {
+        return false;
+      }
+    }
+    this->operators.push_back(
+        SymbolicTBOp(op_type, std::make_shared<TBConcatOpArgs>(concat_dim)));
+    {
+      std::vector<SymbolicTensorDim> dim_templates;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        if ((int)i != concat_dim) {
+          dim_templates.push_back(A.dims[i]);
+        } else {
+          std::shared_ptr<TensorDimExpr const> dim_expr =
+              std::make_shared<TensorDimAdd const>(A.dims[i].dim_expr,
+                                                   B.dims[i].dim_expr);
+          dim_templates.push_back(SymbolicTensorDim(dim_expr));
+        }
+      }
+      SymbolicSTensor C(dim_templates, A.after_accum);
+      this->tensors.push_back(C);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_EXP_OP:
+  case type::TBOperatorType::TB_SQUARE_OP:
+  case type::TBOperatorType::TB_SQRT_OP:
+  case type::TBOperatorType::TB_SILU_OP:
+  case type::TBOperatorType::TB_GELU_OP:
+  case type::TBOperatorType::TB_RELU_OP:
+  case type::TBOperatorType::TB_SIGMOID_OP:
+  case type::TBOperatorType::TB_LOG_OP:
+  case type::TBOperatorType::TB_MUL_SCALAR_OP: {
+    assert(input_indices.size() == 1);
+    conds.add_constraints({});
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    this->operators.push_back(SymbolicTBOp(op_type));
+    this->tensors.push_back(A);
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_ADD_OP:
+  case type::TBOperatorType::TB_SUB_OP:
+  case type::TBOperatorType::TB_MUL_OP:
+  case type::TBOperatorType::TB_DIV_OP: {
+    assert(input_indices.size() == 2);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    SymbolicSTensor B = this->tensors[input_indices[1]];
+    if (A.dims.size() != B.dims.size()) {
+      return false;
+    }
+    {
+      std::unordered_set<TensorDimConstraint> constraints;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        constraints.insert(make_equal_or_one_constraint(A.dims[i], B.dims[i]));
+      }
+      if (!conds.add_constraints(constraints)) {
+        return false;
+      }
+    }
+    this->operators.push_back(SymbolicTBOp(op_type));
+    this->tensors.push_back(A);
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_NO_RED_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_RMS_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP: {
+    assert(input_indices.size() == 1);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    if (A.after_accum) {
+      return false;
+    }
+    conds.add_constraints({});
+    this->operators.push_back(SymbolicTBOp(op_type));
+    {
+      std::vector<SymbolicTensorDim> dim_templates;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        dim_templates.push_back(A.dims[i]);
+      }
+      if (op_type == type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_OP ||
+          op_type == type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_MEAN_OP ||
+          op_type == type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_RMS_OP) {
+        dim_templates[dim_templates.size() - 1] =
+            SymbolicTensorDim(std::make_shared<TensorDimConst>(1));
+      } else if (op_type ==
+                 type::TBOperatorType::TB_FORLOOP_ACCUM_REDTOX_LD_SUM_OP) {
+        dim_templates[dim_templates.size() - 1] = SymbolicTensorDim(
+            std::make_shared<TensorDimConst>(this->reduction_dimx));
+      }
+      SymbolicSTensor B(dim_templates, true);
+      this->tensors.push_back(B);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_NO_RED_RESCALE_OP:
+  case type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP: {
+    assert(input_indices.size() == 2);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    SymbolicSTensor B = this->tensors[input_indices[1]];
+    if (A.after_accum) {
+      return false;
+    }
+    if (A.dims.size() != B.dims.size()) {
+      return false;
+    }
+    {
+      std::unordered_set<TensorDimConstraint> constraints;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        constraints.insert(make_equal_or_one_constraint(A.dims[i], B.dims[i]));
+      }
+      if (!conds.add_constraints(constraints)) {
+        return false;
+      }
+    }
+    conds.add_constraints({});
+    this->operators.push_back(SymbolicTBOp(op_type));
+    {
+      std::vector<SymbolicTensorDim> dim_templates;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        dim_templates.push_back(A.dims[i]);
+      }
+      if (op_type ==
+          type::TBOperatorType::TB_FORLOOP_ACCUM_RED_LD_SUM_RESCALE_OP) {
+        dim_templates[dim_templates.size() - 1] =
+            SymbolicTensorDim(std::make_shared<TensorDimConst>(1));
+      }
+      SymbolicSTensor C(dim_templates, true);
+      this->tensors.push_back(C);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_MATMUL_OP: {
+    assert(input_indices.size() == 2);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    SymbolicSTensor B = this->tensors[input_indices[1]];
+    if (A.dims.size() != B.dims.size()) {
+      return false;
+    }
+    {
+      std::unordered_set<TensorDimConstraint> constraints;
+      for (size_t i = 0; i < A.dims.size() - 2; i++) {
+        constraints.insert(make_equal_constraint(
+            A.dims[i], SymbolicTensorDim(std::make_shared<TensorDimConst>(1))));
+        constraints.insert(make_equal_constraint(
+            B.dims[i], SymbolicTensorDim(std::make_shared<TensorDimConst>(1))));
+      }
+      constraints.insert(make_equal_constraint(A.dims[A.dims.size() - 1],
+                                               B.dims[B.dims.size() - 2]));
+      if (!conds.add_constraints(constraints)) {
+        return false;
+      }
+    }
+    this->operators.push_back(SymbolicTBOp(op_type));
+    {
+      std::vector<SymbolicTensorDim> dim_templates;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        dim_templates.push_back(A.dims[i]);
+      }
+      dim_templates[dim_templates.size() - 1] = B.dims[B.dims.size() - 1];
+      SymbolicSTensor C(dim_templates, A.after_accum);
+      this->tensors.push_back(C);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_REDUCTION_0_OP:
+  case type::TBOperatorType::TB_REDUCTION_1_OP:
+  case type::TBOperatorType::TB_REDUCTION_2_OP: {
+    int reduction_dim =
+        (int)op_type - (int)type::TBOperatorType::TB_REDUCTION_0_OP;
+    assert(input_indices.size() == 1);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() <= reduction_dim) {
+      return false;
+    }
+    conds.add_constraints({});
+    this->operators.push_back(SymbolicTBOp(
+        op_type, std::make_shared<TBReductionOpArgs>(reduction_dim, 1)));
+    {
+      std::vector<SymbolicTensorDim> dim_templates = A.dims;
+      dim_templates[reduction_dim] =
+          SymbolicTensorDim(std::make_shared<TensorDimConst>(1));
+      SymbolicSTensor B(dim_templates, A.after_accum);
+      this->tensors.push_back(B);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_REDUCTION_0_TO_DIMX_OP:
+  case type::TBOperatorType::TB_REDUCTION_1_TO_DIMX_OP:
+  case type::TBOperatorType::TB_REDUCTION_2_TO_DIMX_OP: {
+    int reduction_dim =
+        (int)op_type - (int)type::TBOperatorType::TB_REDUCTION_0_TO_DIMX_OP;
+    assert(input_indices.size() == 1);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() <= reduction_dim) {
+      return false;
+    }
+    conds.add_constraints({});
+    this->operators.push_back(
+        SymbolicTBOp(op_type, std::make_shared<TBReductionOpArgs>(
+                                  reduction_dim, this->reduction_dimx)));
+    {
+      std::vector<SymbolicTensorDim> dim_templates = A.dims;
+      dim_templates[reduction_dim] = SymbolicTensorDim(
+          std::make_shared<TensorDimConst>(this->reduction_dimx));
+      SymbolicSTensor B(dim_templates, A.after_accum);
+      this->tensors.push_back(B);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_SPLIT_0_OP:
+  case type::TBOperatorType::TB_SPLIT_1_OP:
+  case type::TBOperatorType::TB_SPLIT_2_OP: {
+    int split_dim = (int)op_type - (int)type::TBOperatorType::TB_SPLIT_0_OP;
+    assert(input_indices.size() == 1);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() <= split_dim) {
+      return false;
+    }
+    DimVarAssignments empty;
+    int axis = A.dims[split_dim].dim_expr->get_value(empty);
+    if (axis < 2) {
+      return false;
+    }
+    int split_size = axis / 2;
+    std::shared_ptr<TensorDimExpr const> first_dim_expr =
+        dim_expr_make_div(A.dims[split_dim].dim_expr, dim_expr_make_const(2));
+    std::shared_ptr<TensorDimExpr const> second_dim_expr =
+        dim_expr_make_div(A.dims[split_dim].dim_expr, dim_expr_make_const(2));
+    this->operators.push_back(SymbolicTBOp(
+        op_type, std::make_shared<TBSplitOpArgs>(split_dim, split_size)));
+    {
+      std::vector<SymbolicTensorDim> first_dims = A.dims;
+      first_dims[split_dim] = SymbolicTensorDim(first_dim_expr);
+      SymbolicSTensor first_out(first_dims, A.after_accum);
+      this->tensors.push_back(first_out);
+      std::vector<SymbolicTensorDim> second_dims = A.dims;
+      second_dims[split_dim] = SymbolicTensorDim(second_dim_expr);
+      SymbolicSTensor second_out(second_dims, A.after_accum);
+      this->tensors.push_back(second_out);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back(
+        {(int)this->tensors.size() - 2, (int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_CHUNK_0_OP:
+  case type::TBOperatorType::TB_CHUNK_1_OP:
+  case type::TBOperatorType::TB_CHUNK_2_OP: {
+    int chunk_dim = (int)op_type - (int)type::TBOperatorType::TB_CHUNK_0_OP;
+    assert(input_indices.size() == 1);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() <= chunk_dim) {
+      return false;
+    }
+    DimVarAssignments empty;
+    int axis = A.dims[chunk_dim].dim_expr->get_value(empty);
+    if (axis < 2 || axis % 2 != 0) {
+      return false;
+    }
+    int num_chunks = 2;
+    std::shared_ptr<TensorDimExpr const> part_dim_expr = dim_expr_make_div(
+        A.dims[chunk_dim].dim_expr, dim_expr_make_const(num_chunks));
+    this->operators.push_back(SymbolicTBOp(
+        op_type, std::make_shared<TBChunkOpArgs>(chunk_dim, num_chunks)));
+    std::vector<int> out_indices;
+    for (int part = 0; part < num_chunks; ++part) {
+      std::vector<SymbolicTensorDim> part_dims = A.dims;
+      part_dims[chunk_dim] = SymbolicTensorDim(part_dim_expr);
+      out_indices.push_back((int)this->tensors.size());
+      this->tensors.push_back(SymbolicSTensor(part_dims, A.after_accum));
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back(out_indices);
+    break;
+  }
+  case type::TBOperatorType::TB_REDUCTION_0_MAX_OP:
+  case type::TBOperatorType::TB_REDUCTION_1_MAX_OP:
+  case type::TBOperatorType::TB_REDUCTION_2_MAX_OP: {
+    int reduction_dim =
+        (int)op_type - (int)type::TBOperatorType::TB_REDUCTION_0_MAX_OP;
+    assert(input_indices.size() == 1);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() <= reduction_dim) {
+      return false;
+    }
+    conds.add_constraints({});
+    this->operators.push_back(SymbolicTBOp(
+        op_type, std::make_shared<TBReductionOpArgs>(reduction_dim, -1)));
+    {
+      std::vector<SymbolicTensorDim> dim_templates = A.dims;
+      dim_templates[reduction_dim] =
+          SymbolicTensorDim(std::make_shared<TensorDimConst>(1));
+      SymbolicSTensor max_out(dim_templates, A.after_accum);
+      this->tensors.push_back(max_out);
+      SymbolicSTensor diff_out(dim_templates, A.after_accum);
+      this->tensors.push_back(diff_out);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back(
+        {(int)this->tensors.size() - 2, (int)this->tensors.size() - 1});
+    break;
+  }
+  case type::TBOperatorType::TB_RMS_NORM_OP: {
+    assert(input_indices.size() == 1);
+    SymbolicSTensor A = this->tensors[input_indices[0]];
+    conds.add_constraints({});
+    this->operators.push_back(SymbolicTBOp(op_type));
+    this->tensors.push_back(A);
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  default: {
+    return false;
+  }
   }
   return true;
 }
@@ -487,8 +477,7 @@ bool SymbolicTBGraph::add_input(SymbolicDTensor dtensor,
         dim_templates[i].dim_expr = dim_expr_make_div(
             dim_templates[i].dim_expr,
             dim_expr_make_ite(imap.map_mat.at({device_dim, i}),
-                              device_dim.dim_expr,
-                              dim_expr_make_const(1)));
+                              device_dim.dim_expr, dim_expr_make_const(1)));
       }
     }
     return SymbolicSTensor(dim_templates, false);
@@ -512,8 +501,7 @@ bool SymbolicTBGraph::add_input(SymbolicDTensor dtensor) {
   return add_input(dtensor, imap);
 }
 
-bool SymbolicTBGraph::add_input(SymbolicDTensor dtensor,
-                                int3 input_map,
+bool SymbolicTBGraph::add_input(SymbolicDTensor dtensor, int3 input_map,
                                 int forloop_dim) {
   SymbolicMap imap(
       /*symbolic_dims=*/{grid_dim[0], grid_dim[1], grid_dim[2], forloop_range},
@@ -526,8 +514,7 @@ bool SymbolicTBGraph::add_input(SymbolicDTensor dtensor,
   return add_input(dtensor, imap);
 }
 
-bool SymbolicTBGraph::add_output(int input_index,
-                                 int3 output_map,
+bool SymbolicTBGraph::add_output(int input_index, int3 output_map,
                                  int forloop_dim,
                                  yirage::type::TBEpilogueType epilogue_type) {
   if (!tensors[input_index].after_accum) {
@@ -568,8 +555,8 @@ bool SymbolicTBGraph::add_output(int input_index,
   return true;
 }
 
-yirage::kernel::Graph *SymbolicKNGraph::to_kernel_graph(
-    DimVarAssignments const &assignments) const {
+yirage::kernel::Graph *
+SymbolicKNGraph::to_kernel_graph(DimVarAssignments const &assignments) const {
   kernel::Graph *graph = new kernel::Graph();
   std::vector<kernel::DTensor> tensors_val;
   for (size_t i = 0; i < this->operators.size(); ++i) {
@@ -646,266 +633,259 @@ bool SymbolicKNGraph::add_conds_for_new_op(
 bool SymbolicKNGraph::add_operator(type::KNOperatorType op_type,
                                    std::vector<int> input_indices) {
   switch (op_type) {
-    case type::KNOperatorType::KN_ADD_OP:
-    case type::KNOperatorType::KN_SUB_OP:
-    case type::KNOperatorType::KN_MUL_OP:
-    case type::KNOperatorType::KN_DIV_OP: {
-      assert(input_indices.size() == 2);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      SymbolicDTensor B = this->tensors[input_indices[1]];
-      if (A.dims.size() != B.dims.size()) {
-        return false;
-      }
-      {
-        std::unordered_set<TensorDimConstraint> constraints;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          constraints.insert(
-              make_equal_or_one_constraint(A.dims[i], B.dims[i]));
-        }
-        if (!add_conds_for_new_op(constraints)) {
-          return false;
-        }
-      }
-      this->operators.push_back(SymbolicKNOp(op_type));
-      this->tensors.push_back(A);
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::KNOperatorType::KN_EXP_OP:
-    case type::KNOperatorType::KN_SQUARE_OP:
-    case type::KNOperatorType::KN_SQRT_OP:
-    case type::KNOperatorType::KN_SILU_OP:
-    case type::KNOperatorType::KN_GELU_OP:
-    case type::KNOperatorType::KN_RELU_OP:
-    case type::KNOperatorType::KN_SIGMOID_OP:
-    case type::KNOperatorType::KN_LOG_OP: {
-      assert(input_indices.size() == 1);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      this->operators.push_back(SymbolicKNOp(op_type));
-      this->tensors.push_back(A);
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::KNOperatorType::KN_MATMUL_OP: {
-      assert(input_indices.size() == 2);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      SymbolicDTensor B = this->tensors[input_indices[1]];
-      if (A.dims.size() != B.dims.size()) {
-        return false;
-      }
-      {
-        std::unordered_set<TensorDimConstraint> constraints;
-        for (size_t i = 0; i < A.dims.size() - 2; i++) {
-          constraints.insert(make_equal_constraint(A.dims[i], B.dims[i]));
-        }
-        constraints.insert(make_equal_constraint(A.dims[A.dims.size() - 1],
-                                                 B.dims[B.dims.size() - 2]));
-        if (!add_conds_for_new_op(constraints)) {
-          return false;
-        }
-      }
-      this->operators.push_back(SymbolicKNOp(op_type));
-      {
-        std::vector<SymbolicTensorDim> dim_templates;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          dim_templates.push_back(A.dims[i]);
-        }
-        dim_templates[dim_templates.size() - 1] = B.dims[B.dims.size() - 1];
-        SymbolicDTensor C(dim_templates);
-        this->tensors.push_back(C);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::KNOperatorType::KN_REDUCTION_0_OP:
-    case type::KNOperatorType::KN_REDUCTION_1_OP:
-    case type::KNOperatorType::KN_REDUCTION_2_OP: {
-      int reduction_dim =
-          (int)op_type - (int)type::KNOperatorType::KN_REDUCTION_0_OP;
-      int reduction_dim_size = 1;
-      assert(input_indices.size() == 1);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() <= reduction_dim) {
-        return false;
-      }
-      this->operators.push_back(
-          SymbolicKNOp(op_type,
-                       std::make_shared<KNReductionOpArgs>(
-                           reduction_dim, reduction_dim_size)));
-      {
-        std::vector<SymbolicTensorDim> dim_templates = A.dims;
-        dim_templates[reduction_dim] = SymbolicTensorDim(
-            std::make_shared<TensorDimConst>(reduction_dim_size));
-        SymbolicDTensor B(dim_templates);
-        this->tensors.push_back(B);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::KNOperatorType::KN_CONCAT_0_OP:
-    case type::KNOperatorType::KN_CONCAT_1_OP:
-    case type::KNOperatorType::KN_CONCAT_2_OP: {
-      int concat_dim = (int)op_type - (int)type::KNOperatorType::KN_CONCAT_0_OP;
-      assert(input_indices.size() == 2);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      SymbolicDTensor B = this->tensors[input_indices[1]];
-      if (A.dims.size() != B.dims.size()) {
-        return false;
-      }
-      if ((int)A.dims.size() <= concat_dim) {
-        return false;
-      }
-      {
-        std::unordered_set<TensorDimConstraint> constraints;
-        for (size_t i = 0; i < A.dims.size(); i++) {
-          if ((int)i != concat_dim) {
-            constraints.insert(make_equal_constraint(A.dims[i], B.dims[i]));
-          }
-        }
-        if (!add_conds_for_new_op(constraints)) {
-          return false;
-        }
-      }
-      this->operators.push_back(
-          SymbolicKNOp(op_type, std::make_shared<KNConcatOpArgs>(concat_dim)));
-      {
-        std::vector<SymbolicTensorDim> dim_templates = A.dims;
-        dim_templates[concat_dim] =
-            SymbolicTensorDim(dim_expr_make_add(A.dims[concat_dim].dim_expr,
-                                                B.dims[concat_dim].dim_expr));
-        SymbolicDTensor C(dim_templates);
-        this->tensors.push_back(C);
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({(int)this->tensors.size() - 1});
-      break;
-    }
-    case type::KNOperatorType::KN_SPLIT_0_OP:
-    case type::KNOperatorType::KN_SPLIT_1_OP:
-    case type::KNOperatorType::KN_SPLIT_2_OP: {
-      int split_dim = (int)op_type - (int)type::KNOperatorType::KN_SPLIT_0_OP;
-      assert(input_indices.size() == 1);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() <= split_dim) {
-        return false;
-      }
-      DimVarAssignments empty;
-      int axis = A.dims[split_dim].dim_expr->get_value(empty);
-      if (axis < 2) {
-        return false;
-      }
-      int split_size = axis / 2;
-      std::shared_ptr<TensorDimExpr const> first_dim_expr =
-          dim_expr_make_div(A.dims[split_dim].dim_expr,
-                            dim_expr_make_const(2));
-      std::shared_ptr<TensorDimExpr const> second_dim_expr =
-          dim_expr_make_div(A.dims[split_dim].dim_expr,
-                            dim_expr_make_const(2));
-      this->operators.push_back(
-          SymbolicKNOp(op_type,
-                       std::make_shared<KNSplitOpArgs>(split_dim, split_size)));
-      int first_idx = (int)this->tensors.size();
-      {
-        std::vector<SymbolicTensorDim> first_dims = A.dims;
-        first_dims[split_dim] = SymbolicTensorDim(first_dim_expr);
-        this->tensors.push_back(SymbolicDTensor(first_dims));
-        std::vector<SymbolicTensorDim> second_dims = A.dims;
-        second_dims[split_dim] = SymbolicTensorDim(second_dim_expr);
-        this->tensors.push_back(SymbolicDTensor(second_dims));
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({first_idx, first_idx + 1});
-      break;
-    }
-    case type::KNOperatorType::KN_CHUNK_0_OP:
-    case type::KNOperatorType::KN_CHUNK_1_OP:
-    case type::KNOperatorType::KN_CHUNK_2_OP: {
-      int chunk_dim = (int)op_type - (int)type::KNOperatorType::KN_CHUNK_0_OP;
-      assert(input_indices.size() == 1);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() <= chunk_dim) {
-        return false;
-      }
-      DimVarAssignments empty;
-      int axis = A.dims[chunk_dim].dim_expr->get_value(empty);
-      if (axis < 2 || axis % 2 != 0) {
-        return false;
-      }
-      int num_chunks = 2;
-      std::shared_ptr<TensorDimExpr const> part_dim_expr =
-          dim_expr_make_div(A.dims[chunk_dim].dim_expr,
-                            dim_expr_make_const(num_chunks));
-      this->operators.push_back(SymbolicKNOp(
-          op_type, std::make_shared<KNChunkOpArgs>(chunk_dim, num_chunks)));
-      std::vector<int> out_indices;
-      for (int part = 0; part < num_chunks; ++part) {
-        std::vector<SymbolicTensorDim> part_dims = A.dims;
-        part_dims[chunk_dim] = SymbolicTensorDim(part_dim_expr);
-        out_indices.push_back((int)this->tensors.size());
-        this->tensors.push_back(SymbolicDTensor(part_dims));
-      }
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back(out_indices);
-      break;
-    }
-    case type::KNOperatorType::KN_TRANSPOSE_01_OP: {
-      assert(input_indices.size() == 1);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      if ((int)A.dims.size() < 2) {
-        return false;
-      }
-      std::vector<SymbolicTensorDim> out_dims = A.dims;
-      std::swap(out_dims[0], out_dims[1]);
-      this->operators.push_back(SymbolicKNOp(op_type));
-      int out_idx = (int)this->tensors.size();
-      this->tensors.push_back(SymbolicDTensor(out_dims));
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({out_idx});
-      break;
-    }
-    case type::KNOperatorType::KN_CONV2D_OP: {
-      assert(input_indices.size() == 2);
-      SymbolicDTensor A = this->tensors[input_indices[0]];
-      SymbolicDTensor W = this->tensors[input_indices[1]];
-      if (A.dims.size() != 4 || W.dims.size() != 4) {
-        return false;
-      }
-      {
-        std::unordered_set<TensorDimConstraint> constraints;
-        constraints.insert(make_equal_constraint(A.dims[1], W.dims[1]));
-        if (!add_conds_for_new_op(constraints)) {
-          return false;
-        }
-      }
-      auto spatial_out_dim = [&](size_t in_spatial_idx,
-                                 size_t kernel_spatial_idx) {
-        return SymbolicTensorDim(dim_expr_make_add(
-            A.dims[in_spatial_idx].dim_expr,
-            dim_expr_make_add(
-                dim_expr_make_mul(dim_expr_make_const(-1),
-                                  W.dims[kernel_spatial_idx].dim_expr),
-                dim_expr_make_const(1))));
-      };
-      this->operators.push_back(SymbolicKNOp(op_type));
-      std::vector<SymbolicTensorDim> out_dims = {
-          A.dims[0],
-          W.dims[0],
-          spatial_out_dim(2, 2),
-          spatial_out_dim(3, 3),
-      };
-      int out_idx = (int)this->tensors.size();
-      this->tensors.push_back(SymbolicDTensor(out_dims));
-      this->input_indices.push_back(input_indices);
-      this->output_indices.push_back({out_idx});
-      break;
-    }
-    default: {
+  case type::KNOperatorType::KN_ADD_OP:
+  case type::KNOperatorType::KN_SUB_OP:
+  case type::KNOperatorType::KN_MUL_OP:
+  case type::KNOperatorType::KN_DIV_OP: {
+    assert(input_indices.size() == 2);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    SymbolicDTensor B = this->tensors[input_indices[1]];
+    if (A.dims.size() != B.dims.size()) {
       return false;
     }
+    {
+      std::unordered_set<TensorDimConstraint> constraints;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        constraints.insert(make_equal_or_one_constraint(A.dims[i], B.dims[i]));
+      }
+      if (!add_conds_for_new_op(constraints)) {
+        return false;
+      }
+    }
+    this->operators.push_back(SymbolicKNOp(op_type));
+    this->tensors.push_back(A);
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::KNOperatorType::KN_EXP_OP:
+  case type::KNOperatorType::KN_SQUARE_OP:
+  case type::KNOperatorType::KN_SQRT_OP:
+  case type::KNOperatorType::KN_SILU_OP:
+  case type::KNOperatorType::KN_GELU_OP:
+  case type::KNOperatorType::KN_RELU_OP:
+  case type::KNOperatorType::KN_SIGMOID_OP:
+  case type::KNOperatorType::KN_LOG_OP: {
+    assert(input_indices.size() == 1);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    this->operators.push_back(SymbolicKNOp(op_type));
+    this->tensors.push_back(A);
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::KNOperatorType::KN_MATMUL_OP: {
+    assert(input_indices.size() == 2);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    SymbolicDTensor B = this->tensors[input_indices[1]];
+    if (A.dims.size() != B.dims.size()) {
+      return false;
+    }
+    {
+      std::unordered_set<TensorDimConstraint> constraints;
+      for (size_t i = 0; i < A.dims.size() - 2; i++) {
+        constraints.insert(make_equal_constraint(A.dims[i], B.dims[i]));
+      }
+      constraints.insert(make_equal_constraint(A.dims[A.dims.size() - 1],
+                                               B.dims[B.dims.size() - 2]));
+      if (!add_conds_for_new_op(constraints)) {
+        return false;
+      }
+    }
+    this->operators.push_back(SymbolicKNOp(op_type));
+    {
+      std::vector<SymbolicTensorDim> dim_templates;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        dim_templates.push_back(A.dims[i]);
+      }
+      dim_templates[dim_templates.size() - 1] = B.dims[B.dims.size() - 1];
+      SymbolicDTensor C(dim_templates);
+      this->tensors.push_back(C);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::KNOperatorType::KN_REDUCTION_0_OP:
+  case type::KNOperatorType::KN_REDUCTION_1_OP:
+  case type::KNOperatorType::KN_REDUCTION_2_OP: {
+    int reduction_dim =
+        (int)op_type - (int)type::KNOperatorType::KN_REDUCTION_0_OP;
+    int reduction_dim_size = 1;
+    assert(input_indices.size() == 1);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() <= reduction_dim) {
+      return false;
+    }
+    this->operators.push_back(
+        SymbolicKNOp(op_type, std::make_shared<KNReductionOpArgs>(
+                                  reduction_dim, reduction_dim_size)));
+    {
+      std::vector<SymbolicTensorDim> dim_templates = A.dims;
+      dim_templates[reduction_dim] = SymbolicTensorDim(
+          std::make_shared<TensorDimConst>(reduction_dim_size));
+      SymbolicDTensor B(dim_templates);
+      this->tensors.push_back(B);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::KNOperatorType::KN_CONCAT_0_OP:
+  case type::KNOperatorType::KN_CONCAT_1_OP:
+  case type::KNOperatorType::KN_CONCAT_2_OP: {
+    int concat_dim = (int)op_type - (int)type::KNOperatorType::KN_CONCAT_0_OP;
+    assert(input_indices.size() == 2);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    SymbolicDTensor B = this->tensors[input_indices[1]];
+    if (A.dims.size() != B.dims.size()) {
+      return false;
+    }
+    if ((int)A.dims.size() <= concat_dim) {
+      return false;
+    }
+    {
+      std::unordered_set<TensorDimConstraint> constraints;
+      for (size_t i = 0; i < A.dims.size(); i++) {
+        if ((int)i != concat_dim) {
+          constraints.insert(make_equal_constraint(A.dims[i], B.dims[i]));
+        }
+      }
+      if (!add_conds_for_new_op(constraints)) {
+        return false;
+      }
+    }
+    this->operators.push_back(
+        SymbolicKNOp(op_type, std::make_shared<KNConcatOpArgs>(concat_dim)));
+    {
+      std::vector<SymbolicTensorDim> dim_templates = A.dims;
+      dim_templates[concat_dim] = SymbolicTensorDim(dim_expr_make_add(
+          A.dims[concat_dim].dim_expr, B.dims[concat_dim].dim_expr));
+      SymbolicDTensor C(dim_templates);
+      this->tensors.push_back(C);
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({(int)this->tensors.size() - 1});
+    break;
+  }
+  case type::KNOperatorType::KN_SPLIT_0_OP:
+  case type::KNOperatorType::KN_SPLIT_1_OP:
+  case type::KNOperatorType::KN_SPLIT_2_OP: {
+    int split_dim = (int)op_type - (int)type::KNOperatorType::KN_SPLIT_0_OP;
+    assert(input_indices.size() == 1);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() <= split_dim) {
+      return false;
+    }
+    DimVarAssignments empty;
+    int axis = A.dims[split_dim].dim_expr->get_value(empty);
+    if (axis < 2) {
+      return false;
+    }
+    int split_size = axis / 2;
+    std::shared_ptr<TensorDimExpr const> first_dim_expr =
+        dim_expr_make_div(A.dims[split_dim].dim_expr, dim_expr_make_const(2));
+    std::shared_ptr<TensorDimExpr const> second_dim_expr =
+        dim_expr_make_div(A.dims[split_dim].dim_expr, dim_expr_make_const(2));
+    this->operators.push_back(SymbolicKNOp(
+        op_type, std::make_shared<KNSplitOpArgs>(split_dim, split_size)));
+    int first_idx = (int)this->tensors.size();
+    {
+      std::vector<SymbolicTensorDim> first_dims = A.dims;
+      first_dims[split_dim] = SymbolicTensorDim(first_dim_expr);
+      this->tensors.push_back(SymbolicDTensor(first_dims));
+      std::vector<SymbolicTensorDim> second_dims = A.dims;
+      second_dims[split_dim] = SymbolicTensorDim(second_dim_expr);
+      this->tensors.push_back(SymbolicDTensor(second_dims));
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({first_idx, first_idx + 1});
+    break;
+  }
+  case type::KNOperatorType::KN_CHUNK_0_OP:
+  case type::KNOperatorType::KN_CHUNK_1_OP:
+  case type::KNOperatorType::KN_CHUNK_2_OP: {
+    int chunk_dim = (int)op_type - (int)type::KNOperatorType::KN_CHUNK_0_OP;
+    assert(input_indices.size() == 1);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() <= chunk_dim) {
+      return false;
+    }
+    DimVarAssignments empty;
+    int axis = A.dims[chunk_dim].dim_expr->get_value(empty);
+    if (axis < 2 || axis % 2 != 0) {
+      return false;
+    }
+    int num_chunks = 2;
+    std::shared_ptr<TensorDimExpr const> part_dim_expr = dim_expr_make_div(
+        A.dims[chunk_dim].dim_expr, dim_expr_make_const(num_chunks));
+    this->operators.push_back(SymbolicKNOp(
+        op_type, std::make_shared<KNChunkOpArgs>(chunk_dim, num_chunks)));
+    std::vector<int> out_indices;
+    for (int part = 0; part < num_chunks; ++part) {
+      std::vector<SymbolicTensorDim> part_dims = A.dims;
+      part_dims[chunk_dim] = SymbolicTensorDim(part_dim_expr);
+      out_indices.push_back((int)this->tensors.size());
+      this->tensors.push_back(SymbolicDTensor(part_dims));
+    }
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back(out_indices);
+    break;
+  }
+  case type::KNOperatorType::KN_TRANSPOSE_01_OP: {
+    assert(input_indices.size() == 1);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    if ((int)A.dims.size() < 2) {
+      return false;
+    }
+    std::vector<SymbolicTensorDim> out_dims = A.dims;
+    std::swap(out_dims[0], out_dims[1]);
+    this->operators.push_back(SymbolicKNOp(op_type));
+    int out_idx = (int)this->tensors.size();
+    this->tensors.push_back(SymbolicDTensor(out_dims));
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({out_idx});
+    break;
+  }
+  case type::KNOperatorType::KN_CONV2D_OP: {
+    assert(input_indices.size() == 2);
+    SymbolicDTensor A = this->tensors[input_indices[0]];
+    SymbolicDTensor W = this->tensors[input_indices[1]];
+    if (A.dims.size() != 4 || W.dims.size() != 4) {
+      return false;
+    }
+    {
+      std::unordered_set<TensorDimConstraint> constraints;
+      constraints.insert(make_equal_constraint(A.dims[1], W.dims[1]));
+      if (!add_conds_for_new_op(constraints)) {
+        return false;
+      }
+    }
+    auto spatial_out_dim = [&](size_t in_spatial_idx,
+                               size_t kernel_spatial_idx) {
+      return SymbolicTensorDim(dim_expr_make_add(
+          A.dims[in_spatial_idx].dim_expr,
+          dim_expr_make_add(
+              dim_expr_make_mul(dim_expr_make_const(-1),
+                                W.dims[kernel_spatial_idx].dim_expr),
+              dim_expr_make_const(1))));
+    };
+    this->operators.push_back(SymbolicKNOp(op_type));
+    std::vector<SymbolicTensorDim> out_dims = {
+        A.dims[0],
+        W.dims[0],
+        spatial_out_dim(2, 2),
+        spatial_out_dim(3, 3),
+    };
+    int out_idx = (int)this->tensors.size();
+    this->tensors.push_back(SymbolicDTensor(out_dims));
+    this->input_indices.push_back(input_indices);
+    this->output_indices.push_back({out_idx});
+    break;
+  }
+  default: {
+    return false;
+  }
   }
   return true;
 }

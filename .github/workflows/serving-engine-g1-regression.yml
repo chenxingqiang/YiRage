@@ -1,0 +1,84 @@
+name: Serving Engine G1 Regression
+
+on:
+  pull_request:
+    paths:
+      - "python/yirage/serving/engine_g1_regression.py"
+      - "python/yirage/serving/vllm_e2e.py"
+      - "python/yirage/serving/sglang_e2e.py"
+      - "benchmark/serving_engine_g1_regression.py"
+      - "tests/python/test_runtime_fusion_s32_engine_g1_regression.py"
+      - "Makefile"
+      - ".github/workflows/serving-engine-g1-regression.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "python/yirage/serving/engine_g1_regression.py"
+      - "python/yirage/serving/vllm_e2e.py"
+      - "python/yirage/serving/sglang_e2e.py"
+      - "benchmark/serving_engine_g1_regression.py"
+      - "tests/python/test_runtime_fusion_s32_engine_g1_regression.py"
+      - "Makefile"
+      - ".github/workflows/serving-engine-g1-regression.yml"
+
+concurrency:
+  group: serving-engine-g1-regression-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  engine-g1-regression:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          # pytest and numpy are on PyPI. The CPU torch index replaces that
+          # index and does not host them, so install those first.
+          python3 -m pip install pytest numpy \
+            --index-url https://pypi.org/simple
+          python3 -m pip install torch \
+            --index-url https://download.pytorch.org/whl/cpu
+          # ubuntu-22.04 ships pygobject without pycairo. pip check must see
+          # that, not skip it; install the missing distro package.
+          sudo apt-get update
+          sudo apt-get install -y python3-cairo
+          python3 -m pip check
+          python3 -c "import pytest, numpy, torch; print(torch.__version__)"
+
+      - name: S32 G1 regression pytest + bench CLI
+        env:
+          YIRAGE_BACKEND: cpu
+          PYTHONPATH: python:tests/python
+        run: |
+          python3 -m pytest tests/python/test_runtime_fusion_s32_engine_g1_regression.py -v --tb=short
+          # This job does not build yirage.core. The torch bench imports the
+          # package the same way the pytest fixture does when the native
+          # module is absent, then runs the quick regression.
+          python3 - <<'PY'
+          import sys
+          import types
+          from pathlib import Path
+
+          root = Path(".").resolve()
+          for path in (root / "python", root / "tests" / "python", root):
+              entry = str(path)
+              if entry not in sys.path:
+                  sys.path.insert(0, entry)
+          yirage_dir = root / "python" / "yirage"
+          try:
+              import yirage  # noqa: F401
+          except ImportError:
+              stub = types.ModuleType("yirage")
+              stub.__path__ = [str(yirage_dir)]
+              stub.__version__ = "ci"
+              sys.modules["yirage"] = stub
+          import runpy
+          sys.argv = ["benchmark/serving_engine_g1_regression.py", "--quick", "--json"]
+          runpy.run_path("benchmark/serving_engine_g1_regression.py", run_name="__main__")
+          PY

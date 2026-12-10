@@ -204,8 +204,8 @@ SearchFeedback SearchFeedback::from_json(json const &j) {
   f.generation_time_seconds = j.value("generation_time_seconds", 0.0);
 
   // Best result
-  f.best_performance_ms = j.value("best_performance_ms",
-                                   std::numeric_limits<double>::infinity());
+  f.best_performance_ms =
+      j.value("best_performance_ms", std::numeric_limits<double>::infinity());
   f.best_candidate_id = j.value("best_candidate_id", -1);
 
   // Config
@@ -216,7 +216,8 @@ SearchFeedback SearchFeedback::from_json(json const &j) {
   return f;
 }
 
-SearchFeedback SearchFeedback::merge(std::vector<SearchFeedback> const &feedbacks) {
+SearchFeedback
+SearchFeedback::merge(std::vector<SearchFeedback> const &feedbacks) {
   SearchFeedback merged;
 
   if (feedbacks.empty()) {
@@ -259,7 +260,7 @@ SearchFeedback SearchFeedback::merge(std::vector<SearchFeedback> const &feedback
     if (f.best_performance_ms < merged.best_performance_ms) {
       merged.best_performance_ms = f.best_performance_ms;
       merged.best_candidate_id = f.best_candidate_id + candidate_offset -
-                                  static_cast<int>(f.candidates.size());
+                                 static_cast<int>(f.candidates.size());
     }
   }
 
@@ -318,10 +319,8 @@ json TrainingSample::to_json() const {
 }
 
 std::vector<TrainingSample>
-extract_training_samples(SearchFeedback const &feedback,
-                         double validity_reward,
-                         double invalid_penalty,
-                         double depth_penalty) {
+extract_training_samples(SearchFeedback const &feedback, double validity_reward,
+                         double invalid_penalty, double depth_penalty) {
   std::vector<TrainingSample> samples;
 
   int num_valid_found = 0;

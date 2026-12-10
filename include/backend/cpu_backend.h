@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "backend/backend_interface.h"
@@ -73,7 +72,7 @@ public:
 
 private:
   void query_cpu_info();
-  
+
   int num_cores_;
   size_t total_memory_;
   size_t cache_size_;
@@ -83,4 +82,3 @@ private:
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CPU_ENABLED
-

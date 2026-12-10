@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #include "backend/cpu_backend.h"
 
 #ifdef YIRAGE_BACKEND_CPU_ENABLED
@@ -40,8 +39,7 @@
 namespace yirage {
 namespace backend {
 
-CPUBackend::CPUBackend()
-    : num_cores_(0), total_memory_(0), cache_size_(0) {
+CPUBackend::CPUBackend() : num_cores_(0), total_memory_(0), cache_size_(0) {
   query_cpu_info();
 }
 
@@ -55,7 +53,7 @@ void CPUBackend::query_cpu_info() {
   if (sysinfo(&si) == 0) {
     total_memory_ = si.totalram;
   }
-  
+
   // Try to get cache size from sysconf
   long cache = sysconf(_SC_LEVEL3_CACHE_SIZE);
   if (cache > 0) {
@@ -69,38 +67,33 @@ void CPUBackend::query_cpu_info() {
   int mib[2] = {CTL_HW, HW_MEMSIZE};
   size_t length = sizeof(total_memory_);
   sysctl(mib, 2, &total_memory_, &length, NULL, 0);
-  
+
   // Get cache size
   size_t cache_size = 0;
   length = sizeof(cache_size);
   if (sysctlbyname("hw.l3cachesize", &cache_size, &length, NULL, 0) == 0) {
     cache_size_ = cache_size;
-  } else if (sysctlbyname("hw.l2cachesize", &cache_size, &length, NULL, 0) == 0) {
+  } else if (sysctlbyname("hw.l2cachesize", &cache_size, &length, NULL, 0) ==
+             0) {
     cache_size_ = cache_size;
   } else {
-    cache_size_ = 8 * 1024 * 1024;  // Default
+    cache_size_ = 8 * 1024 * 1024; // Default
   }
 #else
   // Default values for unknown platforms
-  total_memory_ = (size_t)64 * 1024 * 1024 * 1024;  // 64 GB default
-  cache_size_ = 8 * 1024 * 1024;  // 8 MB default
+  total_memory_ = (size_t)64 * 1024 * 1024 * 1024; // 64 GB default
+  cache_size_ = 8 * 1024 * 1024;                   // 8 MB default
 #endif
 }
 
-type::BackendType CPUBackend::get_type() const {
-  return type::BT_CPU;
-}
+type::BackendType CPUBackend::get_type() const { return type::BT_CPU; }
 
-std::string CPUBackend::get_name() const {
-  return "cpu";
-}
+std::string CPUBackend::get_name() const { return "cpu"; }
 
-std::string CPUBackend::get_display_name() const {
-  return "CPU";
-}
+std::string CPUBackend::get_display_name() const { return "CPU"; }
 
 bool CPUBackend::is_available() const {
-  return true;  // CPU is always available
+  return true; // CPU is always available
 }
 
 type::BackendInfo CPUBackend::get_info() const {
@@ -122,13 +115,9 @@ std::string CPUBackend::get_compile_flags() const {
   return "-std=c++17 -O2 -march=native -fopenmp";
 }
 
-std::vector<std::string> CPUBackend::get_include_dirs() const {
-  return {};
-}
+std::vector<std::string> CPUBackend::get_include_dirs() const { return {}; }
 
-std::vector<std::string> CPUBackend::get_library_dirs() const {
-  return {};
-}
+std::vector<std::string> CPUBackend::get_library_dirs() const { return {}; }
 
 std::vector<std::string> CPUBackend::get_link_libraries() const {
   return {"gomp", "pthread"};
@@ -162,7 +151,7 @@ bool CPUBackend::copy_to_host(void *dst, void const *src, size_t size) {
 }
 
 bool CPUBackend::copy_device_to_device(void *dst, void const *src,
-                                        size_t size) {
+                                       size_t size) {
   std::memcpy(dst, src, size);
   return true;
 }
@@ -171,13 +160,9 @@ void CPUBackend::synchronize() {
   // No-op for CPU - all operations are synchronous by default
 }
 
-size_t CPUBackend::get_max_memory() const {
-  return total_memory_;
-}
+size_t CPUBackend::get_max_memory() const { return total_memory_; }
 
-size_t CPUBackend::get_max_shared_memory() const {
-  return cache_size_;
-}
+size_t CPUBackend::get_max_shared_memory() const { return cache_size_; }
 
 bool CPUBackend::supports_data_type(type::DataType dt) const {
   // CPU supports all standard data types
@@ -202,25 +187,19 @@ bool CPUBackend::supports_data_type(type::DataType dt) const {
 
 int CPUBackend::get_compute_capability() const {
   // Return a synthetic capability value based on CPU features
-  return 100;  // Arbitrary value for CPU
+  return 100; // Arbitrary value for CPU
 }
 
-int CPUBackend::get_num_compute_units() const {
-  return num_cores_;
-}
+int CPUBackend::get_num_compute_units() const { return num_cores_; }
 
 bool CPUBackend::set_device(int device_id) {
   // CPU backend only has one "device"
   return device_id == 0;
 }
 
-int CPUBackend::get_device() const {
-  return 0;
-}
+int CPUBackend::get_device() const { return 0; }
 
-int CPUBackend::get_device_count() const {
-  return 1;
-}
+int CPUBackend::get_device_count() const { return 1; }
 
 // Register CPU backend
 REGISTER_BACKEND(CPUBackend);
@@ -229,4 +208,3 @@ REGISTER_BACKEND(CPUBackend);
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CPU_ENABLED
-

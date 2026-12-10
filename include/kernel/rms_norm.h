@@ -22,8 +22,7 @@ namespace kernel {
 
 class KNRMSNormOp : public yirage::kernel::KNOperator {
 public:
-  KNRMSNormOp(Graph *_graph,
-              DTensor const &input,
+  KNRMSNormOp(Graph *_graph, DTensor const &input,
               std::vector<int> const &normalized_shape);
   ~KNRMSNormOp();
   bool fingerprint(void) override;

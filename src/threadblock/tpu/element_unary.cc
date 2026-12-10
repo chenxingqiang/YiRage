@@ -9,18 +9,20 @@ namespace yirage {
 namespace threadblock {
 namespace tpu {
 
-std::string generate_element_unary_xla(const std::string& op_name, int num_elements) {
-    std::ostringstream hlo;
-    hlo << "HloModule " << op_name << "_fingerprint\n\n";
-    hlo << "ENTRY main {\n";
-    hlo << "  input = bf16[" << num_elements << "] parameter(0)\n";
-    hlo << "  ROOT output = bf16[" << num_elements << "] " << op_name << "(input)\n";
-    hlo << "}\n";
-    return hlo.str();
+std::string generate_element_unary_xla(const std::string &op_name,
+                                       int num_elements) {
+  std::ostringstream hlo;
+  hlo << "HloModule " << op_name << "_fingerprint\n\n";
+  hlo << "ENTRY main {\n";
+  hlo << "  input = bf16[" << num_elements << "] parameter(0)\n";
+  hlo << "  ROOT output = bf16[" << num_elements << "] " << op_name
+      << "(input)\n";
+  hlo << "}\n";
+  return hlo.str();
 }
 
-}  // namespace tpu
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace tpu
+} // namespace threadblock
+} // namespace yirage
 
 #endif

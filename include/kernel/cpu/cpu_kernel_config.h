@@ -17,7 +17,6 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
-
 #pragma once
 
 #include "kernel/common/kernel_interface.h"
@@ -63,10 +62,10 @@ struct CPUKernelConfig : public KernelConfig {
   int vector_width = 8; // Number of elements per SIMD register
 
   // Cache configuration
-  size_t l1_cache_size = 32 * 1024;        // 32 KB
-  size_t l2_cache_size = 256 * 1024;       // 256 KB
-  size_t l3_cache_size = 8 * 1024 * 1024;  // 8 MB
-  int cache_line_size = 64;                // bytes
+  size_t l1_cache_size = 32 * 1024;       // 32 KB
+  size_t l2_cache_size = 256 * 1024;      // 256 KB
+  size_t l3_cache_size = 8 * 1024 * 1024; // 8 MB
+  int cache_line_size = 64;               // bytes
 
   // Blocking/tiling configuration
   int tile_m = 64;
@@ -137,7 +136,7 @@ public:
    * @param config Output configuration
    */
   static void compute_optimal_tiles(int m, int n, int k, size_t element_size,
-                                   CPUKernelConfig &config);
+                                    CPUKernelConfig &config);
 
   /**
    * @brief Compute optimal number of threads
@@ -159,7 +158,7 @@ public:
    * @return Estimated cache hit rate (0.0 - 1.0)
    */
   static float estimate_cache_efficiency(CPUKernelConfig const &config, int m,
-                                        int n, int k, size_t element_size);
+                                         int n, int k, size_t element_size);
 
   /**
    * @brief Estimate vectorization efficiency
@@ -167,8 +166,8 @@ public:
    * @param data_size Size of data to process
    * @return Estimated vectorization efficiency (0.0 - 1.0)
    */
-  static float estimate_vectorization_efficiency(
-      CPUKernelConfig const &config, size_t data_size);
+  static float estimate_vectorization_efficiency(CPUKernelConfig const &config,
+                                                 size_t data_size);
 
   /**
    * @brief Optimize configuration for specific CPU

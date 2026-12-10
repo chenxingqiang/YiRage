@@ -45,24 +45,23 @@ enum SmemLayout {
 };
 
 NLOHMANN_JSON_SERIALIZE_ENUM(
-    SmemLayout,
-    {
-        {SmemRowMajor, "SmemRowMajor"},
-        {SmemColumnMajor, "SmemColumnMajor"},
-        {SmemRowMajorTensorOpMultiplicand_Crosswise16,
-         "SmemRowMajorTensorOpMultiplicand_Crosswise16"},
-        {SmemRowMajorTensorOpMultiplicand_Crosswise32,
-         "SmemRowMajorTensorOpMultiplicand_Crosswise32"},
-        {SmemRowMajorTensorOpMultiplicand_Crosswise64,
-         "SmemRowMajorTensorOpMultiplicand_Crosswise64"},
-        {SmemColumnMajorTensorOpMultiplicand_Crosswise16,
-         "SmemColumnMajorTensorOpMultiplicand_Crosswise16"},
-        {SmemColumnMajorTensorOpMultiplicand_Crosswise32,
-         "SmemColumnMajorTensorOpMultiplicand_Crosswise32"},
-        {SmemColumnMajorTensorOpMultiplicand_Crosswise64,
-         "SmemColumnMajorTensorOpMultiplicand_Crosswise64"},
-        {SmemUnknownLayout, "SmemUnknownLayout"},
-    })
+    SmemLayout, {
+                    {SmemRowMajor, "SmemRowMajor"},
+                    {SmemColumnMajor, "SmemColumnMajor"},
+                    {SmemRowMajorTensorOpMultiplicand_Crosswise16,
+                     "SmemRowMajorTensorOpMultiplicand_Crosswise16"},
+                    {SmemRowMajorTensorOpMultiplicand_Crosswise32,
+                     "SmemRowMajorTensorOpMultiplicand_Crosswise32"},
+                    {SmemRowMajorTensorOpMultiplicand_Crosswise64,
+                     "SmemRowMajorTensorOpMultiplicand_Crosswise64"},
+                    {SmemColumnMajorTensorOpMultiplicand_Crosswise16,
+                     "SmemColumnMajorTensorOpMultiplicand_Crosswise16"},
+                    {SmemColumnMajorTensorOpMultiplicand_Crosswise32,
+                     "SmemColumnMajorTensorOpMultiplicand_Crosswise32"},
+                    {SmemColumnMajorTensorOpMultiplicand_Crosswise64,
+                     "SmemColumnMajorTensorOpMultiplicand_Crosswise64"},
+                    {SmemUnknownLayout, "SmemUnknownLayout"},
+                })
 
 enum CmemLayout {
   CmemRowMajor = 300,

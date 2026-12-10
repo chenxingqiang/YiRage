@@ -1,14 +1,13 @@
 #pragma once
 
-#include "utils/containers.h"
 #include "propagation_path.h"
 #include "range.h"
+#include "utils/containers.h"
 
 namespace yirage {
 namespace search {
 
-template <typename R, typename T>
-class RangeSet {
+template <typename R, typename T> class RangeSet {
 public:
   RangeSet() = default;
   RangeSet(std::vector<R> const &ranges,

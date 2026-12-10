@@ -43,7 +43,7 @@ constexpr int C650_WARP_SIZE = 64;
 constexpr int C650_WARPS_PER_BLOCK = 8;
 constexpr int C650_SHARED_MEM_KB = 128;
 
-constexpr const char* C650_KERNEL_SOURCE = R"(
+constexpr const char *C650_KERNEL_SOURCE = R"(
 // =============================================================================
 // MetaX C650 Optimized Kernels
 // Enhanced Gen 2 with improved sparsity and bandwidth
@@ -348,7 +348,7 @@ __global__ void fused_mlp_c650(
 }
 )";
 
-}  // namespace c650
-}  // namespace maca
-}  // namespace persistent_kernel
-}  // namespace yirage
+} // namespace c650
+} // namespace maca
+} // namespace persistent_kernel
+} // namespace yirage

@@ -17,7 +17,8 @@ public:
       FPType sum_sq = 0;
       for (int h = 0; h < hidden_size; h++) {
         FPType val = input_ptr[b * hidden_size + h];
-        sum_sq = compute_add_fingerprint(sum_sq, compute_mul_fingerprint(val, val));
+        sum_sq =
+            compute_add_fingerprint(sum_sq, compute_mul_fingerprint(val, val));
       }
       FPType rms = compute_sqrt_fingerprint(sum_sq / hidden_size + eps);
       for (int h = 0; h < hidden_size; h++) {
@@ -29,7 +30,7 @@ public:
   }
 };
 
-}  // namespace threadblock
-}  // namespace yirage
+} // namespace threadblock
+} // namespace yirage
 
 #endif

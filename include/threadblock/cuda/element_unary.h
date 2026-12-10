@@ -36,10 +36,8 @@ public:
   TBElementUnaryFingerPrinter(yirage::type::TBOperatorType type,
                               FPType *exp_lookup_table,
                               FPType *sqrt_p_lookup_table,
-                              FPType *sqrt_q_lookup_table,
-                              FPType *base_ptr,
-                              int num_elements,
-                              int thread_id,
+                              FPType *sqrt_q_lookup_table, FPType *base_ptr,
+                              int num_elements, int thread_id,
                               int num_threads) {
     // Assert inplace
     // assert(input.smem_offset == output.smem_offset);
@@ -55,8 +53,8 @@ public:
       }
     } else if (type == yirage::type::TB_SQRT_OP) {
       for (int i = thread_id; i < num_elements; i += num_threads) {
-        base_ptr[i] = compute_sqrt_fingerprint(
-            base_ptr[i], sqrt_p_lookup_table, sqrt_q_lookup_table);
+        base_ptr[i] = compute_sqrt_fingerprint(base_ptr[i], sqrt_p_lookup_table,
+                                               sqrt_q_lookup_table);
       }
     } else if (type == yirage::type::TB_SILU_OP) {
       for (int i = thread_id; i < num_elements; i += num_threads) {
