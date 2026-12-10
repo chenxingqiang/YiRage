@@ -78,6 +78,9 @@ else()
   endif()
 endif()
 
+# Unset USE_* becomes OFF (CPU and OpenMP default ON). Rejects cuDNN without CUDA.
+include(${CMAKE_CURRENT_LIST_DIR}/cmake/backend_isolation.cmake)
+
 # Determine which languages to enable based on backends
 set(PROJECT_LANGUAGES C CXX)
 if ("${USE_CUDA}" STREQUAL "ON")
@@ -212,6 +215,25 @@ file(GLOB SEARCH_PROFILER_SRCS src/search/mps_profiler.cc)
 list(APPEND YIRAGE_SRCS ${SEARCH_COMMON_SRCS})
 list(APPEND YIRAGE_SRCS ${SEARCH_STRATEGY_SRCS})
 list(APPEND YIRAGE_SRCS ${SEARCH_PROFILER_SRCS})
+
+# Disabled vendor backends must not be compiled. Their registration is also
+# behind the matching YIRAGE_BACKEND_*_ENABLED macro.
+if(NOT "${USE_ASCEND}" STREQUAL "ON")
+  set(_YIRAGE_DROP ${YIRAGE_SRCS})
+  list(FILTER _YIRAGE_DROP INCLUDE REGEX "/ascend|ascend_")
+  if(_YIRAGE_DROP)
+    list(REMOVE_ITEM YIRAGE_SRCS ${_YIRAGE_DROP})
+    message(STATUS "Ascend disabled: omitting Ascend translation units")
+  endif()
+endif()
+if(NOT "${USE_CUDNN}" STREQUAL "ON")
+  set(_YIRAGE_DROP ${YIRAGE_SRCS})
+  list(FILTER _YIRAGE_DROP INCLUDE REGEX "/cudnn|cudnn_")
+  if(_YIRAGE_DROP)
+    list(REMOVE_ITEM YIRAGE_SRCS ${_YIRAGE_DROP})
+    message(STATUS "cuDNN disabled: omitting cuDNN translation units")
+  endif()
+endif()
 
 # Handle CUDA-specific sources
 if ("${USE_CUDA}" STREQUAL "ON")
@@ -549,9 +571,25 @@ if (NOT "${USE_MPS}" STREQUAL "OFF")
   endif()
 endif()
 
-if (NOT "${USE_CUDNN}" STREQUAL "OFF")
+if ("${USE_CUDNN}" STREQUAL "ON")
+  if(NOT "${USE_CUDA}" STREQUAL "ON")
+    message(FATAL_ERROR
+      "USE_CUDNN=ON requires USE_CUDA=ON. CUDNNBackend extends CUDABackend.")
+  endif()
+  find_path(YIRAGE_CUDNN_INCLUDE_DIR NAMES cudnn.h
+    HINTS
+      ${CUDA_INCLUDE_DIRS}
+      /usr/include
+      /usr/include/x86_64-linux-gnu
+      /usr/local/cuda/include
+  )
+  if(NOT YIRAGE_CUDNN_INCLUDE_DIR)
+    message(FATAL_ERROR
+      "USE_CUDNN=ON but cudnn.h was not found. Install cuDNN or configure with -DUSE_CUDNN=OFF.")
+  endif()
+  target_include_directories(yirage_runtime PUBLIC ${YIRAGE_CUDNN_INCLUDE_DIR})
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_CUDNN_ENABLED)
-  # CUDNN uses CUDA's OpenMP, already linked above
+  message(STATUS "cuDNN backend enabled: ${YIRAGE_CUDNN_INCLUDE_DIR}")
 endif()
 
 if (NOT "${USE_MKL}" STREQUAL "OFF")
@@ -610,9 +648,28 @@ if (NOT "${USE_TRITON}" STREQUAL "OFF")
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_TRITON_ENABLED)
 endif()
 
-if (NOT "${USE_ASCEND}" STREQUAL "OFF")
+if ("${USE_ASCEND}" STREQUAL "ON")
+  # Resolve the SDK before any Ascend translation unit can include acl/acl.h.
+  if(DEFINED ENV{ASCEND_HOME})
+    set(ASCEND_SDK_PATH $ENV{ASCEND_HOME})
+  elseif(DEFINED ENV{CANN_HOME})
+    set(ASCEND_SDK_PATH $ENV{CANN_HOME})
+  else()
+    set(ASCEND_SDK_PATH "/usr/local/Ascend/ascend-toolkit/latest")
+  endif()
+  find_path(YIRAGE_ACL_INCLUDE_DIR NAMES acl/acl.h
+    HINTS
+      ${ASCEND_SDK_PATH}/include
+      /usr/local/Ascend/ascend-toolkit/latest/include
+      /usr/local/Ascend/nnrt/latest/include
+  )
+  if(NOT YIRAGE_ACL_INCLUDE_DIR)
+    message(FATAL_ERROR
+      "USE_ASCEND=ON but CANN header acl/acl.h was not found under ${ASCEND_SDK_PATH}. "
+      "Install CANN or configure with -DUSE_ASCEND=OFF.")
+  endif()
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_BACKEND_ASCEND_ENABLED)
-  # Enable Ascend ACL runtime detection
+  # Enable Ascend ACL runtime detection only when the header is present.
   target_compile_definitions(yirage_runtime PUBLIC __ASCEND__)
   # Ascend NPU fingerprint (enables parallel search)
   target_compile_definitions(yirage_runtime PUBLIC YIRAGE_FINGERPRINT_USE_ASCEND)
@@ -624,20 +681,8 @@ if (NOT "${USE_ASCEND}" STREQUAL "OFF")
     message(STATUS "OpenMP enabled for Ascend parallel search")
   endif()
   
-  # Set CANN/Ascend paths
-  if(DEFINED ENV{ASCEND_HOME})
-    set(ASCEND_SDK_PATH $ENV{ASCEND_HOME})
-  elseif(DEFINED ENV{CANN_HOME})
-    set(ASCEND_SDK_PATH $ENV{CANN_HOME})
-  else()
-    set(ASCEND_SDK_PATH "/usr/local/Ascend/ascend-toolkit/latest")
-  endif()
-  
-  # Add Ascend SDK include directories
-  target_include_directories(yirage_runtime PUBLIC 
-    ${ASCEND_SDK_PATH}/include
-    ${ASCEND_SDK_PATH}/include/acl
-  )
+  # acl/acl.h lives in YIRAGE_ACL_INCLUDE_DIR (the CANN include root).
+  target_include_directories(yirage_runtime PUBLIC ${YIRAGE_ACL_INCLUDE_DIR})
   target_link_directories(yirage_runtime PUBLIC ${ASCEND_SDK_PATH}/lib64)
   
   # Find AscendC compiler (ascendc or bisheng)

@@ -48,12 +48,47 @@ mkdir -p build
 
 cd build || { echo "Error: Could not change directory to build"; exit 1; }
 
-# Configure with CMake using Z3 location
-cmake .. \
--DZ3_CXX_INCLUDE_DIRS="${Z3_INCLUDE_PATH}" \
--DZ3_LIBRARIES="${Z3_LIB_PATH}" \
--DCMAKE_C_COMPILER="$CC" \
--DCMAKE_CXX_COMPILER="$CXX"
+# Configure with CMake using Z3 location.
+# Flags are explicit. An unset USE_* is OFF, but this script does not rely on
+# that for the CI matrix: CUDA when nvcc exists, Ascend only when acl/acl.h exists.
+CMAKE_ARGS=(
+  -DZ3_CXX_INCLUDE_DIRS="${Z3_INCLUDE_PATH}"
+  -DZ3_LIBRARIES="${Z3_LIB_PATH}"
+  -DCMAKE_C_COMPILER="$CC"
+  -DCMAKE_CXX_COMPILER="$CXX"
+  -DUSE_CPU=ON
+  -DUSE_ASCEND=OFF
+  -DUSE_MACA=OFF
+  -DUSE_ROCM=OFF
+  -DUSE_MPS=OFF
+)
+if [ -n "${CUDA_PATH:-}" ] && [ -x "${CUDA_PATH}/bin/nvcc" ]; then
+  CMAKE_ARGS+=(-DUSE_CUDA=ON)
+  CUDNN_HEADER=""
+  for _inc in "${CUDA_PATH}/include" /usr/include /usr/include/x86_64-linux-gnu; do
+    if [ -f "${_inc}/cudnn.h" ]; then
+      CUDNN_HEADER="${_inc}/cudnn.h"
+      break
+    fi
+  done
+  if [ -n "${CUDNN_HEADER}" ]; then
+    CMAKE_ARGS+=(-DUSE_CUDNN=ON)
+  else
+    CMAKE_ARGS+=(-DUSE_CUDNN=OFF)
+  fi
+else
+  CMAKE_ARGS+=(-DUSE_CUDA=OFF -DUSE_CUDNN=OFF)
+fi
+if [ -f /usr/local/Ascend/ascend-toolkit/latest/include/acl/acl.h ] || \
+   { [ -n "${ASCEND_HOME:-}" ] && [ -f "${ASCEND_HOME}/include/acl/acl.h" ]; }; then
+  # Replace the default OFF when this runner actually has CANN.
+  for _i in "${!CMAKE_ARGS[@]}"; do
+    if [ "${CMAKE_ARGS[_i]}" = "-DUSE_ASCEND=OFF" ]; then
+      CMAKE_ARGS[_i]="-DUSE_ASCEND=ON"
+    fi
+  done
+fi
+cmake .. "${CMAKE_ARGS[@]}"
 
 # Build with multiple cores
 make -j"$(nproc)"

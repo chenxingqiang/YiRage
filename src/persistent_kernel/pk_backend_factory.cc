@@ -139,7 +139,11 @@ std::unique_ptr<PKBackendInterface> create_pk_backend(PKBackendType type,
     return std::make_unique<CpuPKBackend>();
 
   case PKBackendType::ASCEND:
+#ifdef YIRAGE_BACKEND_ASCEND_ENABLED
     return std::make_unique<AscendPKBackend>(device_id);
+#else
+    return nullptr;
+#endif
 
   case PKBackendType::MACA:
 #ifdef YIRAGE_PK_MACA_BACKEND_ENABLED
