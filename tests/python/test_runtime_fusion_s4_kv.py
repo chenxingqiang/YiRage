@@ -357,7 +357,8 @@ def test_kv_policy_fallback(serving, case):
     assert batch.to_dict() == before
 
 
-def test_kv_policy_llama_greedy_cpu(serving, torch):
+@pytest.mark.parametrize("policy", ["identity", "int8", "int4"])
+def test_kv_policy_llama_greedy_cpu(serving, torch, policy):
     from inspect import signature
     from transformers import DynamicCache, LlamaConfig, LlamaForCausalLM
 
@@ -391,22 +392,39 @@ def test_kv_policy_llama_greedy_cpu(serving, torch):
             blocks = list(reversed(range((length + 1) // 2)))
             batch = serving.block_tables_to_paged_kv([blocks], [length], page_size=2)
             opts = dict(generations={b: 1 for b in blocks}, layout="HND", dtype="float32")
-            result = compile_kv_policy("identity", batch, **opts)
+            result = compile_kv_policy(policy, batch, **opts)
             assert result.plan is not None
             bound = result.plan.bind(batch, **opts)
             assert bound.plan is not None
 
-            def read_pages(tensor):
-                physical = dict(zip(blocks, tensor.split(2, dim=-2)))
-                return torch.cat([physical[b] for b, _ in bound.plan.rows[0]], dim=-2)
+            pages = {
+                (b, 1): (k.squeeze(0), v.squeeze(0))
+                for b, k, v in zip(
+                    blocks, layer.keys.split(2, dim=-2), layer.values.split(2, dim=-2)
+                )
+            }
+            if policy != "identity":
+                encoded = bound.plan.quantize_cpu(batch, pages, **opts)
+                pages = {ref: (k.dequantize(), v.dequantize()) for ref, (k, v) in encoded.items()}
+
+            def read_pages(index):
+                return torch.cat(
+                    [pages[ref][index] for ref in bound.plan.rows[0]], dim=-2
+                ).unsqueeze(0)
 
             cache = DynamicCache()
-            cache.update(read_pages(layer.keys), read_pages(layer.values), 0)
+            cache.update(read_pages(0), read_pages(1), 0)
             token = baseline.logits[:, -1].argmax(-1, keepdim=True)
             baseline = model(token, use_cache=True, **{cache_key: getattr(baseline, cache_key)})
             candidate = model(token, use_cache=True, **{cache_key: cache})
-            torch.testing.assert_close(candidate.logits, baseline.logits, rtol=0, atol=0)
-            assert torch.equal(candidate.logits.argmax(-1), baseline.logits.argmax(-1))
+            if policy == "identity":
+                torch.testing.assert_close(candidate.logits, baseline.logits, rtol=0, atol=0)
+                assert torch.equal(candidate.logits.argmax(-1), baseline.logits.argmax(-1))
+            else:
+                # Fixed-input logit drift on this seeded fixture only.
+                error = (candidate.logits - baseline.logits).norm() / baseline.logits.norm()
+                assert torch.equal(candidate.logits.argmax(-1), baseline.logits.argmax(-1))
+                assert error < (0.01 if policy == "int8" else 0.10)
 
 
 def test_kv_policy_rejects_block_key_alias_and_reordered_batch(serving):
@@ -422,3 +440,101 @@ def test_kv_policy_rejects_block_key_alias_and_reordered_batch(serving):
     for table, length in (([2, 1], 8), ([1, 2], 7)):
         changed = serving.block_tables_to_paged_kv([table], [length], page_size=4)
         assert plan.bind(changed, **opts).plan is None
+
+
+@pytest.mark.parametrize("bits", [8, 4])
+@pytest.mark.parametrize("layout", ["NHD", "HND"])
+@pytest.mark.parametrize("dtype", ["float16", "bfloat16", "float32"])
+def test_kv_quant_roundtrip_and_storage(serving, torch, bits, layout, dtype):
+    batch = serving.block_tables_to_paged_kv([[5], [5]], [3, 3], page_size=4)
+    opts = dict(generations={5: 2}, layout=layout, dtype=dtype)
+    plan = serving.compile_kv_policy(f"int{bits}", batch, **opts).plan
+    assert plan.ir.quantization.bits == bits
+    x = torch.arange(4 * 2 * 5).view(4, 2, 5).to(getattr(torch, dtype)) - 10
+    x[0, 0] = 0
+    x[3] = float("nan")  # Padding must never contribute to scale or payload.
+    if layout == "HND":
+        x = x.transpose(0, 1)
+    original = x.clone()
+    pages = {(5, 2): (x, -x * 3)}
+    result = plan.quantize_cpu(batch, pages, **opts)
+    assert list(result) == [(5, 2)]
+    torch.testing.assert_close(x, original, equal_nan=True)
+    for encoded, source in zip(result[(5, 2)], pages[(5, 2)]):
+        active = source.narrow(0 if layout == "NHD" else 1, 0, 3).float()
+        assert encoded.nbytes == 6 * ((5 if bits == 8 else 3) + 4)
+        assert encoded.scales.shape == active.shape[:-1] + (1,)
+        assert encoded.scales.dtype == torch.float32
+        assert encoded.payload.dtype == (torch.int8 if bits == 8 else torch.uint8)
+        if bits == 4:
+            assert torch.all(encoded.payload[..., -1] < 16)
+        recon = encoded.dequantize()
+        assert recon.shape == active.shape
+        assert torch.all((active - recon).abs() <= encoded.scales * 0.50001 + 1e-6)
+        assert not torch.count_nonzero(recon[0, 0])
+        assert not encoded.payload.requires_grad and not encoded.scales.requires_grad
+
+
+def test_kv_quant_int4_encoding(serving, torch):
+    batch = serving.block_tables_to_paged_kv([[2]], [1])
+    opts = dict(generations={2: 1}, layout="NHD", dtype="float32")
+    plan = serving.compile_kv_policy("int4", batch, **opts).plan
+    x = torch.tensor([[[-7.0, -1.0, 0.0, 1.0, 7.0]]], requires_grad=True)
+    key, value = plan.quantize_cpu(batch, {(2, 1): (x, x)}, **opts)[(2, 1)]
+    assert key.payload.tolist() == [[[0xF9, 0x10, 0x07]]]
+    assert key.payload.data_ptr() != value.payload.data_ptr()
+    assert not key.scales.requires_grad
+    torch.testing.assert_close(key.dequantize(), x)
+
+
+@pytest.mark.parametrize(
+    "case", ["stale", "missing", "alias", "dtype", "short", "nan", "inf", "identity"]
+)
+def test_kv_quant_rejects_bad_inputs(serving, torch, case):
+    batch = serving.block_tables_to_paged_kv([[2]], [2])
+    opts = dict(generations={2: 1}, layout="NHD", dtype="float32")
+    policy = "identity" if case == "identity" else "int8"
+    plan = serving.compile_kv_policy(policy, batch, **opts).plan
+    x = torch.ones(2, 1, 8)
+    if case == "stale":
+        opts["generations"][2] = 2
+    if case in ("nan", "inf"):
+        x[0, 0, 0] = float(case)
+    if case == "dtype":
+        x = x.half()
+    if case == "short":
+        x = x[:1]
+    pages = {} if case == "missing" else {(2, True if case == "alias" else 1): (x, x)}
+    with pytest.raises(ValueError):
+        plan.quantize_cpu(batch, pages, **opts)
+
+
+@pytest.mark.parametrize("policy,storage", [("int8", 33792), ("int4", 17408)])
+def test_kv_quant_fp16_page_footprint(serving, torch, policy, storage):
+    batch = serving.block_tables_to_paged_kv([[7]], [16])
+    opts = dict(generations={7: 1}, layout="NHD", dtype="float16")
+    rng = torch.Generator().manual_seed(17)
+    pair = tuple(torch.randn(16, 8, 128, generator=rng).half() for _ in range(2))
+    plan = serving.compile_kv_policy(policy, batch, **opts).plan
+    encoded = plan.quantize_cpu(batch, {(7, 1): pair}, **opts)[(7, 1)]
+    assert sum(t.nbytes for t in pair) == 65536
+    actual = sum(t.untyped_storage().nbytes() for v in encoded for t in (v.payload, v.scales))
+    assert actual == storage == sum(v.nbytes for v in encoded)
+    error = torch.stack([v.dequantize() for v in encoded]) - torch.stack(pair).float()
+    assert error.square().mean().sqrt() < (0.007 if policy == "int8" else 0.12)
+
+
+def test_kv_quant_ir_rejects_writes_and_invalid_widths(serving):
+    from dataclasses import replace
+
+    batch = serving.block_tables_to_paged_kv([[4]], [16])
+    plan = serving.compile_kv_policy(
+        "int8", batch, generations={4: 1}, layout="HND", dtype="float16"
+    ).plan
+    ir = plan.ir
+    with pytest.raises(ValueError, match="precision"):
+        replace(ir, quantization=replace(ir.quantization, bits=3)).verify()
+    with pytest.raises(ValueError, match="read-only"):
+        replace(ir, accesses=(replace(ir.accesses[0], destination=(5, 1)),)).verify()
+    with pytest.raises(ValueError, match="floating point"):
+        replace(ir, pages=(replace(ir.pages[0], dtype="int8"),)).verify()
