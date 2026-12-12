@@ -835,6 +835,7 @@ def config_cython():
                             f"-labstract_subexpr",
                             f"-L{path.join(yirage_path, 'build', 'formal_verifier', 'release')}",
                             f"-lformal_verifier",
+                            "-Wl,-rpath,$ORIGIN/../z3/lib",
                             f"-Wl,-rpath,{path.join('$ORIGIN', '..', '..', 'build', 'abstract_subexpr', 'release')}",
                             f"-Wl,-rpath,{path.join('$ORIGIN', '..', '..', 'build', 'formal_verifier', 'release')}",
                         ]

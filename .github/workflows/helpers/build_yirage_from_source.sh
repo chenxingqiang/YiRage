@@ -97,4 +97,7 @@ make -j"$(nproc)"
 cd "$YIRAGE_ROOT" || { echo "Error: Could not change directory to $YIRAGE_ROOT"; exit 1; }
 # Add LD_LIBRARY_PATH for Z3
 export LD_LIBRARY_PATH="/usr/lib:/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH}"
-pip install -e .
+# Z3 supplies the shared library as well as Python bindings. Use the
+# installed solver so the editable extension's RUNPATH survives installation.
+python3 -m pip install -e . --no-build-isolation
+python3 -c 'import yirage.core; print(yirage.core.__file__)'
