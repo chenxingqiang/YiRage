@@ -1,0 +1,60 @@
+name: Inspect complete CPU certification failures
+on:
+  push:
+    branches: [maintenance/archive-cpu-20261212]
+permissions:
+  contents: read
+jobs:
+  cert-details:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    if: github.event.before == '32d04521697f81c49784a10a28597e8dcbc3ef1a'
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: cfb1a7b86b7ccd8ae02292b8e542d3dedd4d6fb4
+          submodules: recursive
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev python3-pip libboost-all-dev libz3-dev libopenblas-dev build-essential curl
+
+      - name: Install Rust
+        run: |
+          curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build Rust search helpers
+        run: |
+          (cd src/search/abstract_expr/abstract_subexpr && cargo build --release --target-dir ../../../../build/abstract_subexpr)
+          (cd src/search/verification/formal_verifier_equiv && cargo build --release --target-dir ../../../../build/formal_verifier)
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install "setuptools>=64" wheel "cython>=3" "cmake>=3.24,<4" z3-solver numpy graphviz tqdm transformers pytest
+          python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Build YiRage CPU
+        env:
+          YIRAGE_BACKEND: cpu
+        run: |
+          python3 -m pip install -e . --no-build-isolation
+
+      - name: Run value verification with full diagnostics
+        env:
+          YIRAGE_BACKEND: cpu
+          LD_LIBRARY_PATH: build/abstract_subexpr/release:build/formal_verifier/release
+          PYTHONPATH: .
+        run: |
+          python3 -m pytest tests/integration/test_cpu_full_value_verify.py -rfEs --tb=short
+      - name: Capture unabridged walkthrough
+        if: ${{ !cancelled() }}
+        env:
+          YIRAGE_BACKEND: cpu
+          LD_LIBRARY_PATH: build/abstract_subexpr/release:build/formal_verifier/release
+          PYTHONPATH: .
+        run: python3 scripts/cpu_certification.py --json --walkthrough-profile
