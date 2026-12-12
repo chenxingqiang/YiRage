@@ -14,6 +14,10 @@ Checkpoint the dedicated scheduler after schedule and finish_requests. CPU cance
 covers queue and allocator state. Batch device completion, copy ordering and native
 measurements in the deferred hardware validation run described in README.md.
 
+For P2 run `python -m pytest tests/python/test_runtime_fusion_s1.py -k kv_state`.
+Keep the static verifier independent of P0 replay. Preserve the 24-order comparison
+and check missing edges explicitly. Never infer ordering from tuple position.
+
 ## YiRage 无限优化闭环（Infinite Optimization Loop）— **RuntimeFusion × MetaX MACA**
 
 > **当前主目标（2026-07-27）**：以 **RuntimeFusion（RF）** 将搜索期 **FusionPlan** 裁成可调度的 **FusionCapsule**，嵌入 vLLM / SGLang：引擎保留连续批处理、PagedAttention、RadixAttention 与总调度权；YiRage 在 serving **每一步**按引擎 meta **弹性选择/编排**融合块。这是「引擎原生协同」的工业路径，**不是**把整网烤进独占 MegaKernel 的编译霸权。MACA 真卡与 CUDA 执行能力仍是**支撑轨**。

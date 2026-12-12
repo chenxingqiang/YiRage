@@ -494,7 +494,7 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ## Stateful KV cache compilation
 
-**Current scope · P0 and part of P1.** YiRage checks offline page lifetimes and
+**Current scope · P0, P1-A/B and P2.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
 captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
 The capture is opt-in. Device completion, policy compilation and compressed
 attention execution remain open.
@@ -578,9 +578,61 @@ A passing replay assumes truthful events. It cannot detect an unreported owner,
 a generation snapshot taken too late or a completion event emitted too early.
 Check these against independent allocator and device observations in P1.
 
+### P2 static KV state IR
+
+The [plan module](python/yirage/serving/plan.py) checks a proposed schedule
+before lowering. P0 checks a single observed order. P2 requires each safety
+constraint to follow from declared dependencies, even when two events could
+execute in either order.
+
+- `KvPage` describes one immutable logical token interval `[start, stop)`, a
+  physical block and generation, layout, dtype, allocation, visibility, owners
+  and optional reclamation. A retained owner with no release prevents reuse.
+- `KvAccess` describes a whole-page read or a copy into a fresh destination.
+  A copy preserves logical identity, range, layout and dtype. The destination
+  can become visible before or after the source's final access.
+- `KvStatePlan.verify()` checks a topologically declared event graph. Each event
+  lists its direct predecessors. Declaration order alone creates no dependency.
+  A missing or invalid dependency raises `ValueError`.
+
+For example, a source can be reclaimed after both a reader and a prefix owner
+release it. Omitting either predecessor of `free` invalidates this plan.
+
+```python
+from yirage.serving.plan import KvAccess, KvPage, KvStatePlan
+
+page = KvPage(
+    ref=(7, 1), logical_id="prefix-A", start=0, stop=16,
+    layout="NHD", dtype="float16", allocated="input", ready="input",
+    owners=(("prefix", "released"),), reclaim="free",
+)
+plan = KvStatePlan(
+    pages=(page,),
+    accesses=(KvAccess(page.ref, "launch", "done"),),
+    events=(
+        ("input", ()),
+        ("launch", ("input",)),
+        ("done", ("launch",)),
+        ("released", ("input",)),
+        ("free", ("done", "released")),
+    ),
+)
+plan.verify()
+```
+
+Run `python -m pytest -q tests/python/test_runtime_fusion_s1.py -k kv_state`.
+The [tests](tests/python/test_runtime_fusion_s1.py) compare the verifier with
+P0 across all 24 orders of destination visibility, last source access and
+reclamation of the two pages. Five orders satisfy both checks.
+
+This first version assumes a complete description of one pool. It cannot
+discover omitted owners, validate physical capacity or prove that a device
+emitted the declared events. Precision tags describe storage. Quantization,
+automatic policy lowering and dispatch are still pending.
+
 ### Delivery plan and acceptance criteria
 
-P0, P1-A and P1-B have CPU tests. Advance each stage with a reproducible
+P0, P1-A, P1-B and P2 have CPU tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |
