@@ -1,0 +1,53 @@
+name: Archive audited CPU branches
+on:
+  push:
+    branches: [maintenance/archive-cpu-20261212]
+permissions:
+  contents: write
+  pull-requests: read
+jobs:
+  archive:
+    if: github.repository == 'chenxingqiang/YiRage' && github.event.before == 'cfb1a7b86b7ccd8ae02292b8e542d3dedd4d6fb4'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify history and preserve named tips outside main
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor cfb1a7b86b7ccd8ae02292b8e542d3dedd4d6fb4 origin/main
+          mapfile -t names < <(cut -d' ' -f2 cpu-tips.txt)
+          test "${#names[@]}" = 66
+          refs=()
+          while read -r sha name; do
+            test "$(git rev-parse "refs/remotes/origin/$name")" = "$sha"
+            git update-ref "refs/heads/$name" "$sha"
+            refs+=("refs/heads/$name")
+          done < cpu-tips.txt
+          git bundle create cpu-history.bundle "${refs[@]}" ^cfb1a7b86b7ccd8ae02292b8e542d3dedd4d6fb4
+          git bundle verify cpu-history.bundle
+          git bundle list-heads cpu-history.bundle | sed 's@ refs/heads/@ @' | sort > actual
+          sort cpu-tips.txt | diff - actual
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu-history
+          path: |
+            cpu-history.bundle
+            cpu-tips.txt
+          retention-days: 90
+          if-no-files-found: error
+      - name: Delete only the exact audited tips
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[] | .head.ref,.base.ref' > active
+          leases=()
+          deletes=()
+          while read -r sha name; do
+            if grep -Fxq "$name" active; then exit 1; fi
+            leases+=("--force-with-lease=refs/heads/$name:$sha")
+            deletes+=(":refs/heads/$name")
+          done < cpu-tips.txt
+          git push --atomic "${leases[@]}" origin "${deletes[@]}"
