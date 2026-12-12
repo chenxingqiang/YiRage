@@ -26,6 +26,25 @@
 
 YiRage embeds **RuntimeFusion (RF)** into inference engines (vLLM / SGLang): the engine keeps scheduling and KV ownership; RF selects **FusionCapsule** blocks per decode step from cached **FusionPlan** search results, with same-backend search/profile/execute across CUDA, MACA, CPU, and other targets.
 
+**KV cache state and lifetime contract v0.1** — `yirage.serving.kv_meta.KvLifetimeTrace`
+checks serialized, single-pool traces offline. The engine retains allocation, scheduling,
+prefix ownership and synchronization. No hooks are installed.
+
+1. Register readable immutable pages by (physical block ID, strictly increasing generation).
+   Retain one unique owner per reference, including cached prefixes outside the current batch.
+2. Capture generations with the block table at launch. Pass the resulting `PagedKvMeta`
+   and generation map to `begin_read`. End its ticket only after the last device read.
+3. For a fresh destination, use `begin_copy(src, dst)`. Report `mark_ready(dst)` when the
+   result is visible and `end_source(dst)` after the last source access, in either order.
+   Each copy pins its source independently. Both events must arrive before destination reuse.
+4. Release individual owners and report reclaim before reusing a block. Finish the trace
+   after draining work. Live cache entries may remain.
+
+Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_trace`.
+A passing trace assumes complete events and trustworthy generation snapshots. It cannot
+prove device synchronization, cache contents or speedup. Next validate a real engine trace
+against allocator events before enabling any transformation.
+
 - Unified optimization workflow across CUDA, ROCm, CPU, MPS, Ascend, MACA, TPU, XPU, FPGA, Triton, NKI, and MLIR backends
 - **Same-backend hardware optimization**: search, profile, cache, and execute on the **installed target** (CPU on CPU, CUDA on GPU)—not cross-backend mixes such as CPU search with CUDA execution
 - Hardware-aware search, profiling, and kernel generation for deployment-focused LLM inference

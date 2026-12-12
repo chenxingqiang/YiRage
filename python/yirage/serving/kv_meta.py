@@ -167,3 +167,119 @@ def attach_paged_kv_to_step_meta(
     extras.update(paged.as_rf_extras())
     out["extras"] = extras
     return out
+
+
+# Physical block ID and allocator generation within one engine pool.
+PageRef = Tuple[int, int]
+
+
+@dataclass
+class _PageState:
+    owners: set = field(default_factory=set)
+    ready: bool = True
+    source: Optional[PageRef] = None
+
+
+class KvLifetimeTrace:
+    """Check a serialized trace of immutable KV pages in one pool.
+
+    The adapter supplies complete owner events and generation snapshots.
+    This diagnostic never allocates pages or waits on device events. A fresh
+    copy destination remains reserved until both completion events arrive.
+    """
+
+    def __init__(self) -> None:
+        self._live: Dict[PageRef, _PageState] = {}
+        self._generation: Dict[int, int] = {}
+        self._reads: Dict[object, set] = {}
+
+    @staticmethod
+    def _validate(ref: PageRef) -> None:
+        if any(type(n) is not int or n < 0 for n in ref):
+            raise ValueError("block and generation must be non-negative integers")
+
+    def _page(self, ref: PageRef, *, readable: bool = False) -> _PageState:
+        self._validate(ref)
+        if ref not in self._live:
+            raise ValueError(f"stale or unknown page {ref}")
+        page = self._live[ref]
+        if readable and not page.ready:
+            raise ValueError(f"page {ref} is not ready")
+        return page
+
+    def register(self, ref: PageRef) -> None:
+        """Observe an already readable allocation, never an in-place overwrite."""
+        block, generation = ref
+        self._validate(ref)
+        last = self._generation.get(block, -1)
+        if (block, last) in self._live:
+            raise ValueError(f"block {block} is still live")
+        if generation <= last:
+            raise ValueError(f"generation did not advance for block {block}")
+        self._generation[block] = generation
+        self._live[ref] = _PageState()
+
+    def retain(self, ref: PageRef, owner: str) -> None:
+        owners = self._page(ref, readable=True).owners
+        if owner in owners:
+            raise ValueError(f"duplicate owner {owner} for {ref}")
+        owners.add(owner)
+
+    def release(self, ref: PageRef, owner: str) -> None:
+        owners = self._page(ref).owners
+        if owner not in owners:
+            raise ValueError(f"unknown owner {owner} for {ref}")
+        owners.remove(owner)
+
+    def begin_read(self, batch: PagedKvMeta, generations: Mapping[int, int]) -> object:
+        """Pin the active index set once per launch, including shared prefixes."""
+        blocks = set(batch.paged_kv_indices.tolist())
+        if not blocks.issubset(generations):
+            raise ValueError("missing generation for active KV block")
+        refs = {(block, generations[block]) for block in blocks}
+        for ref in refs:
+            self._page(ref, readable=True)
+        ticket = object()
+        self._reads[ticket] = refs
+        return ticket
+
+    def end_read(self, ticket: object) -> None:
+        if ticket not in self._reads:
+            raise ValueError("unknown or completed read")
+        del self._reads[ticket]
+
+    def begin_copy(self, src: PageRef, dst: PageRef) -> None:
+        self._page(src, readable=True)
+        self.register(dst)
+        self._live[dst] = _PageState(ready=False, source=src)
+
+    def mark_ready(self, dst: PageRef) -> None:
+        """Observe destination visibility, independent of source access."""
+        page = self._page(dst)
+        if page.ready:
+            raise ValueError(f"page {dst} already ready")
+        page.ready = True
+
+    def end_source(self, dst: PageRef) -> None:
+        """Observe the last source access for the copy identified by dst."""
+        page = self._page(dst)
+        if page.source is None:
+            raise ValueError(f"no outstanding copy source for {dst}")
+        page.source = None
+
+    def reclaim(self, ref: PageRef) -> None:
+        page = self._page(ref)
+        if page.owners:
+            raise ValueError(f"page {ref} still has owners")
+        if not page.ready or page.source is not None:
+            raise ValueError(f"pending copy destination {ref}")
+        if any(ref in refs for refs in self._reads.values()):
+            raise ValueError(f"active read of {ref}")
+        if any(other.source == ref for other in self._live.values()):
+            raise ValueError(f"active copy from {ref}")
+        del self._live[ref]
+
+    def finish(self) -> None:
+        """Require drained operations. Resident pages and owners may persist."""
+        if self._reads or any(not p.ready or p.source is not None for p in self._live.values()):
+            raise ValueError("unfinished KV read or copy")
