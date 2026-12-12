@@ -26,6 +26,8 @@
 
 YiRage embeds **RuntimeFusion (RF)** into inference engines (vLLM / SGLang): the engine keeps scheduling and KV ownership; RF selects **FusionCapsule** blocks per decode step from cached **FusionPlan** search results, with same-backend search/profile/execute across CUDA, MACA, CPU, and other targets.
 
+**[Stateful KV cache compilation](#stateful-kv-cache-compilation)** extends this work to page ownership and asynchronous access. Start with the [offline contract](#kv-state-and-lifetime-contract-v01), [delivery plan](#delivery-plan-and-acceptance-criteria) or [proposed benchmarks](#kv-serving-evaluation).
+
 - Unified optimization workflow across CUDA, ROCm, CPU, MPS, Ascend, MACA, TPU, XPU, FPGA, Triton, NKI, and MLIR backends
 - **Same-backend hardware optimization**: search, profile, cache, and execute on the **installed target** (CPU on CPU, CUDA on GPU)—not cross-backend mixes such as CPU search with CUDA execution
 - Hardware-aware search, profiling, and kernel generation for deployment-focused LLM inference
@@ -58,7 +60,7 @@ remove the need for the native runtime.
 | C++ compiler | C++17 capable | GCC ≥ 9, Clang ≥ 10, Apple Clang ≥ 13, or MSVC 2019+ |
 | Cython      | ≥ 0.29 | Installed automatically as a build requirement |
 | Git         | any | Required to clone and to fetch submodules |
-| Backend SDK | varies | See [Backend-specific installation](#3-backend-specific-installation) below |
+| Backend SDK | varies | See [Backend-specific installation](#4-backend-specific-installation) below |
 
 After cloning, initialize git submodules (vendored third-party code lives under `deps/`):
 
@@ -490,6 +492,177 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ---
 
+## Stateful KV cache compilation
+
+**Current scope · P0 and part of P1.** YiRage checks offline page lifetimes and
+captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
+The capture is opt-in. Device completion, policy compilation and compressed
+attention execution remain open.
+
+### How this fits RuntimeFusion
+
+Today a [FusionPlan](python/yirage/serving/plan.py) describes local computation.
+[RuntimeFusion](python/yirage/serving/runtime_fusion.py) selects
+[capsules](python/yirage/serving/capsule.py) using per-step metadata.
+The [paged KV bridge](python/yirage/serving/kv_meta.py) converts block tables and
+sequence lengths into active page indices. A batch only shows some users of a page.
+A prefix cache can still hold that page after the last request in the batch exits.
+
+The proposed compiler would describe **what a policy reads, produces and retains**
+independently of the engine. The engine would keep scheduling, allocation, prefix
+sharing and device synchronization. Each adapter would supply the evidence needed
+to check a plan before execution.
+
+```mermaid
+flowchart TD
+    A["Policy"] --> B["KV state IR"]
+    B --> C["Check ownership and event ordering"]
+    D["Engine capabilities and page snapshot"] --> C
+    C -->|Supported and safe| E["Select a plan in RuntimeFusion"]
+    C -->|Missing evidence| F["Keep original engine path"]
+    E --> G["Execute through engine adapter"]
+    G --> H["Measure quality, memory and latency"]
+    H -->|Rank eligible plans| E
+```
+
+This diagram describes the proposed execution path. The offline checker below
+is a reference for testing those rules. It scans live state and should stay off
+the token generation path.
+
+### KV state and lifetime contract v0.1
+
+Use [KvLifetimeTrace](python/yirage/serving/kv_meta.py) with a serialized stream of
+events. A page reference pairs a physical block ID with an allocator generation.
+Both are nonnegative Python integers. Generations must increase on reuse.
+
+| Event | Required evidence |
+|---|---|
+| `register`, `retain`, `release` | Register readable pages. Give each reference a unique owner ID, including cached prefixes outside the current batch. |
+| `begin_read`, `end_read` | Snapshot generations with the launch block table. End each ticket after its last device read, even if the request was cancelled. |
+| `begin_copy` | Use a readable source and a fresh destination. Each outstanding copy independently pins its source. |
+| `mark_ready`, `end_source` | Report destination visibility and final source access separately. Either event can arrive first. |
+| `reclaim` | Require no owners, readers or outstanding source accesses. A copy destination also needs both completion events before reuse. |
+| `finish` | Drain all reads and copies. Resident pages and prefix owners may remain. |
+
+For example, a copied page can become readable while a source access is still
+in flight. This example replays events supplied by a caller. It performs no device copy.
+
+```python
+from yirage.serving.kv_meta import KvLifetimeTrace, block_tables_to_paged_kv
+
+trace = KvLifetimeTrace()
+src, dst = (7, 1), (8, 1)
+trace.register(src)
+trace.retain(src, "prefix-A")
+trace.begin_copy(src, dst)
+trace.mark_ready(dst)
+batch = block_tables_to_paged_kv([[8]], [16], page_size=16)
+ticket = trace.begin_read(batch, {8: 1})
+trace.release(src, "prefix-A")
+# Reclaiming src here would fail because the copy still holds it.
+trace.end_source(dst)
+trace.reclaim(src)
+trace.register((7, 2))  # A new allocation with the same block ID.
+trace.end_read(ticket)
+trace.finish()
+```
+
+Run the [metadata tests](tests/python/test_runtime_fusion_s4_kv.py) from a source
+checkout with YiRage's Python dependencies installed.
+
+```bash
+python -m pytest -q tests/python/test_runtime_fusion_s4_kv.py -k kv_trace
+```
+
+A passing replay assumes truthful events. It cannot detect an unreported owner,
+a generation snapshot taken too late or a completion event emitted too early.
+Check these against independent allocator and device observations in P1.
+
+### Delivery plan and acceptance criteria
+
+P0, P1-A and P1-B have CPU tests. Advance each stage with a reproducible
+test or measurement linked to the revision under review.
+
+| Stage | Deliverable | Evidence required to advance |
+|---|---|---|
+| P0 | Offline lifetime checker | Reject stale callbacks, premature reuse and incomplete transfers. Accept both legal completion orders. |
+| P1 | Read-only vLLM capture | Reconcile shared prefixes, cancellation, overlapping reads and block reuse with the allocator. Explicitly flag missing events. |
+| P2 | KV state IR | Represent logical ranges, physical generations, layout, precision, owners and completion dependencies. Reject unsafe plans before launch. |
+| P3 | Policy compiler | Lower an identity policy first. Match baseline tokens under deterministic decoding and demonstrate fallback for unsupported capabilities. |
+| P4 | Quantized pages | Evaluate INT8 before INT4 on fresh pages. Measure quality, storage including scales, and conversion cost. |
+| P5 | Selection and eviction | Evaluate SnapKV and Quest separately on long contexts. Check retrieval quality and shared-prefix isolation. |
+| P6 | SGLang adapter | Run the same policy through both engines without editing upstream source. Compare each engine with its own baseline. |
+| P7 | Asynchronous migration | Extend page identity to multiple pools. Verify device timelines, safe reclamation and transfer overhead under contention. |
+| P8 | Feedback-driven search | Rank only verified plans. Recheck winners on held-out workloads and retain a baseline fallback. |
+
+### P1 allocator experiment
+
+Use the CPU wheel pinned in [the setup script](scripts/setup_serving_vllm_cpu.sh).
+Run the [allocator and scheduler regressions](tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py)
+from a source checkout with the serving dependencies installed.
+
+```bash
+YIRAGE_BACKEND=cpu PYTHONPATH=python:tests/python python -m pytest -q tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py -k 'allocator_trace or scheduler_trace'
+```
+
+The P1-A test passes `VllmAllocatorTrace` as the metrics collector of a dedicated
+`KVCacheManager` with one full-attention group. It takes an explicit checkpoint
+with every active request ID after each mutation because freeing a request has
+no collector callback. Use a fresh capture per pool. The collector derives
+generations from allocation callbacks and checks request tables against physical
+reference counts and the prefix index. It never changes the allocation policy.
+
+Two requests share a 16-token prefix. Marking one aborted and freeing both drops
+the shared page's reference count from two to one to zero. The prefix remains
+cached until a 48-token request needs all three usable blocks. The test checks
+eviction, generation advance, stale reads and rejection of incomplete snapshots.
+
+### P1-B scheduler cancellation
+
+The scheduler regression constructs a synchronous vLLM 0.26.0 `Scheduler` with
+local model metadata and no weights. Attach `VllmAllocatorTrace` before admission
+to a dedicated scheduler with an unused pool and no existing metrics collector.
+Call `checkpoint_scheduler` after every `schedule()` and `finish_requests()`.
+The observer reads the scheduler's request table and uses the block pool's
+metrics slot for the scheduler lifetime. It does not change scheduling decisions.
+
+- Two requests share a prefix within one step. A third waits. Aborting the
+  waiting request or repeating an abort must leave ownership unchanged.
+  Aborting a running request must preserve the other request's reference.
+  After both leave, allocation pressure forces reuse under a new generation.
+- A negative test skips a checkpoint and cancels one of three owners. Two
+  references remain, but the initial allocation and two touches require three.
+  The observer rejects the incomplete snapshot and refuses replay.
+
+The collector cannot reconstruct every omitted transition. These tests stop at
+scheduler and allocator state. They never launch attention and always report
+`device_completion_observed = False`.
+
+### Deferred hardware validation
+
+Run the following checks together on the target GPU once the execution path
+can emit launch tickets and completion events. Keep the original engine path
+when evidence is missing.
+
+| Check | Evidence to retain |
+|---|---|
+| P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |
+| Native parity and performance | Record actual kernel dispatch, output parity and paired samples using the [evaluation protocol](#kv-serving-evaluation). |
+
+Record the tested commit, engine and driver versions, GPU model and raw traces.
+Existing [vLLM](python/yirage/serving/vllm_plugin.py) and
+[SGLang](python/yirage/serving/sglang_plugin.py) MLP hooks do not supply KV fences.
+
+### Research references
+
+- [KVCC](https://arxiv.org/abs/2612.16243) motivates separating a policy from engine-specific lowering. [TimelyRT](https://arxiv.org/abs/2612.14413) motivates distinguishing value readiness from the end of an asynchronous access.
+- [BiTonic](https://arxiv.org/abs/2612.13790) informs hardware-specific low-precision kernels. [UnifiedKV](https://arxiv.org/abs/2612.15197) motivates studying residency across prefill and decode pools.
+- [FleetRSI](https://arxiv.org/abs/2612.16214) motivates separating candidate search from measurement on the target system.
+- [Async Attention](https://arxiv.org/abs/2612.13771), [HiDraft](https://arxiv.org/abs/2612.14420) and [WM4VLA](https://arxiv.org/abs/2612.17132) suggest longer-term experiments in attention scheduling, draft context and execution-time prediction. These are outside the initial KV contract.
+
+---
+
 ## ✨ Key Features
 
 ### 🚀 12 Backend Targets (Core + Experimental)
@@ -845,6 +1018,29 @@ python/yirage/hardware/
 ---
 
 ## 📊 Performance
+
+### KV serving evaluation
+
+**Proposed targets, pending measurement.** Start on one A800 80 GB with an
+unmodified engine baseline. Compare the baseline, the identity path and one
+optimization at a time. Use the same model revision, engine build, sampling
+settings, prefix hit rate, request arrivals and token lengths. Alternate run
+order after warm-up and restore equivalent cache contents before each trial.
+
+| Metric | Proposed target relative to baseline |
+|---|---|
+| Identity path overhead | At most 2% increase in median time per output token (TPOT) |
+| INT8 / INT4 KV footprint | At least 40% / 65% fewer bytes for the same retained tokens, including scales and metadata |
+| Long-context throughput | At least 1.3× generated tokens per second at matched load |
+| Tail latency | At least 15% lower p95 TPOT at matched load |
+
+Record commit, device, driver, model, engine version, batch concurrency, input
+and output lengths, warm-up, repeat count and raw paired samples. Report
+time to first token, TPOT, throughput, peak device memory and quality together.
+Separate live KV bytes from preallocated pool capacity. Define the quality
+tolerance before running lossy policies and report regressions alongside wins.
+CPU contract tests, native engine execution and GPU speedups require separate
+evidence. The M3 results below concern other workloads.
 
 ### M3 Mac Benchmarks
 
@@ -1391,6 +1587,7 @@ python examples/cluster/deep_ray_integration_demo.py
 
 ## 📚 Documentation
 
+- [KV cache architecture and roadmap](#stateful-kv-cache-compilation) · [Evaluation protocol](#kv-serving-evaluation)
 - **[Quick Start](docs/quickstart.md)** - Get started in 5 minutes
 - **[API Reference](docs/api.md)** - Complete API documentation
 - **[Backend Guide](docs/mpk/backend_usage.md)** - Backend usage and configuration

@@ -155,3 +155,127 @@ def test_attach_paged_kv_keeps_unrelated_extras(serving):
     assert meta["extras"]["paged_kv"]["paged_kv_indices"] == [3]
     np.testing.assert_array_equal(meta["extras"]["paged_kv_last_page_len"], [16])
     np.testing.assert_array_equal(meta["extras"]["paged_kv"]["slot_mapping"], [100])
+
+
+@pytest.fixture
+def kv_trace(serving):
+    from yirage.serving.kv_meta import KvLifetimeTrace
+
+    trace = KvLifetimeTrace()
+    trace.register((7, 1))
+    return trace
+
+
+def test_kv_trace_shared_prefix_and_overlapping_batches(kv_trace):
+    from yirage.serving.kv_meta import block_tables_to_paged_kv
+
+    page = (7, 1)
+    kv_trace.retain(page, "prefix")
+    kv_trace.retain(page, "request")
+    batch = block_tables_to_paged_kv([[7, -1], [7, 99]], [16, 8])
+    a = kv_trace.begin_read(batch, {7: 1})
+    b = kv_trace.begin_read(batch, {7: 1})
+    kv_trace.release(page, "request")
+    with pytest.raises(ValueError, match="owner"):
+        kv_trace.reclaim(page)
+    kv_trace.release(page, "prefix")
+    kv_trace.end_read(b)
+    with pytest.raises(ValueError, match="read"):
+        kv_trace.reclaim(page)
+    kv_trace.end_read(a)
+    kv_trace.reclaim(page)
+    kv_trace.finish()
+
+
+@pytest.mark.parametrize("ready_first", [True, False])
+def test_kv_trace_copy_has_independent_fences(kv_trace, ready_first):
+    src, dst = (7, 1), (8, 1)
+    kv_trace.begin_copy(src, dst)
+    with pytest.raises(ValueError, match="ready"):
+        kv_trace.retain(dst, "decode")
+    with pytest.raises(ValueError, match="pending"):
+        kv_trace.reclaim(dst)
+    if ready_first:
+        kv_trace.mark_ready(dst)
+        kv_trace.retain(dst, "decode")
+        with pytest.raises(ValueError, match="copy"):
+            kv_trace.reclaim(src)
+        kv_trace.release(dst, "decode")
+        kv_trace.end_source(dst)
+    else:
+        kv_trace.end_source(dst)
+        kv_trace.reclaim(src)
+        kv_trace.register((7, 2))
+        with pytest.raises(ValueError, match="ready"):
+            kv_trace.begin_copy(dst, (9, 1))
+        kv_trace.mark_ready(dst)
+    kv_trace.reclaim(dst)
+    kv_trace.finish()
+
+
+def test_kv_trace_stale_completion_and_reuse(kv_trace):
+    src, dst = (7, 1), (8, 1)
+    with pytest.raises(ValueError, match="live"):
+        kv_trace.begin_copy(src, (7, 2))
+    kv_trace.begin_copy(src, dst)
+    kv_trace.mark_ready(dst)
+    with pytest.raises(ValueError, match="ready"):
+        kv_trace.mark_ready(dst)
+    kv_trace.end_source(dst)
+    kv_trace.reclaim(dst)
+    with pytest.raises(ValueError, match="generation"):
+        kv_trace.register(dst)
+    kv_trace.begin_copy(src, (8, 2))
+    with pytest.raises(ValueError, match="stale"):
+        kv_trace.end_source(dst)
+    with pytest.raises(ValueError, match="unfinished"):
+        kv_trace.finish()
+
+
+def test_kv_trace_invalid_batch_is_atomic(kv_trace):
+    from yirage.serving.kv_meta import block_tables_to_paged_kv
+
+    batch = block_tables_to_paged_kv([[7, 8]], [17])
+    with pytest.raises(ValueError, match="generation"):
+        kv_trace.begin_read(batch, {7: 1})
+    with pytest.raises(ValueError, match="stale"):
+        kv_trace.begin_read(batch, {7: 1, 8: 1})
+    kv_trace.reclaim((7, 1))
+    kv_trace.finish()
+
+
+def test_kv_trace_double_release_and_unknown_read(kv_trace):
+    page = (7, 1)
+    kv_trace.retain(page, "prefix")
+    with pytest.raises(ValueError, match="owner"):
+        kv_trace.retain(page, "prefix")
+    kv_trace.release(page, "prefix")
+    with pytest.raises(ValueError, match="owner"):
+        kv_trace.release(page, "prefix")
+    with pytest.raises(ValueError, match="read"):
+        kv_trace.end_read(object())
+
+
+def test_kv_trace_fanout_keeps_last_copy_pinned(kv_trace):
+    src = (7, 1)
+    for dst in [(8, 1), (9, 1)]:
+        kv_trace.begin_copy(src, dst)
+        kv_trace.mark_ready(dst)
+    kv_trace.end_source((8, 1))
+    with pytest.raises(ValueError, match="copy"):
+        kv_trace.end_source((8, 1))
+    with pytest.raises(ValueError, match="copy"):
+        kv_trace.reclaim(src)
+    kv_trace.end_source((9, 1))
+    kv_trace.reclaim(src)
+    kv_trace.finish()
+
+
+def test_kv_trace_rejects_numeric_aliases(kv_trace):
+    from yirage.serving.kv_meta import block_tables_to_paged_kv
+
+    batch = block_tables_to_paged_kv([[7]], [8])
+    with pytest.raises(ValueError, match="integer"):
+        kv_trace.begin_read(batch, {7: True})
+    with pytest.raises(ValueError, match="integer"):
+        kv_trace.reclaim((7.0, 1))
