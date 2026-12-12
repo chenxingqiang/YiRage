@@ -8,6 +8,7 @@ indptr/indices view for Capsules that need non-contiguous KV addressing.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
@@ -310,6 +311,28 @@ class VllmAllocatorTrace:
     def events(self) -> tuple:
         return tuple(self._events)
 
+    def attach_scheduler(self, scheduler) -> None:
+        """Observe a dedicated, unused vLLM 0.26 scheduler until shutdown."""
+        pool = scheduler.kv_cache_manager.block_pool
+        if self._pool is not None or self._invalid or pool.metrics_collector is not None:
+            raise ValueError("collector already attached or invalid")
+        if scheduler.requests or any(
+            b.ref_cnt or b.block_hash is not None for b in pool.blocks if not b.is_null
+        ):
+            raise ValueError("attach before submitting requests")
+        if not pool.enable_caching or scheduler.defer_block_free:
+            raise ValueError("expected prefix caching and synchronous block release")
+        self._pool = pool
+        pool.metrics_collector = self
+        self.checkpoint_scheduler(scheduler)
+
+    def checkpoint_scheduler(self, scheduler) -> None:
+        """Sample after schedule or finish_requests, including queued cancellations."""
+        manager = scheduler.kv_cache_manager
+        if manager.block_pool is not self._pool:
+            raise ValueError("unexpected scheduler pool")
+        self.checkpoint(manager, tuple(scheduler.requests))
+
     def on_block_allocated(self, block) -> None:
         self._allocated.append(block.block_id)
 
@@ -319,7 +342,10 @@ class VllmAllocatorTrace:
             self._evicted.add(block.block_id)
 
     def on_block_accessed(self, block) -> None:
-        self._accessed.append(block.block_id)
+        # A scheduler call can allocate a prefix and immediately share it.
+        self._accessed.append(
+            (block.block_id, block.block_id in self._allocated, block.block_hash)
+        )
 
     def reset(self) -> None:
         self._invalid = True
@@ -382,8 +408,19 @@ class VllmAllocatorTrace:
                 self._events.append(("release", (idx, generation), owner))
             for owner in sorted(current - previous):
                 self._events.append(("retain", (idx, generation), owner))
-        for idx in self._accessed:
-            if idx in fresh or "prefix" not in self._owners.get(idx, set()):
+        # The allocation owns one reference and each subsequent touch adds one.
+        touches = Counter(idx for idx, _, _ in self._accessed)
+        for idx, after_allocation, prefix_hash in self._accessed:
+            if idx in fresh:
+                block = pool.blocks[idx]
+                if (
+                    not after_allocation
+                    or prefix_hash is None
+                    or prefix_hash != block.block_hash
+                    or block.ref_cnt != 1 + touches[idx]
+                ):
+                    raise ValueError("unverified same-step prefix access")
+            elif "prefix" not in self._owners.get(idx, set()):
                 raise ValueError("unobserved prefix access")
         self._owners = owners
         self._allocated.clear()

@@ -495,7 +495,7 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 ## Stateful KV cache compilation
 
 **Current scope · P0 and part of P1.** YiRage checks offline page lifetimes and
-captures ownership changes in a dedicated vLLM 0.26.0 CPU allocator test.
+captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
 The capture is opt-in. Device completion, policy compilation and compressed
 attention execution remain open.
 
@@ -580,7 +580,7 @@ Check these against independent allocator and device observations in P1.
 
 ### Delivery plan and acceptance criteria
 
-P0 and the allocator portion of P1 have tests. Advance each stage with a reproducible
+P0, P1-A and P1-B have CPU tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |
@@ -598,14 +598,14 @@ test or measurement linked to the revision under review.
 ### P1 allocator experiment
 
 Use the CPU wheel pinned in [the setup script](scripts/setup_serving_vllm_cpu.sh).
-Run the [vLLM allocator regression](tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py)
+Run the [allocator and scheduler regressions](tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py)
 from a source checkout with the serving dependencies installed.
 
 ```bash
-YIRAGE_BACKEND=cpu PYTHONPATH=python:tests/python python -m pytest -q tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py -k allocator_trace
+YIRAGE_BACKEND=cpu PYTHONPATH=python:tests/python python -m pytest -q tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py -k 'allocator_trace or scheduler_trace'
 ```
 
-The test passes `VllmAllocatorTrace` as the metrics collector of a dedicated
+The P1-A test passes `VllmAllocatorTrace` as the metrics collector of a dedicated
 `KVCacheManager` with one full-attention group. It takes an explicit checkpoint
 with every active request ID after each mutation because freeing a request has
 no collector callback. Use a fresh capture per pool. The collector derives
@@ -617,14 +617,42 @@ the shared page's reference count from two to one to zero. The prefix remains
 cached until a 48-token request needs all three usable blocks. The test checks
 eviction, generation advance, stale reads and rejection of incomplete snapshots.
 
-**Remaining evidence.** These are allocator operations. The test sets the aborted
-status directly and does not run the scheduler or launch attention. A checkpoint
-can miss intermediate transitions if the caller skips a boundary. The collector
-reports `device_completion_observed = False`. Before enabling a policy, correlate
-launch tickets and device fences with cancellation and overlapping reads in a
-live engine. Keep the original path when evidence is missing. Existing
-[vLLM](python/yirage/serving/vllm_plugin.py) and
-[SGLang](python/yirage/serving/sglang_plugin.py) MLP hooks do not supply these fences.
+### P1-B scheduler cancellation
+
+The scheduler regression constructs a synchronous vLLM 0.26.0 `Scheduler` with
+local model metadata and no weights. Attach `VllmAllocatorTrace` before admission
+to a dedicated scheduler with an unused pool and no existing metrics collector.
+Call `checkpoint_scheduler` after every `schedule()` and `finish_requests()`.
+The observer reads the scheduler's request table and uses the block pool's
+metrics slot for the scheduler lifetime. It does not change scheduling decisions.
+
+- Two requests share a prefix within one step. A third waits. Aborting the
+  waiting request or repeating an abort must leave ownership unchanged.
+  Aborting a running request must preserve the other request's reference.
+  After both leave, allocation pressure forces reuse under a new generation.
+- A negative test skips a checkpoint and cancels one of three owners. Two
+  references remain, but the initial allocation and two touches require three.
+  The observer rejects the incomplete snapshot and refuses replay.
+
+The collector cannot reconstruct every omitted transition. These tests stop at
+scheduler and allocator state. They never launch attention and always report
+`device_completion_observed = False`.
+
+### Deferred hardware validation
+
+Run the following checks together on the target GPU once the execution path
+can emit launch tickets and completion events. Keep the original engine path
+when evidence is missing.
+
+| Check | Evidence to retain |
+|---|---|
+| P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |
+| Native parity and performance | Record actual kernel dispatch, output parity and paired samples using the [evaluation protocol](#kv-serving-evaluation). |
+
+Record the tested commit, engine and driver versions, GPU model and raw traces.
+Existing [vLLM](python/yirage/serving/vllm_plugin.py) and
+[SGLang](python/yirage/serving/sglang_plugin.py) MLP hooks do not supply KV fences.
 
 ### Research references
 

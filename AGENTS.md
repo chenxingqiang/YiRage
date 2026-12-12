@@ -8,10 +8,11 @@ Do not infer global ownership from a batch or treat destination readiness as sou
 completion. Require real adapter traces, output parity and paired performance measurements
 separately before claiming engine support or performance gains.
 
-For P1 run `python -m pytest tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py -k allocator_trace`
+For P1 run `python -m pytest tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py -k 'allocator_trace or scheduler_trace'`
 with the pinned vLLM CPU wheel. Checkpoint after every manager mutation, including free.
-The allocator test covers prefix ownership and reuse only. Require independent evidence
-for scheduler cancellation during device reads.
+Checkpoint the dedicated scheduler after schedule and finish_requests. CPU cancellation
+covers queue and allocator state. Batch device completion, copy ordering and native
+measurements in the deferred hardware validation run described in README.md.
 
 ## YiRage 无限优化闭环（Infinite Optimization Loop）— **RuntimeFusion × MetaX MACA**
 
