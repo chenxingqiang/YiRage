@@ -107,3 +107,78 @@ def test_torch_paged_full_layer_tiny_parity(serving):
     assert report.parity_ok is True
     if hasattr(report, "paged_kv_bridged"):
         assert report.paged_kv_bridged is True
+
+
+def test_vllm_allocator_trace_shared_prefix_and_reuse(serving):
+    import torch
+    import vllm
+    from vllm import SamplingParams
+    from vllm.utils.hashing import sha256
+    from vllm.v1.core import kv_cache_utils
+    from vllm.v1.core.kv_cache_manager import KVCacheManager
+    from vllm.v1.kv_cache_interface import FullAttentionSpec, KVCacheConfig, KVCacheGroupSpec
+    from vllm.v1.request import Request, RequestStatus
+
+    from yirage.serving.kv_meta import VllmAllocatorTrace, block_tables_to_paged_kv
+
+    assert vllm.__version__.split("+")[0] == "0.26.0"
+    if not hasattr(kv_cache_utils, "NONE_HASH"):
+        kv_cache_utils.init_none_hash(sha256)
+    hasher = kv_cache_utils.get_request_block_hasher(16, sha256)
+
+    def request(name, tokens):
+        return Request(name, tokens, SamplingParams(max_tokens=1), None, block_hasher=hasher)
+
+    spec = FullAttentionSpec(block_size=16, num_kv_heads=1, head_size=64, dtype=torch.float16)
+    config = KVCacheConfig(4, [], [KVCacheGroupSpec(["layer"], spec)])
+    capture = VllmAllocatorTrace()
+    manager = KVCacheManager(config, 64, 16, 16, metrics_collector=capture)
+    a = request("a", [1] * 16 + [2])
+    b = request("b", [1] * 16 + [3])
+    assert manager.allocate_slots(a, 17) is not None
+    capture.checkpoint(manager, ["a"])
+    shared = manager.get_block_ids("a")[0][0]
+    hit, count, _ = manager.get_computed_blocks(b)
+    assert count == 16
+    assert manager.allocate_slots(b, 1, count, hit) is not None
+    capture.checkpoint(manager, ["a", "b"])
+    assert manager.get_block_ids("b")[0][0] == shared
+    assert manager.block_pool.blocks[shared].ref_cnt == 2
+    a.status = RequestStatus.FINISHED_ABORTED
+    manager.free(a)
+    capture.checkpoint(manager, ["b"])
+    assert manager.block_pool.blocks[shared].ref_cnt == 1
+    manager.free(b)
+    capture.checkpoint(manager, [])
+    assert manager.block_pool.blocks[shared].ref_cnt == 0
+    assert manager.block_pool.get_cached_block(a.block_hashes[0], [0]) is not None
+
+    # Zero live requests still leave a cached prefix until actual eviction.
+    with pytest.raises(ValueError, match="owner"):
+        capture.replay().reclaim((shared, 1))
+
+    pressure = request("pressure", [4] * 48)
+    assert manager.allocate_slots(pressure, 48) is not None
+    capture.checkpoint(manager, ["pressure"])
+    assert shared in manager.get_block_ids("pressure")[0]
+    assert manager.block_pool.get_cached_block(a.block_hashes[0], [0]) is None
+    assert capture.device_completion_observed is False
+    assert ("retain", (shared, 1), "request:b") in capture.events
+    assert ("release", (shared, 1), "prefix") in capture.events
+    assert ("register", (shared, 2), None) in capture.events
+    trace = capture.replay()
+    batch = block_tables_to_paged_kv([[shared]], [16])
+    with pytest.raises(ValueError, match="stale"):
+        trace.begin_read(batch, {shared: 1})
+    with pytest.raises(ValueError, match="owner"):
+        trace.reclaim((shared, 2))
+    manager.free(pressure)
+    with pytest.raises(ValueError, match="incomplete"):
+        capture.replay()
+    capture.checkpoint(manager, [])
+    capture.replay()
+    assert manager.allocate_slots(request("new", [5] * 16), 16) is not None
+    with pytest.raises(ValueError, match="reference count"):
+        capture.checkpoint(manager, [])
+    with pytest.raises(ValueError, match="incomplete"):
+        capture.replay()

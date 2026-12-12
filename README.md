@@ -494,9 +494,10 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ## Stateful KV cache compilation
 
-**Current scope · P0.** YiRage can check the lifetime of immutable KV pages in an
-offline trace from one memory pool. The checker installs no engine hooks. Collecting
-real traces, compiling policies and executing compressed attention remain planned work.
+**Current scope · P0 and part of P1.** YiRage checks offline page lifetimes and
+captures ownership changes in a dedicated vLLM 0.26.0 CPU allocator test.
+The capture is opt-in. Device completion, policy compilation and compressed
+attention execution remain open.
 
 ### How this fits RuntimeFusion
 
@@ -579,7 +580,7 @@ Check these against independent allocator and device observations in P1.
 
 ### Delivery plan and acceptance criteria
 
-Only P0 has code in this series. Advance each subsequent stage with a reproducible
+P0 and the allocator portion of P1 have tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |
@@ -594,16 +595,36 @@ test or measurement linked to the revision under review.
 | P7 | Asynchronous migration | Extend page identity to multiple pools. Verify device timelines, safe reclamation and transfer overhead under contention. |
 | P8 | Feedback-driven search | Rank only verified plans. Recheck winners on held-out workloads and retain a baseline fallback. |
 
-**First integration experiment (P1).** Pin the vLLM version and record pool ID,
-block ID, generation, owner, launch ticket and completion evidence. Start two
-requests with a common prefix, cancel one during a read, then force allocation
-pressure after releasing the other. Compare the recorded lifetime with actual
-allocator reuse. Replay a corrupted copy of the trace with a stale completion
-and require rejection. If a hook cannot expose completion, mark the trace
-incomplete and keep the engine path unchanged. The existing
+### P1 allocator experiment
+
+Use the CPU wheel pinned in [the setup script](scripts/setup_serving_vllm_cpu.sh).
+Run the [vLLM allocator regression](tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py)
+from a source checkout with the serving dependencies installed.
+
+```bash
+YIRAGE_BACKEND=cpu PYTHONPATH=python:tests/python python -m pytest -q tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py -k allocator_trace
+```
+
+The test passes `VllmAllocatorTrace` as the metrics collector of a dedicated
+`KVCacheManager` with one full-attention group. It takes an explicit checkpoint
+with every active request ID after each mutation because freeing a request has
+no collector callback. Use a fresh capture per pool. The collector derives
+generations from allocation callbacks and checks request tables against physical
+reference counts and the prefix index. It never changes the allocation policy.
+
+Two requests share a 16-token prefix. Marking one aborted and freeing both drops
+the shared page's reference count from two to one to zero. The prefix remains
+cached until a 48-token request needs all three usable blocks. The test checks
+eviction, generation advance, stale reads and rejection of incomplete snapshots.
+
+**Remaining evidence.** These are allocator operations. The test sets the aborted
+status directly and does not run the scheduler or launch attention. A checkpoint
+can miss intermediate transitions if the caller skips a boundary. The collector
+reports `device_completion_observed = False`. Before enabling a policy, correlate
+launch tickets and device fences with cancellation and overlapping reads in a
+live engine. Keep the original path when evidence is missing. Existing
 [vLLM](python/yirage/serving/vllm_plugin.py) and
-[SGLang](python/yirage/serving/sglang_plugin.py) plugins are integration points.
-Their MLP tests do not certify KV event capture.
+[SGLang](python/yirage/serving/sglang_plugin.py) MLP hooks do not supply these fences.
 
 ### Research references
 

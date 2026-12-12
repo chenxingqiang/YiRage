@@ -158,7 +158,7 @@ def test_attach_paged_kv_keeps_unrelated_extras(serving):
 
 
 @pytest.fixture
-def kv_trace():
+def kv_trace(serving):
     from yirage.serving.kv_meta import KvLifetimeTrace
 
     trace = KvLifetimeTrace()
