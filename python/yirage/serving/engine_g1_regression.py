@@ -250,7 +250,11 @@ def run_engine_g1_regression(
 
     native_chain_rows = [c for c in chains if c.engine in ("vllm_native", "sglang_native")]
     if native_chain_rows:
-        native_parity_ok = all(c.parity_ok for c in native_chain_rows)
+        # A successful sibling must never hide a recorded native exception.
+        native_parity_ok = all(c.parity_ok for c in native_chain_rows) and not any(
+            report is not None and (report.get("error") or report.get("parity_ok") is not True)
+            for report in (vllm_native_payload, sglang_native_payload)
+        )
 
     return EngineG1RegressionReport(
         version=version,

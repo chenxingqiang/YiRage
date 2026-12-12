@@ -215,3 +215,21 @@ def test_engine_g1_quick_both_chains_parity(serving):
     assert torch_chains["chain_d_sglang_torch"].parity_ok is True
     assert (report.vllm_hybrid or {}).get("parity_ok") is True
     assert (report.sglang_hybrid or {}).get("parity_ok") is True
+
+
+def test_g1_native_exception_cannot_hide_behind_success(serving, monkeypatch):
+    from yirage.serving import engine_g1_regression as g1
+    from types import SimpleNamespace
+
+    def crash(**kwargs):
+        raise RuntimeError("failed native execution")
+
+    success = SimpleNamespace(plugin="test", parity_ok=True, to_dict=lambda: {"parity_ok": True})
+    monkeypatch.setattr(g1, "is_vllm_available", lambda: True)
+    monkeypatch.setattr(g1, "is_sglang_available", lambda: True)
+    monkeypatch.setattr(g1, "run_vllm_qwen2_mlp_rf_e2e", lambda **kw: success)
+    monkeypatch.setattr(g1, "run_sglang_qwen2_mlp_rf_e2e", crash)
+    report = g1.run_engine_g1_regression(quick=True, try_native=True)
+    assert report.parity_ok is True
+    assert report.native_parity_ok is False
+    assert g1.validate_serving_native_release(report.to_dict())

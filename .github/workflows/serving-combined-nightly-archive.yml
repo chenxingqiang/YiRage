@@ -12,6 +12,7 @@ on:
       - "scripts/validate_serving_combined_nightly_archive.py"
       - "benchmark/serving_combined_nightly_archive.py"
       - "benchmark/serving_engine_native_multistep_bench.py"
+      - "tests/python/test_runtime_fusion_s35_engine_native_multistep.py"
       - "tests/python/test_runtime_fusion_s34_combined_nightly.py"
       - "python/yirage/serving/serving_dashboard.py"
       - "scripts/render_serving_dashboard.py"
@@ -52,6 +53,7 @@ on:
       - "scripts/validate_serving_combined_nightly_archive.py"
       - "benchmark/serving_combined_nightly_archive.py"
       - "benchmark/serving_engine_native_multistep_bench.py"
+      - "tests/python/test_runtime_fusion_s35_engine_native_multistep.py"
       - "tests/python/test_runtime_fusion_s34_combined_nightly.py"
       - "python/yirage/serving/serving_dashboard.py"
       - "scripts/render_serving_dashboard.py"
@@ -92,30 +94,51 @@ concurrency:
 jobs:
   serving-combined-archive-contract:
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     if: github.event_name != 'schedule'
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev python3-pip libboost-all-dev libz3-dev libopenblas-dev build-essential curl
+
+      - name: Install Rust
+        run: |
+          curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build Rust search helpers
+        run: |
+          (cd src/search/abstract_expr/abstract_subexpr && cargo build --release --target-dir ../../../../build/abstract_subexpr)
+          (cd src/search/verification/formal_verifier_equiv && cargo build --release --target-dir ../../../../build/formal_verifier)
 
       - name: Install Python dependencies
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install pytest numpy \
-            --index-url https://pypi.org/simple
-          python3 -m pip install torch \
-            --index-url https://download.pytorch.org/whl/cpu
-          sudo apt-get update
-          sudo apt-get install -y python3-cairo
-          python3 -m pip check
-          python3 -c "import pytest, numpy, torch; print(torch.__version__)"
+          python3 -m pip install "setuptools>=64" wheel "cython>=3" "cmake>=3.24,<4" z3-solver numpy graphviz tqdm transformers pytest
+          python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Build YiRage CPU
+        env:
+          YIRAGE_BACKEND: cpu
+        run: |
+          python3 -m pip install -e . --no-build-isolation
 
       - name: S34–S45 combined archive + dashboard contract
         env:
           YIRAGE_BACKEND: cpu
           PYTHONPATH: python:tests/python
+          LD_LIBRARY_PATH: build/abstract_subexpr/release:build/formal_verifier/release
         run: |
+          sudo apt-get install -y python3-cairo
+          python3 -m pip check
+          python3 -c "import yirage.core"
           python3 -m pytest tests/python/test_runtime_fusion_s34_combined_nightly.py tests/python/test_runtime_fusion_s35_engine_native_multistep.py tests/python/test_runtime_fusion_s36_serving_dashboard.py tests/python/test_runtime_fusion_s37_vllm_paged_multistep.py tests/python/test_runtime_fusion_s38_paged_multistep_archive.py tests/python/test_runtime_fusion_s39_serving_dashboard_html.py tests/python/test_runtime_fusion_s40_vllm_paged_native_multistep.py tests/python/test_runtime_fusion_s41_dashboard_artifact_validate.py tests/python/test_runtime_fusion_s42_nightly_bundle_validate.py tests/python/test_runtime_fusion_s43_native_full_layer_paged.py tests/python/test_runtime_fusion_s44_nightly_bundle_ci_contract.py tests/python/test_runtime_fusion_s45_native_decoder_paged.py tests/python/test_runtime_fusion_s46_decoder_generation.py tests/python/test_runtime_fusion_s47_sglang_generation.py tests/python/test_runtime_fusion_s48_sglang_native_generation.py tests/python/test_runtime_fusion_s49_sglang_sm_budget.py tests/python/test_runtime_fusion_s50_vllm_sm_budget.py tests/integration/test_serving_nightly_bundle_ci_contract.py -v -k "not slow" --tb=short
           python3 benchmark/serving_combined_nightly_archive.py --quick --g1-only --json
           python3 benchmark/serving_engine_native_multistep_bench.py --quick --no-native --json
@@ -153,7 +176,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install z3-solver numpy graphviz tqdm transformers pytest
+          python3 -m pip install "setuptools>=64" wheel "cython>=3" "cmake>=3.24,<4" z3-solver numpy graphviz tqdm transformers pytest
           python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Build YiRage CPU
@@ -168,6 +191,16 @@ jobs:
           LD_LIBRARY_PATH: build/abstract_subexpr/release:build/formal_verifier/release
           PYTHONPATH: python:tests/python
         run: |
+          python3 -c "import yirage.core"
+          python3 -m pytest -o addopts= --junitxml=/tmp/core.xml \
+            tests/python/test_runtime_fusion_qwen05b_cpu_e2e.py::test_hf_qwen05b_cpu_e2e_yirage_decode \
+            tests/python/test_runtime_fusion_qwen05b_cpu_e2e.py::test_hf_qwen05b_down_superoptimize_no_fallback
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = ET.parse("/tmp/core.xml").findall(".//testcase")
+          if len(cases) != 2 or any(c.find("skipped") is not None for c in cases):
+              raise SystemExit("Both native core tests must execute")
+          PY
           mkdir -p artifacts
           make test-serving-combined-nightly-profile
 

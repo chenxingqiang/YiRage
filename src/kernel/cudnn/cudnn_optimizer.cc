@@ -144,15 +144,6 @@ void CUDNNOptimizer::optimize_for_cudnn(int m, int n, int k,
   }
 }
 
-void CUDNNOptimizer::set_mkl_env(CUDNNKernelConfig const &config) {
-#ifdef HAS_CUDNN_HEADER
-  // cuDNN environment setup would go here
-  // Most cuDNN configuration is done through API calls, not env vars
-#else
-  std::cerr << "cuDNN not available" << std::endl;
-#endif
-}
-
 } // namespace cudnn
 } // namespace kernel
 } // namespace yirage

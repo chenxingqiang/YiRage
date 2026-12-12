@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import math
 import hashlib
 import json
 import time
@@ -21,10 +22,41 @@ def load_serving_qwen_decode_bench_archive(path: str | Path) -> Dict[str, Any]:
     return payload
 
 
+def _positive(value):
+    return type(value) in (int, float) and 0 < value < math.inf
+
+
+def validate_decode_performance(payload, minimum):
+    """Check a measured decode ratio independently of archive acceptance."""
+    errors = validate_serving_qwen_decode_bench_archive(payload)
+    if errors:
+        return errors
+    if not _positive(minimum) or minimum < 1:
+        return ["minimum speedup must be finite and >= 1"]
+    rows = payload["rows"]
+    if len(rows) != 2 or not payload.get("device") or not payload.get("model_id"):
+        return ["expected two measured rows, device and model_id"]
+    by_name = {row["name"]: row for row in rows}
+    for row in rows:
+        if (not _positive(row.get("mean_ms")) or type(row.get("iters")) is not int
+                or row["iters"] < 1 or row.get("device") != payload["device"]):
+            return ["invalid timing, sample count or mismatched device"]
+    baseline = by_name["native_decode_step"]["mean_ms"]
+    candidate = by_name["yirage_rf_decode_step"]["mean_ms"]
+    ratio = baseline / candidate
+    # JSON rounds milliseconds to six places and speedup to four.
+    if not math.isfinite(ratio) or not math.isclose(ratio, payload["speedup_yirage_vs_native"],
+                        abs_tol=0.000051 + (1 + ratio) * 0.0000005 / candidate):
+        return ["reported speedup disagrees with measured timings"]
+    if ratio < minimum or payload["speedup_yirage_vs_native"] < minimum:
+        return [f"measured speedup {ratio:.6f} below {minimum}"]
+    return []
+
+
 def validate_serving_qwen_decode_bench_archive(payload: Mapping[str, Any]) -> List[str]:
     """Return validation errors (empty list means OK)."""
     errors: List[str] = []
-    if not payload.get("serving_qwen_decode_bench"):
+    if payload.get("serving_qwen_decode_bench") is not True:
         errors.append("missing serving_qwen_decode_bench=true marker")
     version = payload.get("version")
     if not isinstance(version, str) or not version:
@@ -41,7 +73,7 @@ def validate_serving_qwen_decode_bench_archive(payload: Mapping[str, Any]) -> Li
         if "yirage_rf_decode_step" not in names:
             errors.append("rows missing yirage_rf_decode_step")
     speedup = payload.get("speedup_yirage_vs_native")
-    if not isinstance(speedup, (int, float)) or speedup <= 0:
+    if not _positive(speedup):
         errors.append("speedup_yirage_vs_native must be a positive number")
     return errors
 

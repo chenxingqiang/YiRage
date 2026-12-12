@@ -93,7 +93,7 @@ jobs:
       - name: Install Python dependencies (CPU)
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install z3-solver numpy graphviz tqdm accelforge "ray>=2.55"
+          python3 -m pip install "setuptools>=64" wheel "cython>=3" "cmake>=3.24,<4" z3-solver numpy graphviz tqdm "ray>=2.55"
           python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 
       - name: Build YiRage (CPU)

@@ -60,6 +60,18 @@ jobs:
           YIRAGE_BACKEND: cpu
         run: make test-serving-cpu-cert-pytest
 
+      - name: Check optimizer and performance contracts
+        run: python3 tests/python/test_candidate_trials.py
+
+      - name: Record vLLM G1 evidence
+        env:
+          YIRAGE_BACKEND: cpu
+          PYTHONPATH: python:tests/python
+          G1_ENGINE: vllm
+        run: |
+          python3 -m pytest -q tests/python/test_g1_split_release.py
+          test -s g1-vllm.json
+
       - name: Setup Python 3.12 for SGLang native
         uses: actions/setup-python@v5
         with:
@@ -98,3 +110,19 @@ jobs:
               )
           print(f"SGLang native gate executed {tests} tests")
           PY
+
+      - name: Certify separate CPU engine runs from this checkout
+        env:
+          YIRAGE_BACKEND: cpu
+          PYTHONPATH: python:tests/python
+          G1_ENGINE: sglang
+        run: |
+          python3 -m pytest -q tests/python/test_g1_split_release.py
+          test -s g1-split-release.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-split-cpu-evidence
+          path: g1-*.json
+          if-no-files-found: warn

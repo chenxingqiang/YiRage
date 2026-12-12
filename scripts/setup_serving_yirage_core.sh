@@ -38,6 +38,7 @@ export LD_LIBRARY_PATH="$ROOT/build/abstract_subexpr/release:$ROOT/build/formal_
 export YIRAGE_BACKEND=cpu
 export PYTHONPATH="$ROOT"
 
+"$PY" -m pip install --break-system-packages "setuptools>=64" wheel "cython>=3" "cmake>=3.24,<4" z3-solver numpy
 echo "[setup] pip install -e . (CPU backend)..."
 "$PY" -m pip install -e . --no-build-isolation --break-system-packages
 

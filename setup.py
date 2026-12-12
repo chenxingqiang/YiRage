@@ -864,9 +864,8 @@ def config_cython():
             )
         exts = cythonize(ret, compiler_directives={"language_level": 3})
         return _relativize_extension_sources(yirage_path, exts)
-    except ImportError:
-        print("WARNING: cython is not installed!!!")
-        raise SystemExit(1)
+    except ImportError as exc:
+        raise RuntimeError(f"Extension build import failed: {exc}") from exc
 
 yirage_path = path.dirname(__file__)
 if yirage_path == '':
@@ -1066,7 +1065,6 @@ setup_args = {}
 # Runtime dependencies should match pyproject.toml [project.dependencies].
 # requirements.txt intentionally describes the larger local dev/CI environment.
 requirements = [
-    "accelforge>=1.0.355",
     "numpy>=1.21.0",
     "z3-solver>=4.12.0",
     "graphviz>=0.20.0",

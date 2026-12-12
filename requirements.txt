@@ -11,10 +11,10 @@
 cmake>=3.24
 cython>=0.28
 
-# Hardware modeling (keep in sync with pyproject.toml [project.dependencies]).
+# Optional hardware modeling (see the accelforge extra).
 # Current accelforge releases depend on hwcomponents, which publishes
 # Python >= 3.12 only. Install this file with Python 3.12 or newer.
-accelforge>=1.0.355
+accelforge>=1.0.355; python_version >= "3.12"
 
 # Formal verification (keep in sync with pyproject.toml [project.dependencies])
 z3-solver>=4.12.0

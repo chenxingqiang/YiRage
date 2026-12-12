@@ -4349,27 +4349,18 @@ class KNGraph:
                     )
                     x = torch.as_strided(x, size=dims, stride=strides)
                     input_tensors.append(x)
-                starter = torch.cuda.Event(enable_timing=True)
-                ender = torch.cuda.Event(enable_timing=True)
                 if not g.valid_kernels():
-                    print("muGraph {}: {}".format(idx, g.get_error_message()))
+                    print(f"Invalid candidate {idx}: {g.get_error_message()}")
                     continue
-                # Use first valid kernel to avoid potential hangs from incompatible configurations
-                if best_graph is None:
-                    # Warmup runs
-                    for _ in range(warmup_iters):
-                        g(inputs=input_tensors)
-                    torch.cuda.synchronize()
-                    starter.record()
-                    for _ in range(profile_iters):
-                        g(inputs=input_tensors)
-                    ender.record()
-                    torch.cuda.synchronize()
-                    perf = starter.elapsed_time(ender) / profile_iters
-                    print("muGraph {}: profiled performance (ms) = {}".format(idx, perf))
-                    best_graph, best_perf = g, perf
-                if perf < best_perf:
-                    best_graph, best_perf = g, perf
+                from ._candidate_profile import update_best
+
+                with torch.cuda.device(global_config.gpu_device_id):
+                    best_graph, best_perf = update_best(
+                        (best_graph, best_perf), g, input_tensors,
+                        warmup_iters, profile_iters, cuda=torch.cuda,
+                    )
+            if best_graph is None:
+                return None
             best_graph.backend = "cuda"
             if use_graph_dataset:
                 graph_dataset.store(
@@ -4607,31 +4598,13 @@ class KNGraph:
                     x = torch.as_strided(x, size=dims, stride=strides)
                     input_tensors.append(x)
 
+                from ._candidate_profile import update_best
+
                 with _cpu_runtime_context():
-                    # Warmup
-                    for _ in range(warmup_iters):
-                        try:
-                            g(inputs=input_tensors)
-                        except Exception:
-                            continue
-
-                    # Profile using Python timing on CPU (same backend as execution)
-                    start_time = time.perf_counter()
-
-                    for _ in range(profile_iters):
-                        try:
-                            g(inputs=input_tensors)
-                        except Exception:
-                            break
-
-                    end_time = time.perf_counter()
-                elapsed_ms = (end_time - start_time) / profile_iters * 1000
-
-                print(f"  muGraph[{idx}]: {elapsed_ms:.4f} ms")
-
-                if elapsed_ms < best_perf:
-                    best_perf = elapsed_ms
-                    best_graph = g
+                    best_graph, best_perf = update_best(
+                        (best_graph, best_perf), g, input_tensors,
+                        warmup_iters, profile_iters,
+                    )
 
             if best_graph:
                 print(f"Selected best muGraph with {best_perf:.4f} ms")
