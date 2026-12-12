@@ -1,0 +1,92 @@
+name: Native core and measured decode audit
+on:
+  push:
+    branches: [maintenance/archive-cpu-20261212]
+permissions:
+  contents: read
+jobs:
+  serving-decode-archive-nightly:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    if: github.event.before == '30d7675091d051c9c4925332110746b4ff32d660'
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: cfb1a7b86b7ccd8ae02292b8e542d3dedd4d6fb4
+          submodules: recursive
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-dev python3-pip libboost-all-dev libz3-dev libopenblas-dev build-essential curl
+
+      - name: Install Rust
+        run: |
+          curl https://sh.rustup.rs -sSf | sh -s -- -y --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Build Rust search helpers
+        run: |
+          (cd src/search/abstract_expr/abstract_subexpr && cargo build --release --target-dir ../../../../build/abstract_subexpr)
+          (cd src/search/verification/formal_verifier_equiv && cargo build --release --target-dir ../../../../build/formal_verifier)
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install "setuptools>=64" wheel "cython>=3" "cmake>=3.24,<4" z3-solver numpy graphviz tqdm transformers pytest
+          python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Build YiRage CPU
+        env:
+          YIRAGE_BACKEND: cpu
+        run: |
+          python3 -m pip install -e . --no-build-isolation
+
+      - name: Native core execution
+        env:
+          YIRAGE_BACKEND: cpu
+          LD_LIBRARY_PATH: build/abstract_subexpr/release:build/formal_verifier/release
+          PYTHONPATH: python:tests/python
+        run: |
+          python3 -c "import yirage.core"
+          python3 -m pytest -o addopts= --junitxml=/tmp/core.xml \
+            tests/python/test_runtime_fusion_qwen05b_cpu_e2e.py::test_hf_qwen05b_cpu_e2e_yirage_decode \
+            tests/python/test_runtime_fusion_qwen05b_cpu_e2e.py::test_hf_qwen05b_down_superoptimize_no_fallback
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = ET.parse("/tmp/core.xml").findall(".//testcase")
+          if len(cases) != 2 or any(c.find("skipped") is not None for c in cases):
+              raise SystemExit("Both native core tests must execute")
+          PY
+          mkdir -p artifacts
+
+      - name: Generate and validate decode bench archive
+        if: ${{ !cancelled() }}
+        env:
+          YIRAGE_BACKEND: cpu
+          LD_LIBRARY_PATH: build/abstract_subexpr/release:build/formal_verifier/release
+          PYTHONPATH: python:tests/python
+        run: |
+          mkdir -p artifacts
+          make test-serving-decode-bench-nightly-profile
+          cat artifacts/serving-decode-bench.json
+
+      - name: Upload decode bench archive artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: serving-decode-bench-archive
+          path: |
+            artifacts/serving-decode-bench.json
+            artifacts/serving-decode-bench.meta.json
+
+      - name: Check measured decode speedup after preserving raw evidence
+        if: ${{ !cancelled() }}
+        env:
+          YIRAGE_BACKEND: cpu
+          LD_LIBRARY_PATH: build/abstract_subexpr/release:build/formal_verifier/release
+        run: |
+          python3 scripts/validate_serving_qwen_decode_bench_archive.py \
+            artifacts/serving-decode-bench.json --min-speedup "${{ vars.YIRAGE_CPU_DECODE_MIN_SPEEDUP || '1.0' }}"
