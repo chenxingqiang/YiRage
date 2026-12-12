@@ -34,161 +34,139 @@ Key Components:
 - RewardComputer: Multi-objective reward computation
 """
 
-from .env import (
-    YiRageSearchEnv,
-    EnvConfig,
-    ActionSpace,
-    ObservationSpace,
-)
+from importlib import import_module
 
-from .verifier import (
-    GPUVerifier,
-    VerifierPool,
-    VerifyResult,
-    ProfileResult,
-    AccelForgeVerifier,
-)
+# Hardware inspection and offline search must not load the optional training
+# environment or RLlib. Resolve public imports only when explicitly requested.
+_EXPORTS = {
+    # env
+    "YiRageSearchEnv": ".env",
+    "EnvConfig": ".env",
+    "ActionSpace": ".env",
+    "ObservationSpace": ".env",
+    # verifier
+    "GPUVerifier": ".verifier",
+    "VerifierPool": ".verifier",
+    "VerifyResult": ".verifier",
+    "ProfileResult": ".verifier",
+    "AccelForgeVerifier": ".verifier",
+    # training
+    "train_rl_search": ".training",
+    "TrainingConfig": ".training",
+    "YiRageCallbacks": ".training",
+    "GRPOConfig": ".training",
+    "GRPOTrainer": ".training",
+    # hardware
+    "HardwareProfile": ".hardware",
+    "WorkloadSpec": ".hardware",
+    "PerformanceEstimate": ".hardware",
+    "HardwareRegistry": ".hardware",
+    "detect_hardware": ".hardware",
+    "get_hardware_features": ".hardware",
+    "ConfigGenerator": ".hardware",
+    "HardwareSearchCoupling": ".hardware",
+    "get_optimal_config": ".hardware",
+    "AccelForgeBridge": ".hardware",
+    "AccelForgeDesignPoint": ".hardware",
+    "AccelForgeMetrics": ".hardware",
+    "AccelForgeDetector": ".hardware",
+    "get_accelforge_availability": ".hardware",
+    "is_accelforge_available": ".hardware",
+    "SurrogateModel": ".hardware",
+    "CalibrationPoint": ".hardware",
+    # features
+    "MuGraphFeature": ".features",
+    "OperatorFeature": ".features",
+    "TensorFeature": ".features",
+    "FeatureProcessor": ".features",
+    "FeatureNormalizer": ".features",
+    "GraphFeatureExtractor": ".features",
+    "DynamicFeatureDict": ".features",
+    "DynamicFeatureProcessor": ".features",
+    "FeatureSpec": ".features",
+    "FEATURE_REGISTRY": ".features",
+    # models
+    "GraphEncoder": ".models",
+    "SimpleGraphEncoder": ".models",
+    # search
+    "AcceleratorEnv": ".search",
+    "AcceleratorActionSpace": ".search",
+    "AcceleratorObservationSpace": ".search",
+    "AcceleratorDesignConstraints": ".search",
+    "ParetoFrontTracker": ".search",
+    "ParetoPoint": ".search",
+    "KernelCharacteristics": ".search",
+    "HardwareConfig": ".search",
+    "SearchSpaceConstraints": ".search",
+    "ConfigActionSpace": ".search",
+    "ConfigObservationSpace": ".search",
+    "ConstrainedGraphActionSpace": ".search",
+    "GraphObservationSpace": ".search",
+    "GraphAction": ".search",
+    "HierarchicalSearchEnv": ".search",
+    "ConfigEnv": ".search",
+    "ConstrainedGraphEnv": ".search",
+    "HierarchicalTrainer": ".search",
+    "HierarchicalSearchCoordinator": ".search",
+    "BatchSearchAPI": ".search",
+    "BatchSearchConfig": ".search",
+    "KernelSearchResult": ".search",
+    "KernelMigrationEngine": ".search",
+    "MigrationResult": ".search",
+    "BackendCapability": ".search",
+    "BACKEND_CAPABILITIES": ".search",
+    "PersistentKernelConfig": ".search",
+    "PersistentKernelSearchSpace": ".search",
+    # cluster
+    "ClusterTopology": ".cluster",
+    "ComputeNode": ".cluster",
+    "DeviceSpec": ".cluster",
+    "DeviceType": ".cluster",
+    "NetworkLink": ".cluster",
+    "TopologyType": ".cluster",
+    "ComputeTask": ".cluster",
+    "TensorSpec": ".cluster",
+    "TaskGraph": ".cluster",
+    "SubTask": ".cluster",
+    "Operator": ".cluster",
+    "OperatorType": ".cluster",
+    "DataType": ".cluster",
+    "ClusterSimulator": ".cluster",
+    "SimulatedExecution": ".cluster",
+    "CommunicationModel": ".cluster",
+    "UniversalOptimizer": ".cluster",
+    "OptimizationConfig": ".cluster",
+    "OptimizationStrategy": ".cluster",
+    "OptimizationResult": ".cluster",
+    "E2EOptimizer": ".cluster",
+    "OptimizationRequest": ".cluster",
+    "OptimizationOutput": ".cluster",
+    "optimize_any_task": ".cluster",
+    "SimulatedExecutor": ".cluster",
+    "ExecutionPlan": ".cluster",
+    "ExecutionResult": ".cluster",
+    "RayClusterOptimizer": ".cluster",
+    "RayClusterConfig": ".cluster",
+    "DistributedSearchResult": ".cluster",
+    "create_ray_optimizer": ".cluster",
+    "is_ray_available": ".cluster",
+    "ActionMaskingModel": ".models",
+}
 
-from .training import (
-    train_rl_search,
-    TrainingConfig,
-    YiRageCallbacks,
-    GRPOConfig,
-    GRPOTrainer,
-)
 
-# Hardware detection and config coupling
-from .hardware import (
-    HardwareProfile,
-    WorkloadSpec,
-    PerformanceEstimate,
-    HardwareRegistry,
-    detect_hardware,
-    get_hardware_features,
-    ConfigGenerator,
-    HardwareSearchCoupling,
-    get_optimal_config,
-    AccelForgeBridge,
-    AccelForgeDesignPoint,
-    AccelForgeMetrics,
-    AccelForgeDetector,
-    get_accelforge_availability,
-    is_accelforge_available,
-    # Surrogate Model (Problem 5)
-    SurrogateModel,
-    CalibrationPoint,
-)
+def __getattr__(name):
+    module = _EXPORTS.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    try:
+        value = getattr(import_module(module, __name__), name)
+    except ImportError:
+        if name != "ActionMaskingModel":
+            raise
+        value = None
+    globals()[name] = value
+    return value
 
-# Feature Extraction and Processing
-from .features import (
-    MuGraphFeature,
-    OperatorFeature,
-    TensorFeature,
-    FeatureProcessor,
-    FeatureNormalizer,
-    GraphFeatureExtractor,
-    # Dynamic Features (Problem 4)
-    DynamicFeatureDict,
-    DynamicFeatureProcessor,
-    FeatureSpec,
-    FEATURE_REGISTRY,
-)
-
-# Neural Network Models
-from .models import (
-    GraphEncoder,
-    SimpleGraphEncoder,
-)
-
-# ActionMaskingModel requires RLlib
-try:
-    from .models import ActionMaskingModel
-except ImportError:
-    ActionMaskingModel = None
-
-# Hierarchical Search (Level 0: Accelerator, Level 1: Config, Level 2: Graph)
-from .search import (
-    # Level 0: Accelerator Design Space (AccelForge)
-    AcceleratorEnv,
-    AcceleratorActionSpace,
-    AcceleratorObservationSpace,
-    AcceleratorDesignConstraints,
-    ParetoFrontTracker,
-    ParetoPoint,
-    # Bottom-up Feedback (Problem 1)
-    KernelCharacteristics,
-    # Level 1: Config Space
-    HardwareConfig,
-    SearchSpaceConstraints,
-    ConfigActionSpace,
-    ConfigObservationSpace,
-    # Level 2: Graph Space
-    ConstrainedGraphActionSpace,
-    GraphObservationSpace,
-    GraphAction,
-    # Hierarchical Environments
-    HierarchicalSearchEnv,
-    ConfigEnv,
-    ConstrainedGraphEnv,
-    # Training
-    HierarchicalTrainer,
-    HierarchicalSearchCoordinator,
-    # Batch Search (Problem 3)
-    BatchSearchAPI,
-    BatchSearchConfig,
-    KernelSearchResult,
-    # Cross-Backend Migration (Problem 6c)
-    KernelMigrationEngine,
-    MigrationResult,
-    BackendCapability,
-    BACKEND_CAPABILITIES,
-    # Persistent Kernel (Problem 6d)
-    PersistentKernelConfig,
-    PersistentKernelSearchSpace,
-)
-
-# Cluster Simulation and Universal Optimization
-from .cluster import (
-    # Topology
-    ClusterTopology,
-    ComputeNode,
-    DeviceSpec,
-    DeviceType,
-    NetworkLink,
-    TopologyType,
-    # Task Representation
-    ComputeTask,
-    TensorSpec,
-    TaskGraph,
-    SubTask,
-    Operator,
-    OperatorType,
-    DataType,
-    # Simulator
-    ClusterSimulator,
-    SimulatedExecution,
-    CommunicationModel,
-    # Auto Optimizer
-    UniversalOptimizer,
-    OptimizationConfig,
-    OptimizationStrategy,
-    OptimizationResult,
-    # E2E Optimizer
-    E2EOptimizer,
-    OptimizationRequest,
-    OptimizationOutput,
-    optimize_any_task,
-    # Executor
-    SimulatedExecutor,
-    ExecutionPlan,
-    ExecutionResult,
-    # Ray Optimizer
-    RayClusterOptimizer,
-    RayClusterConfig,
-    DistributedSearchResult,
-    create_ray_optimizer,
-    is_ray_available,
-)
 
 __all__ = [
     # Hardware Detection
@@ -333,3 +311,4 @@ def is_available() -> bool:
         return True
     except ImportError:
         return False
+

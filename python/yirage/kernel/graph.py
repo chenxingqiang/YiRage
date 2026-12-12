@@ -1290,8 +1290,44 @@ def _has_fused_customized_op(cygraph) -> bool:
     )
 
 
+def _is_batched_gated_mlp(ops):
+    """Recognize only the four-input, single-output projection with exact edges."""
+    inputs = [op["output_tensors"][0]["guid"] for op in ops if op["op_type"] == "kn_input_op"]
+    body = [op for op in ops if op["op_type"] != "kn_input_op"]
+    if len(inputs) != 4 or len(body) != 6:
+        return False
+    gate, activation, up, product, down, output = body
+    if activation["op_type"] not in ("kn_silu_op", "kn_gelu_op"):
+        return False
+    if [op["op_type"] for op in (gate, up, product, down, output)] != [
+        "kn_matmul_op", "kn_matmul_op", "kn_mul_op", "kn_matmul_op", "kn_output_op"
+    ]:
+        return False
+
+    def args(op):
+        return [t["guid"] for t in op["input_tensors"]]
+
+    def result(op):
+        return op["output_tensors"][0]["guid"]
+
+    x, wg, wu, wd = inputs
+    return (
+        args(gate) == [x, wg] and args(activation) == [result(gate)]
+        and args(up) == [x, wu] and args(product) == [result(activation), result(up)]
+        and args(down) == [result(product), wd] and args(output) == [result(down)]
+    )
+
+
 def _interpret_mugraph_on_cpu_impl(cygraph, input_tensors):
     ops = cygraph.get_graph_structure()
+
+    # Keep FP32 intermediates across the activation and both projections.
+    # Reuse the graph interpreter, with one rounding at the public output.
+    if (len(input_tensors) == 4
+            and all(t.ndim == 3 and t.dtype == torch.float16 for t in input_tensors)
+            and _is_batched_gated_mlp(ops)):
+        outputs = _interpret_mugraph_on_cpu_impl(cygraph, [t.float() for t in input_tensors])
+        return [t.to(torch.float16) for t in outputs]
 
     # Map stensor / dtensor guid → torch.Tensor
     tensor_map: dict = {}
