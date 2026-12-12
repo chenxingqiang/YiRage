@@ -494,10 +494,10 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ## Stateful KV cache compilation
 
-**Current scope · P0, P1-A/B and P2.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
+**Current scope · P0, P1-A/B, P2 and P3 identity.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
 captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
-The capture is opt-in. Device completion, policy compilation and compressed
-attention execution remain open.
+The [identity policy compiler](#p3-identity-policy-compiler) is opt-in.
+Device completion and compressed attention execution remain open.
 
 ### How this fits RuntimeFusion
 
@@ -627,12 +627,50 @@ reclamation of the two pages. Five orders satisfy both checks.
 
 This first version assumes a complete description of one pool. It cannot
 discover omitted owners, validate physical capacity or prove that a device
-emitted the declared events. Precision tags describe storage. Quantization,
-automatic policy lowering and dispatch are still pending.
+emitted the declared events. Precision tags describe storage. Quantization and
+engine dispatch remain pending.
+
+### P3 identity policy compiler
+
+[compile_kv_policy](python/yirage/serving/plan.py) lowers an already readable
+[page table](python/yirage/serving/kv_meta.py) into P2 and verifies the result.
+The execution plan preserves each row's page order and final token count.
+A shared physical page with the same logical range has one read in the IR and
+one reference per consuming row. Row labels describe this launch only.
+The engine retains all global ownership and synchronization duties.
+
+```python
+from yirage.serving import block_tables_to_paged_kv, compile_kv_policy
+
+batch = block_tables_to_paged_kv([[7, 2], [7, 8]], [6, 7], page_size=4)
+snapshot = dict(generations={7: 1, 2: 4, 8: 2}, layout="NHD", dtype="float16")
+result = compile_kv_policy("identity", batch, **snapshot)
+assert result.plan is not None
+assert result.plan.rows == (((7, 1), (2, 4)), ((7, 1), (8, 2)))
+
+# A later allocator snapshot shows that block 7 has been reused.
+live = dict(snapshot, generations={7: 2, 2: 4, 8: 2})
+bound = result.plan.bind(batch, **live)
+assert bound.plan is None and bound.fallback_reason
+```
+
+At launch, bind against **fresh** metadata from the same pool while the engine
+protects the snapshot from mutation. Keep the original engine path whenever
+either call returns no plan. Binding cannot pin pages or verify the origin
+of the supplied generations. Only read-only NHD and HND with float16,
+bfloat16 or float32 are supported. The API does not modify engine hooks,
+perform cache writes, or authorize reclamation.
+
+Run `python -m pytest -q tests/python/test_runtime_fusion_s4_kv.py -k kv_policy`.
+The [CPU regression](tests/python/test_runtime_fusion_s4_kv.py) uses a seeded
+one-layer Transformers Llama with random weights. It reads a non-contiguous
+page order via the plan and compares logits and greedy tokens against a
+contiguous cache over four decode steps. Native engine dispatch, GPU parity
+and end-to-end overhead remain separate checks.
 
 ### Delivery plan and acceptance criteria
 
-P0, P1-A, P1-B and P2 have CPU tests. Advance each stage with a reproducible
+P0, P1-A, P1-B, P2 and P3 identity have CPU tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |

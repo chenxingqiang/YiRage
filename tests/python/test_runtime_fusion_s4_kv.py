@@ -279,3 +279,146 @@ def test_kv_trace_rejects_numeric_aliases(kv_trace):
         kv_trace.begin_read(batch, {7: True})
     with pytest.raises(ValueError, match="integer"):
         kv_trace.reclaim((7.0, 1))
+
+
+def test_kv_policy_shared_prefix_and_stale_binding(serving):
+    compile_kv_policy = serving.compile_kv_policy
+
+    batch = serving.block_tables_to_paged_kv([[7, 2, 99], [7, 8, -1]], [6, 7], page_size=4)
+    options = dict(generations={7: 1, 2: 4, 8: 2}, layout="NHD", dtype="float16")
+    result = compile_kv_policy("identity", batch, **options)
+    assert result.fallback_reason is None
+    plan = result.plan
+    assert plan.rows == (((7, 1), (2, 4)), ((7, 1), (8, 2)))
+    assert len(plan.ir.pages) == len(plan.ir.accesses) == 3
+    assert plan.ir.pages[0].owners == (("row:0", None), ("row:1", None))
+    assert [(p.start, p.stop) for p in plan.ir.pages] == [(0, 4), (4, 6), (4, 7)]
+    assert all(a.destination is None for a in plan.ir.accesses)
+    assert plan.bind(batch, **options).plan is plan
+    for change in ({"dtype": "float32"}, {"layout": "HND"}, {"generations": {}}):
+        assert plan.bind(batch, **{**options, **change}).plan is None
+    options["generations"][7] += 1
+    stale = plan.bind(batch, **options)
+    assert stale.plan is None and stale.fallback_reason
+    assert plan.rows[0][0] == (7, 1)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "unsupported",
+        "precision",
+        "layout",
+        "missing",
+        "boolean",
+        "alias",
+        "empty",
+        "indices",
+        "offsets",
+        "tail",
+        "mutated_table",
+        "conflicting_range",
+    ],
+)
+def test_kv_policy_fallback(serving, case):
+    compile_kv_policy = serving.compile_kv_policy
+
+    tables = [[1, 2], [1, 3]]
+    lengths = [6, 7]
+    if case == "alias":
+        tables[0][1] = 1
+    if case == "conflicting_range":
+        lengths[1] = 2
+    if case == "empty":
+        lengths[0] = 0
+    batch = serving.block_tables_to_paged_kv(tables, lengths, page_size=4)
+    for name, array in (
+        ("indices", batch.paged_kv_indices),
+        ("offsets", batch.paged_kv_indptr),
+        ("tail", batch.paged_kv_last_page_len),
+        ("mutated_table", batch.block_tables),
+    ):
+        if case == name:
+            array.flat[0] += 1
+    before = batch.to_dict()
+    generations = {1: 1, 2: 1, 3: 1}
+    if case == "missing":
+        del generations[2]
+    if case == "boolean":
+        generations[1] = True
+    result = compile_kv_policy(
+        "evict" if case == "unsupported" else "identity",
+        batch,
+        generations=generations,
+        layout="unknown" if case == "layout" else "HND",
+        dtype="int4" if case == "precision" else "float32",
+    )
+    assert result.plan is None and result.fallback_reason
+    assert batch.to_dict() == before
+
+
+def test_kv_policy_llama_greedy_cpu(serving, torch):
+    from inspect import signature
+    from transformers import DynamicCache, LlamaConfig, LlamaForCausalLM
+
+    compile_kv_policy = serving.compile_kv_policy
+
+    # Compare contiguous model KV against model KV read in compiled page order.
+    with torch.random.fork_rng(devices=[]), torch.inference_mode():
+        torch.manual_seed(17)
+        model = (
+            LlamaForCausalLM(
+                LlamaConfig(
+                    vocab_size=64,
+                    hidden_size=32,
+                    intermediate_size=64,
+                    num_hidden_layers=1,
+                    num_attention_heads=2,
+                    num_key_value_heads=2,
+                    max_position_embeddings=32,
+                )
+            )
+            .cpu()
+            .eval()
+        )
+        cache_key = "cache" if "cache" in signature(model.forward).parameters else "past_key_values"
+        tokens = torch.tensor([[1, 9, 7, 2, 5]])
+        baseline = model(tokens, use_cache=True)
+        candidate = model(tokens, use_cache=True)
+        for _ in range(4):
+            layer = getattr(candidate, cache_key).layers[0]
+            length = layer.keys.shape[-2]
+            blocks = list(reversed(range((length + 1) // 2)))
+            batch = serving.block_tables_to_paged_kv([blocks], [length], page_size=2)
+            opts = dict(generations={b: 1 for b in blocks}, layout="HND", dtype="float32")
+            result = compile_kv_policy("identity", batch, **opts)
+            assert result.plan is not None
+            bound = result.plan.bind(batch, **opts)
+            assert bound.plan is not None
+
+            def read_pages(tensor):
+                physical = dict(zip(blocks, tensor.split(2, dim=-2)))
+                return torch.cat([physical[b] for b, _ in bound.plan.rows[0]], dim=-2)
+
+            cache = DynamicCache()
+            cache.update(read_pages(layer.keys), read_pages(layer.values), 0)
+            token = baseline.logits[:, -1].argmax(-1, keepdim=True)
+            baseline = model(token, use_cache=True, **{cache_key: getattr(baseline, cache_key)})
+            candidate = model(token, use_cache=True, **{cache_key: cache})
+            torch.testing.assert_close(candidate.logits, baseline.logits, rtol=0, atol=0)
+            assert torch.equal(candidate.logits.argmax(-1), baseline.logits.argmax(-1))
+
+
+def test_kv_policy_rejects_block_key_alias_and_reordered_batch(serving):
+    batch = serving.block_tables_to_paged_kv([[1, 2]], [8], page_size=4)
+    opts = dict(layout="NHD", dtype="float32")
+    compile_kv_policy = serving.compile_kv_policy
+
+    for key in (True, 1.0):
+        result = compile_kv_policy("identity", batch, generations={key: 1, 2: 1}, **opts)
+        assert result.plan is None and result.fallback_reason
+    opts["generations"] = {1: 1, 2: 1}
+    plan = compile_kv_policy("identity", batch, **opts).plan
+    for table, length in (([2, 1], 8), ([1, 2], 7)):
+        changed = serving.block_tables_to_paged_kv([table], [length], page_size=4)
+        assert plan.bind(changed, **opts).plan is None
