@@ -1,4 +1,4 @@
-name: Native core and measured decode audit
+name: Paired decode audit
 on:
   push:
     branches: [maintenance/archive-cpu-20261212]
@@ -8,13 +8,13 @@ jobs:
   serving-decode-archive-nightly:
     runs-on: ubuntu-22.04
     timeout-minutes: 120
-    if: github.event.before == '30d7675091d051c9c4925332110746b4ff32d660'
+    if: github.event.before == '8c24bb5802e05da3e0b02d38c14c6baa2da769ae'
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
-          ref: cfb1a7b86b7ccd8ae02292b8e542d3dedd4d6fb4
+          ref: 3f511db77a146c57e59bede02d5d08cf21b9393b
           submodules: recursive
 
       - name: Install system dependencies
