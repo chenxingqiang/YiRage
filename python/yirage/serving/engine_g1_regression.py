@@ -232,7 +232,8 @@ def run_engine_g1_regression(
                 forward_batch=sglang_batch,
                 hidden_size=max(hidden_size, 64),
                 intermediate_size=max(intermediate_size, 128),
-                batch=min(batch, 2),
+                # Match the rows of every ForwardBatch field, including Radix hits.
+                batch=batch,
                 bench=False,
             )
             sglang_native_payload = native_report.to_dict()
@@ -245,7 +246,9 @@ def run_engine_g1_regression(
                     engine="sglang_native",
                 )
             )
-        except Exception:
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning("Native SGLang G1 failed: %s", exc, exc_info=True)
             sglang_native_payload = {"parity_ok": False, "error": "native_sglang_e2e_failed"}
 
     native_chain_rows = [c for c in chains if c.engine in ("vllm_native", "sglang_native")]
