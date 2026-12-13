@@ -74,6 +74,10 @@ def _run_cert_e2e() -> Dict[str, Any]:
         "elapsed_s": elapsed_s,
         "returncode": proc.returncode,
         "profile": (cert or {}).get("profile"),
+        "failed_stages": {
+            name: stage for name, stage in (cert or {}).get("stages", {}).items()
+            if not stage.get("ok")
+        },
         "inventory": (cert or {}).get("inventory"),
         "stdout_tail": (proc.stdout + proc.stderr)[-2000:],
     }
