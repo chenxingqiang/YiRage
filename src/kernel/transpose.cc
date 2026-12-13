@@ -70,6 +70,8 @@ void from_json(json const &j, KNTranspose01Op &op) {
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNTranspose01Op::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNTranspose01Op::fingerprint(void) { return false; }
 #endif
 
 } // namespace kernel

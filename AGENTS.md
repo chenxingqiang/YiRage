@@ -11,6 +11,10 @@ Keep hosted macOS contracts separate from hardware results. A missing Metal
 device must remain visible in CI and fail the manual MPS probe. Run the full
 MPS suite on a physical Mac during hardware validation.
 
+Reject missing CUDA fingerprint symbols at import. Unsupported fingerprints
+must invalidate both reference and candidate verification. Never substitute a
+successful no-op for a missing CUDA implementation.
+
 ### KV lifetime validation v0.1
 
 Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_trace` for the
