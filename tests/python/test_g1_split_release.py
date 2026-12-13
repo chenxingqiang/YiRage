@@ -27,7 +27,7 @@ def test_split_release(serving):
         assert data["native_parity_ok"] is True
         assert data[key]["parity_ok"] is True and not data[key].get("error")
         if name == "sglang":
-            assert data[key]["batch"] == 2
+            assert data[key]["batch"] == data["sglang_hybrid"]["batch"] == 3
             assert data[key]["radix_partial"] is True
             assert data[key]["used_rf_mlp"] is True
         rows = [row for row in data["chains"] if row["engine"] == key]
