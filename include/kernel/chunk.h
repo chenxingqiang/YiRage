@@ -15,10 +15,33 @@
 
 #pragma once
 
+#include "cutlass/cutlass.h"
 #include "kernel/operator.h"
 
 namespace yirage {
 namespace kernel {
+
+// A partition indexes a dense logical fingerprint, independent of data strides.
+// Transpose01 keeps the trailing slab intact and swaps the two outer axes.
+struct FingerprintRegion {
+  size_t inner, width, extent, start;
+  bool transpose;
+
+  CUTLASS_HOST_DEVICE size_t index(size_t i) const {
+    size_t block = i / inner;
+    size_t row = block / width;
+    size_t col = block % width;
+    size_t mapped = transpose ? col * extent + row : row * extent + start + col;
+    return mapped * inner + i % inner;
+  }
+};
+
+bool fingerprint_partition(KNOperator const &op, int axis, bool join);
+bool fingerprint_transpose01(KNOperator const &op);
+#ifdef YIRAGE_FINGERPRINT_USE_CUDA
+bool copy_cuda_region(type::FPType *whole, type::FPType *part, size_t count,
+                      FingerprintRegion region, bool join, int device);
+#endif
 
 class KNChunkOp : public yirage::kernel::KNOperator {
 public:
