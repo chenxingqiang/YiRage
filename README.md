@@ -273,6 +273,11 @@ pytest tests/python -v
 
 #### 8. Troubleshooting
 
+CUDA probabilistic verification rejects graphs containing AllGather,
+ReduceScatter, Broadcast, P2P send or receive, Concat, Split, Conv2d or
+Transpose01 until these operators have CUDA fingerprint implementations.
+This restriction applies to reference and candidate graphs.
+
 On Linux, a missing versioned `libz3.so` can indicate a mismatch between
 the build and import environments. Install the build requirements and
 `z3-solver` in the active environment before an editable build with

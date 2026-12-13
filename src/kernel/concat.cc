@@ -100,6 +100,8 @@ void from_json(json const &j, KNConcatOp &op) {
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNConcatOp::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNConcatOp::fingerprint(void) { return false; }
 #endif
 
 } // namespace kernel

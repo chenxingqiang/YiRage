@@ -95,6 +95,8 @@ void from_json(json const &j, KNSplitOp &op) {
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNSplitOp::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNSplitOp::fingerprint(void) { return false; }
 #endif
 
 } // namespace kernel

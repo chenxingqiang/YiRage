@@ -92,6 +92,11 @@ jobs:
       
       - name: Test YiRage Import
         run: |
+          # Report all missing operator fingerprints before the loader stops at the first.
+          nm -D -C --undefined-only python/yirage/core*.so > "$RUNNER_TEMP/core-undefined.txt"
+          if grep -F '::fingerprint()' "$RUNNER_TEMP/core-undefined.txt"; then
+            exit 1
+          fi
           test -f "$Z3_LIB_PATH"
           python -c "import ctypes, os; ctypes.CDLL(os.environ['Z3_LIB_PATH'])"
           python -c "import yirage; print('YiRage import successful!')"
