@@ -71,8 +71,9 @@ KNSplitOp::KNSplitOp(Graph *_graph, DTensor const &input, int size, int dim)
 }
 
 KNSplitOp::~KNSplitOp() {
-  for (auto &output : output_tensors) {
-    kgraph->free(output);
+  // Graph storage is a stack. Release the second output first.
+  for (auto it = output_tensors.rbegin(); it != output_tensors.rend(); ++it) {
+    kgraph->free(*it);
   }
 }
 
