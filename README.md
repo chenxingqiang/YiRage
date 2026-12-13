@@ -278,10 +278,15 @@ CPU and CUDA using the same index mapping. The host graph check in
 [Build Test](.github/workflows/build-test.yml) poisons output buffers before
 checking every element of an unequal split, reversed concat, three-way chunk
 and rectangular transpose with a trailing dimension. It also rejects overlapping
-split outputs, inconsistent sizes and negative offsets. CUDA device parity is
-pending. CUDA probabilistic verification still rejects reference and candidate
-graphs containing AllGather, ReduceScatter, Broadcast, P2P send or receive,
-or Conv2d.
+split outputs, inconsistent sizes and negative offsets.
+
+Conv2d fingerprints use NCHW inputs and grouped OIHW filters, with independent
+stride, padding and dilation per axis. CPU and CUDA share the same modular
+cross-correlation. Build Test compares a depthwise example with integer-valued
+PyTorch FP64 outputs reduced modulo 13,861. It rejects inconsistent output
+shapes and oversized effective kernels before launch. CUDA device parity is
+pending. CUDA verification still rejects reference and candidate graphs
+containing AllGather, ReduceScatter, Broadcast, P2P send or P2P receive.
 
 On Linux, a missing versioned `libz3.so` can indicate a mismatch between
 the build and import environments. Install the build requirements and
@@ -990,6 +995,7 @@ when evidence is missing.
 | Check | Evidence to retain |
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| CUDA Conv2d fingerprints | Compare every residue with the CPU result for dense, grouped and depthwise filters. Cover unequal strides, dilation, padding and partial final blocks. |
 | CUDA tensor fingerprints | Compare every fingerprint element against the host graph for uneven splits, reversed concatenation, chunks and transpose. Include non-leading axes and multi-block launches. |
 | P8 policy recheck | Freeze the policy before replay on independent real prompts. Compare quality, peak memory, throughput and tail latency with the engine baseline. |
 | P7 migration under contention | Trace real source and destination pools, compare concurrent transfers with a no-migration baseline, and report transfer latency, serving tails and output parity. |

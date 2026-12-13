@@ -95,21 +95,6 @@ void from_json(json const &j, KNChunkOp &op) {
 
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
 namespace {
-bool valid_buffer(DTensor const &t) {
-  if (t.num_dims < 1 || t.num_dims > config::MAX_TENSOR_DIMS ||
-      t.fp_offset < 0 || t.fp_offset % sizeof(type::FPType) != 0 ||
-      static_cast<size_t>(t.fp_offset) >= config::MAX_DMEM_FP_SIZE)
-    return false;
-  size_t remaining =
-      (config::MAX_DMEM_FP_SIZE - t.fp_offset) / sizeof(type::FPType);
-  for (int d = 0; d < t.num_dims; ++d) {
-    if (t.dim[d] <= 0)
-      return false;
-    remaining /= t.dim[d];
-  }
-  return remaining != 0;
-}
-
 bool copy_region(Graph const &graph, DTensor const &whole, DTensor const &part,
                  FingerprintRegion region, bool join) {
   auto mesh = graph.gpu_dim;
@@ -141,20 +126,13 @@ bool copy_region(Graph const &graph, DTensor const &whole, DTensor const &part,
   return true;
 }
 
-bool compatible(DTensor const &a, DTensor const &b) {
-  return valid_buffer(b) && a.num_dims == b.num_dims &&
-         a.data_type == b.data_type &&
-         (a.fp_offset + a.fingerprint_size() <=
-              static_cast<size_t>(b.fp_offset) ||
-          b.fp_offset + b.fingerprint_size() <=
-              static_cast<size_t>(a.fp_offset));
-}
 } // namespace
 
 bool fingerprint_partition(KNOperator const &op, int axis, bool join) {
   auto const &full = join ? op.output_tensors : op.input_tensors;
   auto const &parts = join ? op.input_tensors : op.output_tensors;
-  if (full.size() != 1 || parts.empty() || !valid_buffer(full.front()))
+  if (full.size() != 1 || parts.empty() ||
+      !valid_fingerprint_buffer(full.front()))
     return false;
   auto const &whole = full.front();
   if (axis < 0 || axis >= whole.num_dims)
@@ -162,7 +140,8 @@ bool fingerprint_partition(KNOperator const &op, int axis, bool join) {
   int remaining = whole.dim[axis];
   size_t output_end = 0;
   for (auto const &part : parts) {
-    if (!compatible(whole, part) || part.dim[axis] > remaining)
+    if (!separate_fingerprint_buffers(whole, part) ||
+        part.dim[axis] > remaining)
       return false;
     for (int d = 0; d < whole.num_dims; ++d)
       if (d != axis && whole.dim[d] != part.dim[d])
@@ -198,7 +177,8 @@ bool fingerprint_transpose01(KNOperator const &op) {
     return false;
   auto const &src = op.input_tensors.front();
   auto const &dst = op.output_tensors.front();
-  if (!valid_buffer(src) || src.num_dims < 2 || !compatible(src, dst))
+  if (!valid_fingerprint_buffer(src) || src.num_dims < 2 ||
+      !separate_fingerprint_buffers(src, dst))
     return false;
   for (int d = 0; d < src.num_dims; ++d)
     if (dst.dim[d] != src.dim[d < 2 ? 1 - d : d])

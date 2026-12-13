@@ -20,6 +20,11 @@ Split and chunk allocate separate outputs, so initialize and verify every
 destination. Release them in reverse allocation order. CUDA compilation and
 symbol resolution do not establish device parity.
 
+For Conv2d, check exact residues against integer-valued PyTorch FP64
+cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
+Preserve the oversized-kernel regression with stride greater than one.
+Collect real CUDA parity separately in the hardware campaign.
+
 ### KV lifetime validation v0.1
 
 Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_trace` for the

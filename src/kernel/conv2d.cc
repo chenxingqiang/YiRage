@@ -7,6 +7,7 @@
 #include "kernel/graph.h"
 #include "utils/hash_utils.h"
 #include <cassert>
+#include <limits>
 
 namespace yirage {
 namespace kernel {
@@ -14,7 +15,14 @@ namespace kernel {
 namespace {
 
 int conv2d_out_dim(int in, int pad, int dilation, int kernel, int stride) {
-  return (in + 2 * pad - dilation * (kernel - 1) - 1) / stride + 1;
+  if (in <= 0 || kernel <= 0 || pad < 0 || dilation <= 0 || stride <= 0)
+    return 0;
+  int64_t span = int64_t(in) + 2LL * pad - int64_t(dilation) * (kernel - 1) - 1;
+  if (span < 0)
+    return 0;
+  int64_t extent = span / stride + 1;
+  return extent <= std::numeric_limits<int>::max() ? static_cast<int>(extent)
+                                                   : 0;
 }
 
 } // namespace
@@ -54,7 +62,7 @@ KNOperator *Graph::create_conv2d_op(DTensor const &input, DTensor const &weight,
       weight.dim[0] % groups != 0) {
     return nullptr;
   }
-  if (input.dim[1] != weight.dim[1] * groups) {
+  if (input.dim[1] / groups != weight.dim[1]) {
     return nullptr;
   }
   if (stride_h <= 0 || stride_w <= 0 || dilation_h <= 0 || dilation_w <= 0) {
@@ -164,11 +172,53 @@ bool kn_operator_conv2d_params(KNOperator const *op, int *stride_h,
   return true;
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNConv2dOp::fingerprint(void) {
+  if (input_tensors.size() != 2 || output_tensors.size() != 1 || groups <= 0 ||
+      kgraph->disable_fingerprint)
+    return false;
+  auto const &x = input_tensors[0];
+  auto const &w = input_tensors[1];
+  auto const &y = output_tensors[0];
+  if (y.num_dims != 4 || !separate_fingerprint_buffers(y, x) ||
+      !separate_fingerprint_buffers(y, w) || x.dim[1] % groups ||
+      w.dim[0] % groups || x.dim[1] / groups != w.dim[1] ||
+      y.dim[0] != x.dim[0] || y.dim[1] != w.dim[0] ||
+      y.dim[2] !=
+          conv2d_out_dim(x.dim[2], padding_h, dilation_h, w.dim[2], stride_h) ||
+      y.dim[3] !=
+          conv2d_out_dim(x.dim[3], padding_w, dilation_w, w.dim[3], stride_w))
+    return false;
+  auto mesh = kgraph->gpu_dim;
+  if (!mesh.x || mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 || mesh.z != 1)
+    return false;
+  auto *manager = DeviceMemoryManager::get_instance();
+  if (!manager || manager->num_gpus < static_cast<int>(mesh.x))
+    return false;
+  Conv2dFingerprint spec{x.dim[1],  x.dim[2],  x.dim[3],   w.dim[0],   w.dim[2],
+                         w.dim[3],  y.dim[2],  y.dim[3],   stride_h,   stride_w,
+                         padding_h, padding_w, dilation_h, dilation_w, groups};
+  for (unsigned rank = 0; rank < mesh.x; ++rank) {
+    char *base = manager->fp_base_ptr[rank];
+    if (!base)
+      return false;
+    auto *input = reinterpret_cast<type::FPType const *>(base + x.fp_offset);
+    auto *weight = reinterpret_cast<type::FPType const *>(base + w.fp_offset);
+    auto *out = reinterpret_cast<type::FPType *>(base + y.fp_offset);
+    size_t count = y.num_elements();
+#ifdef YIRAGE_FINGERPRINT_USE_CUDA
+    if (!launch_conv2d_fingerprint(spec, input, weight, out, count,
+                                   manager->gpu_id))
+      return false;
+#else
+    for (size_t i = 0; i < count; ++i)
+      out[i] = spec.evaluate(input, weight, i);
+#endif
+  }
+  return true;
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNConv2dOp::fingerprint(void) { return true; }
-#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
-bool KNConv2dOp::fingerprint(void) { return false; }
 #endif
 
 } // namespace kernel

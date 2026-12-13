@@ -138,13 +138,35 @@ jobs:
             last->output_tensors[0].fp_offset = -1;
             assert(!last->fingerprint());
             last->output_tensors[0].fp_offset = t.fp_offset;
+            auto a = g.new_input({1, 2, 3, 4}, {24, 12, 4, 1}, type::DT_FLOAT16,
+                                 layout::DmemRowMajor);
+            auto w = g.new_input({2, 1, 2, 2}, {4, 4, 2, 1}, type::DT_FLOAT16,
+                                 layout::DmemRowMajor);
+            auto y = g.conv2d(a, w, 1, 2, 1, 0, 2, 1, 2);
+            auto *conv = g.operators.back();
+            assert(y.num_elements() == 12);
+            for (int i = 0; i < 24; ++i)
+              ptr(a)[i] = 13860 - i;
+            for (int i = 0; i < 8; ++i)
+              ptr(w)[i] = 301 + i;
+            std::fill_n(ptr(y), y.num_elements(), 65535);
+            assert(conv->fingerprint());
+            // PyTorch FP64 conv2d with integer inputs, reduced modulo 167 * 83.
+            type::FPType expected[] = {10522, 9308, 7189, 4769, 10544, 9338,
+                                       3098, 1868, 6250, 3798, 3168, 1946};
+            for (int i = 0; i < 12; ++i)
+              assert(ptr(y)[i] == expected[i]);
+            conv->output_tensors[0].dim[3]++;
+            assert(!conv->fingerprint());
+            conv->output_tensors[0].dim[3]--;
+            assert(!g.create_conv2d_op(a, w, 3, 1, 0, 0, 3, 1, 2));
           }
           CPP
           g++ -std=c++17 -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude \
             -Ideps/cutlass/include -Ibuild/_deps/yirage_cutlass-src/include \
             -Ideps/json/include -Ibuild/_deps/nlohmann_json-src/include \
             -ffunction-sections -fdata-sections -Wl,--gc-sections \
-            src/kernel/{input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose}.cc \
+            src/kernel/{input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d}.cc \
             src/base/{data_type,layout}.cc src/utils/json_utils.cc \
             "$RUNNER_TEMP/regions.cc" -o "$RUNNER_TEMP/regions"
           "$RUNNER_TEMP/regions"
