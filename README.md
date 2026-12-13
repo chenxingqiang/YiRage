@@ -268,6 +268,13 @@ pytest tests/python -v
 
 #### 8. Troubleshooting
 
+On Linux, a missing versioned `libz3.so` can indicate a mismatch between
+the build and import environments. Install the build requirements and
+`z3-solver` in the active environment before an editable build with
+`python -m pip install --no-build-isolation -e .`. The CI helper uses the
+same wheel for CMake headers, linking and runtime lookup. Avoid symlinking
+a different system ABI under the requested version.
+
 <details>
 <summary><strong>CMake not found</strong></summary>
 
