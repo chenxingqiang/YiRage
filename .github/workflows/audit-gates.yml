@@ -36,8 +36,8 @@ jobs:
             tests/python/test_runtime_fusion_s32_engine_g1_regression.py \
             -k "native_release or audit or g1_native"
 
-  mps-cert:
-    runs-on: macos-14
+  macos-contract:
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -54,9 +54,20 @@ jobs:
           python scripts/check_backend_matrix.py
           python -m pytest -q tests/python/test_audit_release_gates.py
           python - <<'PY'
+          import os
           import platform
           import torch
           print(platform.machine(), torch.__version__)
           assert platform.machine() == "arm64", platform.machine()
-          assert torch.backends.mps.is_available(), "macos-14 runner has no MPS"
+          assert torch.backends.mps.is_built(), "PyTorch lacks MPS support"
+          if not torch.backends.mps.is_available():
+              if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch":
+                  raise SystemExit("Manual MPS probe requires a visible Metal device")
+              print("::warning::No Metal device. MPS execution remains unverified.")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print("**MPS execution unverified** — no device on this host.", file=summary)
+          else:
+              x = torch.arange(8, dtype=torch.float32)
+              torch.testing.assert_close(x.to("mps").square().cpu(), x.square())
+              print("MPS device arithmetic passed")
           PY

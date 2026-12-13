@@ -107,3 +107,178 @@ def test_torch_paged_full_layer_tiny_parity(serving):
     assert report.parity_ok is True
     if hasattr(report, "paged_kv_bridged"):
         assert report.paged_kv_bridged is True
+
+
+def test_vllm_allocator_trace_shared_prefix_and_reuse(serving):
+    import torch
+    import vllm
+    from vllm import SamplingParams
+    from vllm.utils.hashing import sha256
+    from vllm.v1.core import kv_cache_utils
+    from vllm.v1.core.kv_cache_manager import KVCacheManager
+    from vllm.v1.kv_cache_interface import FullAttentionSpec, KVCacheConfig, KVCacheGroupSpec
+    from vllm.v1.request import Request, RequestStatus
+
+    from yirage.serving.kv_meta import VllmAllocatorTrace, block_tables_to_paged_kv
+
+    assert vllm.__version__.split("+")[0] == "0.26.0"
+    if not hasattr(kv_cache_utils, "NONE_HASH"):
+        kv_cache_utils.init_none_hash(sha256)
+    hasher = kv_cache_utils.get_request_block_hasher(16, sha256)
+
+    def request(name, tokens):
+        return Request(name, tokens, SamplingParams(max_tokens=1), None, block_hasher=hasher)
+
+    spec = FullAttentionSpec(block_size=16, num_kv_heads=1, head_size=64, dtype=torch.float16)
+    config = KVCacheConfig(4, [], [KVCacheGroupSpec(["layer"], spec)])
+    capture = VllmAllocatorTrace()
+    manager = KVCacheManager(config, 64, 16, 16, metrics_collector=capture)
+    a = request("a", [1] * 16 + [2])
+    b = request("b", [1] * 16 + [3])
+    assert manager.allocate_slots(a, 17) is not None
+    capture.checkpoint(manager, ["a"])
+    shared = manager.get_block_ids("a")[0][0]
+    hit, count, _ = manager.get_computed_blocks(b)
+    assert count == 16
+    assert manager.allocate_slots(b, 1, count, hit) is not None
+    capture.checkpoint(manager, ["a", "b"])
+    assert manager.get_block_ids("b")[0][0] == shared
+    assert manager.block_pool.blocks[shared].ref_cnt == 2
+    a.status = RequestStatus.FINISHED_ABORTED
+    manager.free(a)
+    capture.checkpoint(manager, ["b"])
+    assert manager.block_pool.blocks[shared].ref_cnt == 1
+    manager.free(b)
+    capture.checkpoint(manager, [])
+    assert manager.block_pool.blocks[shared].ref_cnt == 0
+    assert manager.block_pool.get_cached_block(a.block_hashes[0], [0]) is not None
+
+    # Zero live requests still leave a cached prefix until actual eviction.
+    with pytest.raises(ValueError, match="owner"):
+        capture.replay().reclaim((shared, 1))
+
+    pressure = request("pressure", [4] * 48)
+    assert manager.allocate_slots(pressure, 48) is not None
+    capture.checkpoint(manager, ["pressure"])
+    assert shared in manager.get_block_ids("pressure")[0]
+    assert manager.block_pool.get_cached_block(a.block_hashes[0], [0]) is None
+    assert capture.device_completion_observed is False
+    assert ("retain", (shared, 1), "request:b") in capture.events
+    assert ("release", (shared, 1), "prefix") in capture.events
+    assert ("register", (shared, 2), None) in capture.events
+    trace = capture.replay()
+    batch = block_tables_to_paged_kv([[shared]], [16])
+    with pytest.raises(ValueError, match="stale"):
+        trace.begin_read(batch, {shared: 1})
+    with pytest.raises(ValueError, match="owner"):
+        trace.reclaim((shared, 2))
+    manager.free(pressure)
+    with pytest.raises(ValueError, match="incomplete"):
+        capture.replay()
+    capture.checkpoint(manager, [])
+    capture.replay()
+    assert manager.allocate_slots(request("new", [5] * 16), 16) is not None
+    with pytest.raises(ValueError, match="reference count"):
+        capture.checkpoint(manager, [])
+    with pytest.raises(ValueError, match="incomplete"):
+        capture.replay()
+
+
+@pytest.mark.parametrize("miss_launch", [False, True], ids=["complete", "missed-checkpoint"])
+def test_vllm_scheduler_trace_abort_and_reuse(serving, tmp_path, miss_launch):
+    import torch
+    from transformers import LlamaConfig
+    from vllm import SamplingParams
+    from vllm.config import CacheConfig, ModelConfig, SchedulerConfig, VllmConfig
+    from vllm.utils.hashing import sha256
+    from vllm.v1.core import kv_cache_utils
+    from vllm.v1.core.sched.scheduler import Scheduler
+    from vllm.v1.kv_cache_interface import FullAttentionSpec, KVCacheConfig, KVCacheGroupSpec
+    from vllm.v1.request import Request, RequestStatus
+    from vllm.v1.structured_output import StructuredOutputManager
+
+    from yirage.serving.kv_meta import VllmAllocatorTrace
+
+    # Local model metadata only. No weights, tokenizer or model runner.
+    LlamaConfig(
+        architectures=["LlamaForCausalLM"], hidden_size=64, intermediate_size=128,
+        num_hidden_layers=1, num_attention_heads=1, num_key_value_heads=1,
+        max_position_embeddings=64,
+    ).save_pretrained(tmp_path)
+    # The missed checkpoint must fail even if two of three owners survive.
+    capacity = 3 if miss_launch else 2
+    config = VllmConfig(
+        model_config=ModelConfig(model=str(tmp_path), skip_tokenizer_init=True, max_model_len=64),
+        cache_config=CacheConfig(block_size=16, enable_prefix_caching=True),
+        scheduler_config=SchedulerConfig(
+            max_model_len=64, max_num_seqs=capacity, max_num_batched_tokens=64,
+            is_encoder_decoder=False, async_scheduling=False,
+        ),
+    )
+    config.cache_config.num_gpu_blocks = capacity + 2
+    spec = FullAttentionSpec(block_size=16, num_kv_heads=1, head_size=64, dtype=torch.float16)
+    pool_config = KVCacheConfig(capacity + 2, [], [KVCacheGroupSpec(["layer"], spec)])
+    scheduler = Scheduler(config, pool_config, StructuredOutputManager(config), 16, 16)
+    if not hasattr(kv_cache_utils, "NONE_HASH"):
+        kv_cache_utils.init_none_hash(sha256)
+    hasher = kv_cache_utils.get_request_block_hasher(16, sha256)
+
+    def submit(name, tokens):
+        req = Request(name, tokens, SamplingParams(max_tokens=2), None, block_hasher=hasher)
+        scheduler.add_request(req)
+        return req
+
+    try:
+        manager = scheduler.kv_cache_manager
+        capture = VllmAllocatorTrace()
+        capture.attach_scheduler(scheduler)
+        with pytest.raises(ValueError, match="already attached"):
+            VllmAllocatorTrace().attach_scheduler(scheduler)
+        a = submit("a", [1] * 16 + [2])
+        b = submit("b", [1] * 16 + [3])
+        expected = {"a": 17, "b": 1}
+        if miss_launch:
+            submit("c", [1] * 16 + [4])
+            expected["c"] = 1
+        waiting = submit("waiting", [5] * 17)
+        step = scheduler.schedule()
+        assert step.num_scheduled_tokens == expected
+        abort = RequestStatus.FINISHED_ABORTED
+        if miss_launch:
+            # Without the launch checkpoint one of the original owners is lost.
+            assert scheduler.finish_requests("a", abort) == [a]
+            with pytest.raises(ValueError, match="unverified same-step"):
+                capture.checkpoint_scheduler(scheduler)
+            with pytest.raises(ValueError, match="incomplete"):
+                capture.replay()
+            return
+        capture.checkpoint_scheduler(scheduler)
+        shared = manager.get_block_ids("a")[0][0]
+        assert manager.get_block_ids("b")[0][0] == shared
+        assert manager.block_pool.blocks[shared].ref_cnt == 2
+        before = capture.events
+        assert scheduler.finish_requests("waiting", abort) == [waiting]
+        capture.checkpoint_scheduler(scheduler)
+        assert capture.events == before
+        assert scheduler.finish_requests("a", abort) == [a]
+        assert a.status == abort and b.status == RequestStatus.RUNNING
+        capture.checkpoint_scheduler(scheduler)
+        assert manager.block_pool.blocks[shared].ref_cnt == 1
+        assert ("release", (shared, 1), "request:a") in capture.events
+        assert ("release", (shared, 1), "request:b") not in capture.events
+        before = capture.events
+        assert scheduler.finish_requests("a", abort) == []
+        capture.checkpoint_scheduler(scheduler)
+        assert capture.events == before
+        assert scheduler.finish_requests("b", abort) == [b]
+        capture.checkpoint_scheduler(scheduler)
+        assert manager.block_pool.blocks[shared].ref_cnt == 0
+        assert manager.block_pool.get_cached_block(a.block_hashes[0], [0]) is not None
+        submit("pressure", [4] * 48)
+        assert scheduler.schedule().num_scheduled_tokens == {"pressure": 48}
+        capture.checkpoint_scheduler(scheduler)
+        assert ("register", (shared, 2), None) in capture.events
+        assert capture.device_completion_observed is False
+        capture.replay()
+    finally:
+        scheduler.shutdown()

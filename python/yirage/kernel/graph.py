@@ -1290,8 +1290,61 @@ def _has_fused_customized_op(cygraph) -> bool:
     )
 
 
+def _is_batched_gated_mlp(ops):
+    """Match single or chunked 3D gated projections using exact tensor edges."""
+    def args(op):
+        return [t["guid"] for t in op["input_tensors"]]
+
+    def results(op):
+        return [t["guid"] for t in op["output_tensors"]]
+
+    inputs = [results(op)[0] for op in ops if op["op_type"] == "kn_input_op"]
+    body = [op for op in ops if op["op_type"] != "kn_input_op"]
+    if len(inputs) != 4 or not body or body[-1]["op_type"] != "kn_output_op":
+        return False
+    x, wg, wu, wd = inputs
+    slices = [x]
+    if body[0]["op_type"] == "kn_chunk_0_op":
+        chunk = body.pop(0)
+        slices = results(chunk)
+        if args(chunk) != [x] or len(slices) < 2:
+            return False
+    if len(body) != 6 * len(slices) or any(len(results(op)) != 1 for op in body[:-1]):
+        return False
+    projected = []
+    for i, part in enumerate(slices):
+        gate, activation, up, product, down = body[5*i:5*i+5]
+        if activation["op_type"] not in ("kn_silu_op", "kn_gelu_op"):
+            return False
+        if [op["op_type"] for op in (gate, up, product, down)] != [
+            "kn_matmul_op", "kn_matmul_op", "kn_mul_op", "kn_matmul_op"
+        ]:
+            return False
+        if not (args(gate) == [part, wg] and args(activation) == results(gate)
+                and args(up) == [part, wu] and args(product) == results(activation) + results(up)
+                and args(down) == results(product) + [wd]):
+            return False
+        projected.append(results(down))
+    merged = projected[0]
+    for op, part in zip(body[5*len(slices):-1], projected[1:]):
+        if op["op_type"] not in ("kn_concat_0_op", "kn_concat_first_op_id"):
+            return False
+        if args(op) != merged + part or int(op.get("concat_dim", 0)) != 0:
+            return False
+        merged = results(op)
+    return args(body[-1]) == merged
+
+
 def _interpret_mugraph_on_cpu_impl(cygraph, input_tensors):
     ops = cygraph.get_graph_structure()
+
+    # Keep FP32 intermediates across the activation and both projections.
+    # Reuse the graph interpreter, with one rounding at the public output.
+    if (len(input_tensors) == 4
+            and all(t.ndim == 3 and t.dtype == torch.float16 for t in input_tensors)
+            and _is_batched_gated_mlp(ops)):
+        outputs = _interpret_mugraph_on_cpu_impl(cygraph, [t.float() for t in input_tensors])
+        return [t.to(torch.float16) for t in outputs]
 
     # Map stensor / dtensor guid → torch.Tensor
     tensor_map: dict = {}

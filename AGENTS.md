@@ -1,5 +1,64 @@
 # AGENTS.md
 
+### CPU build and split G1 certification
+
+Run the two G1 reports in their separate engine environments at one revision.
+Keep all SGLang metadata rows aligned with the capped native batch. Require
+partial Radix hits and actual RF MLP parity. Verify the Linux import in a new
+step using the Z3 wheel paths persisted by the build helper.
+
+Keep hosted macOS contracts separate from hardware results. A missing Metal
+device must remain visible in CI and fail the manual MPS probe. Run the full
+MPS suite on a physical Mac during hardware validation.
+
+Reject missing CUDA fingerprint symbols at import. Unsupported fingerprints
+must invalidate both reference and candidate verification. Never substitute a
+successful no-op for a missing CUDA implementation.
+
+### KV lifetime validation v0.1
+
+Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_trace` for the
+offline metadata contract. Keep generation snapshots paired with launch-time page tables.
+Do not infer global ownership from a batch or treat destination readiness as source
+completion. Require real adapter traces, output parity and paired performance measurements
+separately before claiming engine support or performance gains.
+
+For P1 run `python -m pytest tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py -k 'allocator_trace or scheduler_trace'`
+with the pinned vLLM CPU wheel. Checkpoint after every manager mutation, including free.
+Checkpoint the dedicated scheduler after schedule and finish_requests. CPU cancellation
+covers queue and allocator state. Batch device completion, copy ordering and native
+measurements in the deferred hardware validation run described in README.md.
+
+For P2 run `python -m pytest tests/python/test_runtime_fusion_s1.py -k kv_state`.
+Keep the static verifier independent of P0 replay. Preserve the 24-order comparison
+and check missing edges explicitly. Never infer ordering from tuple position.
+
+For P3 run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_policy`.
+Bind against a fresh same-pool snapshot under the engine guard. Keep fallback explicit.
+CPU identity parity does not establish native dispatch or an overhead bound.
+
+For P4 run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k 'kv_quant or llama_greedy'`.
+Count K and V payloads, scales and padding once per unique page. Keep CPU encoded
+storage distinct from resident engine memory and device-side performance.
+
+For P5 run `python -m pytest -qs tests/python/test_runtime_fusion_s4_kv.py -k kv_selection`.
+Report top-1 hits and full attention output error separately. Keep per-request selection
+private. Skipping a position never authorizes reclaiming a shared page.
+
+For P6 run the SGLang 1.0 CPU paged-policy test in test_runtime_fusion_s12_sglang_e2e.py.
+Keep request row generations and physical allocation generations distinct. The
+adapter requires a stable snapshot under the engine guard.
+
+For P7 run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_migration`.
+Scope generations to (pool, block). Preserve logical spans across moves and keep
+the source pinned through cancellation until the worker stops. Check device
+timelines and serving impact separately in the deferred hardware run.
+
+For P8 run `python -m pytest -qs tests/python/test_runtime_fusion_s4_kv.py -k kv_search`.
+Keep calibration and held-out cases independent. Only recheck the top verified
+candidate. A held-out veto must restore identity without trying the runner-up.
+Treat encoded bytes and CPU attention error separately from serving performance.
+
 ## YiRage 无限优化闭环（Infinite Optimization Loop）— **RuntimeFusion × MetaX MACA**
 
 > **当前主目标（2026-07-27）**：以 **RuntimeFusion（RF）** 将搜索期 **FusionPlan** 裁成可调度的 **FusionCapsule**，嵌入 vLLM / SGLang：引擎保留连续批处理、PagedAttention、RadixAttention 与总调度权；YiRage 在 serving **每一步**按引擎 meta **弹性选择/编排**融合块。这是「引擎原生协同」的工业路径，**不是**把整网烤进独占 MegaKernel 的编译霸权。MACA 真卡与 CUDA 执行能力仍是**支撑轨**。

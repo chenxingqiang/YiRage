@@ -111,6 +111,14 @@ jobs:
           print(f"SGLang native gate executed {tests} tests")
           PY
 
+      - name: SGLang paged KV policy adapter
+        env:
+          YIRAGE_BACKEND: cpu
+          PYTHONPATH: python:tests/python
+        run: |
+          python3 -m pytest -q --tb=short -rs -o addopts="" \
+            tests/python/test_runtime_fusion_s12_sglang_e2e.py::test_sglang_paged_policy_cross_engine
+
       - name: Certify separate CPU engine runs from this checkout
         env:
           YIRAGE_BACKEND: cpu

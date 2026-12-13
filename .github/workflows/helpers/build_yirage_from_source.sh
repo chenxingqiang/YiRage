@@ -95,6 +95,5 @@ make -j"$(nproc)"
 
 # Install YiRage
 cd "$YIRAGE_ROOT" || { echo "Error: Could not change directory to $YIRAGE_ROOT"; exit 1; }
-# Add LD_LIBRARY_PATH for Z3
-export LD_LIBRARY_PATH="/usr/lib:/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH}"
-pip install -e .
+# Keep the extension RUNPATH pointed at the installed z3-solver package.
+python3 -m pip install --no-build-isolation -e .

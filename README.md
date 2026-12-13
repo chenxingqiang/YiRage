@@ -26,6 +26,8 @@
 
 YiRage embeds **RuntimeFusion (RF)** into inference engines (vLLM / SGLang): the engine keeps scheduling and KV ownership; RF selects **FusionCapsule** blocks per decode step from cached **FusionPlan** search results, with same-backend search/profile/execute across CUDA, MACA, CPU, and other targets.
 
+**[Stateful KV cache compilation](#stateful-kv-cache-compilation)** extends this work to page ownership and asynchronous access. Start with the [offline contract](#kv-state-and-lifetime-contract-v01), [delivery plan](#delivery-plan-and-acceptance-criteria) or [proposed benchmarks](#kv-serving-evaluation).
+
 - Unified optimization workflow across CUDA, ROCm, CPU, MPS, Ascend, MACA, TPU, XPU, FPGA, Triton, NKI, and MLIR backends
 - **Same-backend hardware optimization**: search, profile, cache, and execute on the **installed target** (CPU on CPU, CUDA on GPU)—not cross-backend mixes such as CPU search with CUDA execution
 - Hardware-aware search, profiling, and kernel generation for deployment-focused LLM inference
@@ -58,7 +60,7 @@ remove the need for the native runtime.
 | C++ compiler | C++17 capable | GCC ≥ 9, Clang ≥ 10, Apple Clang ≥ 13, or MSVC 2019+ |
 | Cython      | ≥ 0.29 | Installed automatically as a build requirement |
 | Git         | any | Required to clone and to fetch submodules |
-| Backend SDK | varies | See [Backend-specific installation](#3-backend-specific-installation) below |
+| Backend SDK | varies | See [Backend-specific installation](#4-backend-specific-installation) below |
 
 After cloning, initialize git submodules (vendored third-party code lives under `deps/`):
 
@@ -169,6 +171,11 @@ pip install "yirage[mps]"           # or:
 YIRAGE_BACKEND=mps pip install -e . # explicit
 ```
 
+The hosted macOS contract checks arm64 and an MPS-enabled PyTorch build.
+A host without Metal reports device execution as unverified. Manual Audit
+gates require device access. For the hardware run, execute
+`python tests/mps/run_all_mps_tests.py` on a physical Mac with YiRage installed.
+
 ##### Huawei Ascend NPU
 
 📖 Full walk-through: **[docs/ascend_installation_guide.md](docs/ascend_installation_guide.md)**
@@ -265,6 +272,18 @@ pytest tests/python -v
 ```
 
 #### 8. Troubleshooting
+
+CUDA probabilistic verification rejects graphs containing AllGather,
+ReduceScatter, Broadcast, P2P send or receive, Concat, Split, Conv2d or
+Transpose01 until these operators have CUDA fingerprint implementations.
+This restriction applies to reference and candidate graphs.
+
+On Linux, a missing versioned `libz3.so` can indicate a mismatch between
+the build and import environments. Install the build requirements and
+`z3-solver` in the active environment before an editable build with
+`python -m pip install --no-build-isolation -e .`. The CI helper uses the
+same wheel for CMake headers, linking and runtime lookup. Avoid symlinking
+a different system ABI under the requested version.
 
 <details>
 <summary><strong>CMake not found</strong></summary>
@@ -487,6 +506,503 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 - Device memory management
 - Kernel launch and synchronization
 - JIT compilation support
+
+---
+
+## Stateful KV cache compilation
+
+**Current scope · P0, P1-A/B and P2–P8 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
+captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
+The [identity policy](#p3-identity-policy-compiler),
+[quantization](#p4-cpu-kv-quantization) and [selection](#p5-cpu-kv-selection) are opt-in.
+[P7](#p7-asynchronous-cpu-migration) copies immutable CPU pages between named pools.
+[P8](#p8-feedback-driven-cpu-search) ranks CPU encodings under a caller-specified error limit.
+Device completion and compressed attention execution remain open.
+
+### How this fits RuntimeFusion
+
+Today a [FusionPlan](python/yirage/serving/plan.py) describes local computation.
+[RuntimeFusion](python/yirage/serving/runtime_fusion.py) selects
+[capsules](python/yirage/serving/capsule.py) using per-step metadata.
+The [paged KV bridge](python/yirage/serving/kv_meta.py) converts block tables and
+sequence lengths into active page indices. A batch only shows some users of a page.
+A prefix cache can still hold that page after the last request in the batch exits.
+
+The proposed compiler would describe **what a policy reads, produces and retains**
+independently of the engine. The engine would keep scheduling, allocation, prefix
+sharing and device synchronization. Each adapter would supply the evidence needed
+to check a plan before execution.
+
+```mermaid
+flowchart TD
+    A["Policy"] --> B["KV state IR"]
+    B --> C["Check ownership and event ordering"]
+    D["Engine capabilities and page snapshot"] --> C
+    C -->|Supported and safe| E["Select a plan in RuntimeFusion"]
+    C -->|Missing evidence| F["Keep original engine path"]
+    E --> G["Execute through engine adapter"]
+    G --> H["Measure quality, memory and latency"]
+    H -->|Rank eligible plans| E
+```
+
+This diagram describes the proposed execution path. The offline checker below
+is a reference for testing those rules. It scans live state and should stay off
+the token generation path.
+
+### KV state and lifetime contract v0.1
+
+Use [KvLifetimeTrace](python/yirage/serving/kv_meta.py) with a serialized stream of
+events. Legacy (block, generation) pairs use an unnamed pool. P7 also accepts
+(pool, block, generation) in lifetime traces and static plans.
+Both are nonnegative Python integers. Generations must increase on reuse.
+
+| Event | Required evidence |
+|---|---|
+| `register`, `retain`, `release` | Register readable pages. Give each reference a unique owner ID, including cached prefixes outside the current batch. |
+| `begin_read`, `end_read` | Snapshot generations with the launch block table. End each ticket after its last device read, even if the request was cancelled. |
+| `begin_copy` | Use a readable source and a fresh destination. Each outstanding copy independently pins its source. |
+| `mark_ready`, `end_source` | Report destination visibility and final source access separately. Either event can arrive first. |
+| `reclaim` | Require no owners, readers or outstanding source accesses. A copy destination also needs both completion events before reuse. |
+| `finish` | Drain all reads and copies. Resident pages and prefix owners may remain. |
+
+For example, a copied page can become readable while a source access is still
+in flight. This example replays events supplied by a caller. It performs no device copy.
+
+```python
+from yirage.serving.kv_meta import KvLifetimeTrace, block_tables_to_paged_kv
+
+trace = KvLifetimeTrace()
+src, dst = (7, 1), (8, 1)
+trace.register(src)
+trace.retain(src, "prefix-A")
+trace.begin_copy(src, dst)
+trace.mark_ready(dst)
+batch = block_tables_to_paged_kv([[8]], [16], page_size=16)
+ticket = trace.begin_read(batch, {8: 1})
+trace.release(src, "prefix-A")
+# Reclaiming src here would fail because the copy still holds it.
+trace.end_source(dst)
+trace.reclaim(src)
+trace.register((7, 2))  # A new allocation with the same block ID.
+trace.end_read(ticket)
+trace.finish()
+```
+
+Run the [metadata tests](tests/python/test_runtime_fusion_s4_kv.py) from a source
+checkout with YiRage's Python dependencies installed.
+
+```bash
+python -m pytest -q tests/python/test_runtime_fusion_s4_kv.py -k kv_trace
+```
+
+A passing replay assumes truthful events. It cannot detect an unreported owner,
+a generation snapshot taken too late or a completion event emitted too early.
+Check these against independent allocator and device observations in P1.
+
+### P2 static KV state IR
+
+The [plan module](python/yirage/serving/plan.py) checks a proposed schedule
+before lowering. P0 checks a single observed order. P2 requires each safety
+constraint to follow from declared dependencies, even when two events could
+execute in either order.
+
+- `KvPage` describes one immutable logical token interval `[start, stop)`, a
+  physical block and generation, layout, dtype, allocation, visibility, owners
+  and optional reclamation. A retained owner with no release prevents reuse.
+- `KvAccess` describes a whole-page read or a copy into a fresh destination.
+  A copy preserves logical identity, range, layout and dtype. The destination
+  can become visible before or after the source's final access.
+- `KvStatePlan.verify()` checks a topologically declared event graph. Each event
+  lists its direct predecessors. Declaration order alone creates no dependency.
+  A missing or invalid dependency raises `ValueError`.
+
+For example, a source can be reclaimed after both a reader and a prefix owner
+release it. Omitting either predecessor of `free` invalidates this plan.
+
+```python
+from yirage.serving.plan import KvAccess, KvPage, KvStatePlan
+
+page = KvPage(
+    ref=(7, 1), logical_id="prefix-A", start=0, stop=16,
+    layout="NHD", dtype="float16", allocated="input", ready="input",
+    owners=(("prefix", "released"),), reclaim="free",
+)
+plan = KvStatePlan(
+    pages=(page,),
+    accesses=(KvAccess(page.ref, "launch", "done"),),
+    events=(
+        ("input", ()),
+        ("launch", ("input",)),
+        ("done", ("launch",)),
+        ("released", ("input",)),
+        ("free", ("done", "released")),
+    ),
+)
+plan.verify()
+```
+
+Run `python -m pytest -q tests/python/test_runtime_fusion_s1.py -k kv_state`.
+The [tests](tests/python/test_runtime_fusion_s1.py) compare the verifier with
+P0 across all 24 orders of destination visibility, last source access and
+reclamation of the two pages. Five orders satisfy both checks.
+
+Verification assumes complete declarations for every involved pool. It cannot
+discover omitted owners, validate physical capacity or prove that a device
+emitted the declared events. Precision tags describe source storage. P4
+uses separate output buffers. Engine dispatch remains pending.
+
+### P3 identity policy compiler
+
+[compile_kv_policy](python/yirage/serving/plan.py) lowers an already readable
+[page table](python/yirage/serving/kv_meta.py) into P2 and verifies the result.
+The execution plan preserves each row's page order and final token count.
+A shared physical page with the same logical range has one read in the IR and
+one reference per consuming row. Row labels describe this launch only.
+The engine retains all global ownership and synchronization duties.
+
+```python
+from yirage.serving import block_tables_to_paged_kv, compile_kv_policy
+
+batch = block_tables_to_paged_kv([[7, 2], [7, 8]], [6, 7], page_size=4)
+snapshot = dict(generations={7: 1, 2: 4, 8: 2}, layout="NHD", dtype="float16")
+result = compile_kv_policy("identity", batch, **snapshot)
+assert result.plan is not None
+assert result.plan.rows == (((7, 1), (2, 4)), ((7, 1), (8, 2)))
+
+# A later allocator snapshot shows that block 7 has been reused.
+live = dict(snapshot, generations={7: 2, 2: 4, 8: 2})
+bound = result.plan.bind(batch, **live)
+assert bound.plan is None and bound.fallback_reason
+```
+
+At launch, bind against **fresh** metadata from the same pool while the engine
+protects the snapshot from mutation. Keep the original engine path whenever
+either call returns no plan. Binding cannot pin pages or verify the origin
+of the supplied generations. Only read-only NHD and HND with float16,
+bfloat16 or float32 are supported. The API does not modify engine hooks,
+perform cache writes, or authorize reclamation.
+
+Run `python -m pytest -q tests/python/test_runtime_fusion_s4_kv.py -k kv_policy`.
+The [CPU regression](tests/python/test_runtime_fusion_s4_kv.py) uses a seeded
+one-layer Transformers Llama with random weights. It reads a non-contiguous
+page order via the plan and compares logits and greedy tokens against a
+contiguous cache over four decode steps. Native engine dispatch, GPU parity
+and end-to-end overhead remain separate checks.
+
+### P4 CPU KV quantization
+
+The `int8` and `int4` policies attach a symmetric quantization specification to
+the read-only [KV state plan](python/yirage/serving/plan.py). Each token and
+head gets independent FP32 scales for K and V. For a nonzero vector, divide
+its maximum absolute value by 127 or 7 and round scaled values to nearest.
+Zero vectors use scale one. INT4 packs even channels into the low nibble and
+odd channels into the high nibble in two's complement. An odd final width
+gets a zero high nibble.
+
+```python
+import torch
+from yirage.serving import block_tables_to_paged_kv, compile_kv_policy
+
+batch = block_tables_to_paged_kv([[7]], [16])
+opts = dict(generations={7: 1}, layout="NHD", dtype="float16")
+rng = torch.Generator().manual_seed(17)
+pair = tuple(torch.randn(16, 8, 128, generator=rng).half() for _ in range(2))
+result = compile_kv_policy("int4", batch, **opts)
+assert result.plan is not None
+key, value = result.plan.quantize_cpu(batch, {(7, 1): pair}, **opts)[(7, 1)]
+assert key.nbytes + value.nbytes == 17408
+assert key.dequantize().shape == pair[0].shape
+```
+
+Pass a mapping from physical page references to rank-three CPU tensor pairs.
+Hold the engine guard through binding and encoding. The encoder rechecks the
+snapshot, ignores unused tail tokens and emits detached buffers once per unique
+page. Dequantization returns FP32. If compilation returns no plan or encoding
+raises `ValueError`, retain the original pages. No outputs are installed in
+the engine. The caller must keep the original pages until any users finish.
+
+**CPU reference measurements** on the example above, PyTorch 2.11.0+cpu,
+one thread. The original FP16 pair takes 65,536 bytes. Byte counts include
+payload, nibble padding and FP32 scales. They exclude Python objects, allocator
+overhead, temporary tensors and the still-resident source. RMSE covers K and V.
+
+| Policy | Encoded bytes | Reduction | RMSE | Median encode | Median dequantize |
+|---|---:|---:|---:|---:|---:|
+| INT8 | 33,792 | 48.44% | 0.00635 | 253 µs | 12.8 µs |
+| INT4 | 17,408 | 73.44% | 0.11546 | 342 µs | 87.0 µs |
+
+Timings cover 100 samples after 10 warm-ups using a precompiled plan.
+Encoding includes binding. Dequantization includes both tensors. These local
+wall times do not predict GPU throughput or peak memory savings.
+
+Run `python -m pytest -q tests/python/test_runtime_fusion_s4_kv.py -k 'kv_quant or llama_greedy'`.
+In the [seeded Llama test](tests/python/test_runtime_fusion_s4_kv.py), all four
+greedy tokens matched the contiguous baseline for each policy. Maximum relative
+L2 logit errors were 0.102% (INT8) and 1.719% (INT4). This small random model
+checks the conversion path only. Evaluate trained-model quality, native attention,
+peak memory and conversion overhead in the deferred hardware run.
+
+### P5 CPU KV selection
+
+The [policy compiler](python/yirage/serving/plan.py) supports two opt-in CPU
+references. Both rank independently per request and KV head, break ties by
+earlier position and return selected positions in chronological order.
+
+| Policy | Budget per head | Selection rule |
+|---|---|---|
+| [SnapKV](https://arxiv.org/abs/2404.14469) | Tokens including the observation window | Sum causal attention votes from the final `window` queries over preceding tokens. Apply odd-width max pooling and retain the entire window. |
+| [Quest](https://arxiv.org/abs/2406.10774) | Pages including the newest page | For each channel take the larger query product with the page's minimum or maximum key, then sum over channels. This implementation always reserves the newest page. |
+
+Pass post-position queries as one CPU tensor per request in [KV heads,
+window, head width] order. Quest takes one query. For a short SnapKV prompt
+pass only the available window. Inputs may use HND or NHD. The output uses
+HND and includes original positions per head. Set `quant_bits=8` or `4`
+to encode the private result after selection.
+
+```python
+import torch
+from yirage.serving import block_tables_to_paged_kv, compile_kv_policy
+
+batch = block_tables_to_paged_kv([[7, 2, 5]], [6], page_size=2)
+opts = dict(generations={7: 1, 2: 1, 5: 1}, layout="HND", dtype="float32")
+pages = {(b, 1): (torch.full((1, 2, 4), float(b)), torch.ones(1, 2, 4))
+         for b in (7, 2, 5)}
+result = compile_kv_policy("quest", batch, budget=2, quant_bits=8, **opts)
+assert result.plan is not None
+row, = result.plan.select_cpu(batch, pages, [torch.ones(1, 1, 4)], **opts)
+assert row.positions.tolist() == [[0, 1, 4, 5]]
+assert row.key.dequantize().shape == (1, 4, 4)
+```
+
+Keep the snapshot protected during selection and use the engine path on
+rejection. The CPU reference reads all active K/V, including for Quest, and
+recomputes extrema. It creates private tensors without evicting shared blocks
+or changing the engine's allocation. No bandwidth or resident-memory reduction
+has been measured.
+
+**Attention check.** Run `python -m pytest -qs tests/python/test_runtime_fusion_s4_kv.py -k kv_selection`.
+The [seeded stress test](tests/python/test_runtime_fusion_s4_kv.py) uses 4,096
+FP32 tokens, 8 heads, width 32 and a planted distant key per head. SnapKV uses
+8 noisy observation queries and a pooling width of 3. Quest uses the current
+query and 16-token pages. Each result matches dense attention masked to its
+selected positions. Relative L2 below compares against unmasked full attention.
+
+| Retained tokens per head | SnapKV relative L2 | Quest relative L2 |
+|---:|---:|---:|
+| 256 | 37.35% | 50.65% |
+| 1,024 | 15.93% | 24.83% |
+| 4,096 | 0% | 0% |
+
+Both found the maximum-score token in all eight heads at every tested budget.
+That metric misses the contribution of other tokens. A separate counterexample
+also shows how a loose Quest bound can miss the maximum. These synthetic cases
+do not establish trained-model accuracy or a recommended production budget.
+
+### P6 SGLang CPU page adapter
+
+`sglang_kv_snapshot` translates SGLang 1.0 `ForwardBatch.req_pool_indices`
+and `ReqToTokenPool.req_to_token` token slots into the existing paged metadata.
+It accepts CPU tables, checks each active request row against a caller-supplied
+request-row generation, and rejects free rows, misaligned slots and noncontiguous
+pages. Only active sequence lengths are read.
+
+Take the snapshot under the engine's request-table and allocator guard.
+Supply separately maintained **physical page generations** to
+`compile_kv_policy` and repeat the snapshot and generation checks under the
+same guard before any later use. SGLang request-row generations do not establish
+physical page generations. When evidence is missing, keep the engine path.
+
+The CPU regression creates actual SGLang 1.0 request-pool, allocator and
+forward-batch objects. A second paged metadata table uses the same physical
+page IDs in vLLM-style format. The test compares plans and selected or encoded
+outputs across five policies, including a shared prefix. It rejects a freed
+and reused request row, a changed physical generation and a malformed page.
+
+Run `python -m pytest -q tests/python/test_runtime_fusion_s12_sglang_e2e.py -k paged_policy`
+with SGLang installed. The vLLM-style table is an independently constructed
+metadata representation. This test does not execute vLLM or SGLang attention.
+GPU snapshots, actual prefix-cache lifetimes and device completion remain in
+the deferred hardware validation run.
+
+### P7 asynchronous CPU migration
+
+[CpuKvMigration](python/yirage/serving/kv_meta.py) borrows immutable rank-three
+CPU tensors in NHD or HND layout. Use one controller thread and a caller-owned
+thread pool. The caller supplies fresh generations and keeps engine storage
+stable while registered. Each transfer preserves the logical ID, token span,
+layout and dtype across physical moves.
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+import torch
+from yirage.serving import CpuKvMigration
+
+src, dst = ("decode", 7, 1), ("cold", 7, 1)
+k, v = [torch.randn(16, 8, 128, dtype=torch.float16) for _ in range(2)]
+with ThreadPoolExecutor(max_workers=2) as workers:
+    pages = CpuKvMigration(workers)
+    pages.register(src, k, v, layout="NHD", logical_id="prefix", start=16)
+    plan = pages.submit(src, dst)
+    pages.complete(dst)
+    with pages.read(dst) as (key, value):
+        assert torch.equal(key, k) and torch.equal(value, v)
+    pages.reclaim(src)
+    pages.reclaim(dst)
+    pages.finish()
+```
+
+`submit` verifies a P2 copy plan, pins the source and reserves the destination.
+Workers clone K and V. Only `complete` publishes both after worker success.
+The CPU controller settles both fences together. The lifetime checker accepts
+either order independently. `cancel` drains running work and discards the result.
+Retry with a higher destination generation. Keep all borrowed tensors immutable
+and reads inside the context. Track shared owners with `retain` and `release`.
+Reclaim explicitly after owners, reads and copies drain. The caller controls
+engine page tables and physical allocation.
+
+Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_migration`.
+For CPU contention measurements, time submission through completion of one and
+four copies per batch with two workers. Check both tensors and reclaim outside
+the timer. Device timelines, engine handoff and serving impact remain open.
+
+### P8 feedback-driven CPU search
+
+[search_kv_cpu](python/yirage/serving/plan.py) recommends a policy for offline
+evaluation. Provide immutable, independently collected calibration and held-out
+snapshots. Repeated case names and shared CPU storage are rejected. Callers must
+also exclude duplicate prompts and cloned samples across splits.
+
+For each case the compiler verifies identity and candidate plans and binds them
+to live generation metadata. PyTorch compares FP32 decode attention with the
+original and restored K/V tensors, using one query per head per row. A candidate
+must save active bytes in every case and respect the relative L2 limit in every
+row. A zero reference requires an exact match. Count shared pages once per
+snapshot, including scales and odd-width padding. Rank INT8 and INT4 by total
+encoded bytes, then worst error. Recheck only the winner on the held-out split.
+A failed recheck returns identity without tuning on the held-out data. Reported
+byte counts and error describe that winner even when the quality gate vetoes it.
+
+```python
+import torch
+from yirage.serving import KvSearchCase, block_tables_to_paged_kv, search_kv_cpu
+
+
+def snapshot(seed, length):
+    rng = torch.Generator().manual_seed(seed)
+    blocks = list(range(length // 16))
+    batch = block_tables_to_paged_kv([blocks], [length], page_size=16)
+    pages = {
+        (i, 1): tuple(torch.randn(16, 4, 64, generator=rng).half() for _ in range(2))
+        for i in blocks
+    }
+    query = torch.randn(4, 1, 64, generator=rng)
+    return KvSearchCase(batch, pages, (query,), {i: 1 for i in blocks}, "NHD", "float16")
+
+
+result = search_kv_cpu(
+    {"short": snapshot(11, 512), "medium": snapshot(12, 1024)},
+    {"long": snapshot(13, 4096), "longer": snapshot(14, 8192)},
+    max_relative_l2=0.03,
+)
+print(result)
+```
+
+With PyTorch 2.11 CPU and one intra-op thread, this seeded example selected
+INT8. Across the two held-out cases the active payload fell from 12,582,912 to
+6,684,672 bytes with worst relative L2 of 0.00884. These random inputs exercise
+the search contract. They cannot establish model accuracy, engine residency,
+throughput or latency. No engine state changes. Recompile and bind against a
+fresh snapshot before use. Keep the engine baseline on fallback.
+
+Run `python -m pytest -qs tests/python/test_runtime_fusion_s4_kv.py -k kv_search`.
+
+### Delivery plan and acceptance criteria
+
+P0, P1-A/B and P2–P8 have CPU tests. Advance each stage with a reproducible
+test or measurement linked to the revision under review.
+
+| Stage | Deliverable | Evidence required to advance |
+|---|---|---|
+| P0 | Offline lifetime checker | Reject stale callbacks, premature reuse and incomplete transfers. Accept both legal completion orders. |
+| P1 | Read-only vLLM capture | Reconcile shared prefixes, cancellation, overlapping reads and block reuse with the allocator. Explicitly flag missing events. |
+| P2 | KV state IR | Represent logical ranges, physical generations, layout, precision, owners and completion dependencies. Reject unsafe plans before launch. |
+| P3 | Policy compiler | Lower an identity policy first. Match baseline tokens under deterministic decoding and demonstrate fallback for unsupported capabilities. |
+| P4 | Quantized pages | Evaluate INT8 before INT4 on fresh pages. Measure quality, storage including scales, and conversion cost. |
+| P5 | Selection and eviction | Evaluate SnapKV and Quest separately on long contexts. Check retrieval quality and shared-prefix isolation. |
+| P6 | SGLang adapter | Run the same policy through both engines without editing upstream source. Compare each engine with its own baseline. |
+| P7 | Asynchronous migration | Extend page identity to multiple pools. Verify device timelines, safe reclamation and transfer overhead under contention. |
+| P8 | Feedback-driven search | Rank only verified plans. Recheck winners on held-out workloads and retain a baseline fallback. |
+
+### P1 allocator experiment
+
+Use the CPU wheel pinned in [the setup script](scripts/setup_serving_vllm_cpu.sh).
+Run the [allocator and scheduler regressions](tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py)
+from a source checkout with the serving dependencies installed.
+
+```bash
+YIRAGE_BACKEND=cpu PYTHONPATH=python:tests/python python -m pytest -q tests/python/test_runtime_fusion_s13_vllm_paged_e2e.py -k 'allocator_trace or scheduler_trace'
+```
+
+The P1-A test passes `VllmAllocatorTrace` as the metrics collector of a dedicated
+`KVCacheManager` with one full-attention group. It takes an explicit checkpoint
+with every active request ID after each mutation because freeing a request has
+no collector callback. Use a fresh capture per pool. The collector derives
+generations from allocation callbacks and checks request tables against physical
+reference counts and the prefix index. It never changes the allocation policy.
+
+Two requests share a 16-token prefix. Marking one aborted and freeing both drops
+the shared page's reference count from two to one to zero. The prefix remains
+cached until a 48-token request needs all three usable blocks. The test checks
+eviction, generation advance, stale reads and rejection of incomplete snapshots.
+
+### P1-B scheduler cancellation
+
+The scheduler regression constructs a synchronous vLLM 0.26.0 `Scheduler` with
+local model metadata and no weights. Attach `VllmAllocatorTrace` before admission
+to a dedicated scheduler with an unused pool and no existing metrics collector.
+Call `checkpoint_scheduler` after every `schedule()` and `finish_requests()`.
+The observer reads the scheduler's request table and uses the block pool's
+metrics slot for the scheduler lifetime. It does not change scheduling decisions.
+
+- Two requests share a prefix within one step. A third waits. Aborting the
+  waiting request or repeating an abort must leave ownership unchanged.
+  Aborting a running request must preserve the other request's reference.
+  After both leave, allocation pressure forces reuse under a new generation.
+- A negative test skips a checkpoint and cancels one of three owners. Two
+  references remain, but the initial allocation and two touches require three.
+  The observer rejects the incomplete snapshot and refuses replay.
+
+The collector cannot reconstruct every omitted transition. These tests stop at
+scheduler and allocator state. They never launch attention and always report
+`device_completion_observed = False`.
+
+### Deferred hardware validation
+
+Run the following checks together on the target GPU once the execution path
+can emit launch tickets and completion events. Keep the original engine path
+when evidence is missing.
+
+| Check | Evidence to retain |
+|---|---|
+| P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| P8 policy recheck | Freeze the policy before replay on independent real prompts. Compare quality, peak memory, throughput and tail latency with the engine baseline. |
+| P7 migration under contention | Trace real source and destination pools, compare concurrent transfers with a no-migration baseline, and report transfer latency, serving tails and output parity. |
+| Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |
+| P6 integration | Validate SGLang and vLLM native execution, allocator generation snapshots and concurrent prefix lifetimes. |
+| P5 selection | Sweep budgets on trained long-context workloads. Measure retrieval accuracy, output drift, shared-prefix isolation, peak memory and latency with and without quantization. |
+| P4 quantization | Compare INT8 and packed INT4 to FP16 on a trained model. Measure quality, conversion time, peak pool memory and attention latency. |
+| Native parity and performance | Record actual kernel dispatch, output parity and paired samples using the [evaluation protocol](#kv-serving-evaluation). |
+
+Record the tested commit, engine and driver versions, GPU model and raw traces.
+Existing [vLLM](python/yirage/serving/vllm_plugin.py) and
+[SGLang](python/yirage/serving/sglang_plugin.py) MLP hooks do not supply KV fences.
+
+### Research references
+
+- [KVCC](https://arxiv.org/abs/2612.16243) motivates separating a policy from engine-specific lowering. [TimelyRT](https://arxiv.org/abs/2612.14413) motivates distinguishing value readiness from the end of an asynchronous access.
+- [BiTonic](https://arxiv.org/abs/2612.13790) informs hardware-specific low-precision kernels. [UnifiedKV](https://arxiv.org/abs/2612.15197) motivates studying residency across prefill and decode pools.
+- [FleetRSI](https://arxiv.org/abs/2612.16214) motivates separating candidate search from measurement on the target system.
+- [Async Attention](https://arxiv.org/abs/2612.13771), [HiDraft](https://arxiv.org/abs/2612.14420) and [WM4VLA](https://arxiv.org/abs/2612.17132) suggest longer-term experiments in attention scheduling, draft context and execution-time prediction. These are outside the initial KV contract.
 
 ---
 
@@ -845,6 +1361,29 @@ python/yirage/hardware/
 ---
 
 ## 📊 Performance
+
+### KV serving evaluation
+
+**Proposed targets, pending measurement.** Start on one A800 80 GB with an
+unmodified engine baseline. Compare the baseline, the identity path and one
+optimization at a time. Use the same model revision, engine build, sampling
+settings, prefix hit rate, request arrivals and token lengths. Alternate run
+order after warm-up and restore equivalent cache contents before each trial.
+
+| Metric | Proposed target relative to baseline |
+|---|---|
+| Identity path overhead | At most 2% increase in median time per output token (TPOT) |
+| INT8 / INT4 KV footprint | At least 40% / 65% fewer bytes for the same retained tokens, including scales and metadata |
+| Long-context throughput | At least 1.3× generated tokens per second at matched load |
+| Tail latency | At least 15% lower p95 TPOT at matched load |
+
+Record commit, device, driver, model, engine version, batch concurrency, input
+and output lengths, warm-up, repeat count and raw paired samples. Report
+time to first token, TPOT, throughput, peak device memory and quality together.
+Separate live KV bytes from preallocated pool capacity. Define the quality
+tolerance before running lossy policies and report regressions alongside wins.
+CPU contract tests, native engine execution and GPU speedups require separate
+evidence. The M3 results below concern other workloads.
 
 ### M3 Mac Benchmarks
 
@@ -1391,6 +1930,7 @@ python examples/cluster/deep_ray_integration_demo.py
 
 ## 📚 Documentation
 
+- [KV cache architecture and roadmap](#stateful-kv-cache-compilation) · [Evaluation protocol](#kv-serving-evaluation)
 - **[Quick Start](docs/quickstart.md)** - Get started in 5 minutes
 - **[API Reference](docs/api.md)** - Complete API documentation
 - **[Backend Guide](docs/mpk/backend_usage.md)** - Backend usage and configuration

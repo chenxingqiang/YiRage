@@ -84,11 +84,6 @@ jobs:
           fi
           echo "PATH=/usr/lib/llvm-17/bin:$PATH" >> $GITHUB_ENV
 
-      - name: Check Z3 Library Path
-        run: |
-          find /usr -name "libz3.so*" || true
-          ldd $(find /usr/lib -name "*z3*.so*" | head -1) || true
-          
       - name: Build YiRage from Source
         env:
           CUDA_TOOLKIT_PATH: ${{ steps.cuda-toolkit.outputs.CUDA_PATH }}
@@ -97,8 +92,13 @@ jobs:
       
       - name: Test YiRage Import
         run: |
-          # Set LD_LIBRARY_PATH for Z3
-          export LD_LIBRARY_PATH="/usr/lib:/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH}"
+          # Report all missing operator fingerprints before the loader stops at the first.
+          nm -D -C --undefined-only python/yirage/core*.so > "$RUNNER_TEMP/core-undefined.txt"
+          if grep -F '::fingerprint()' "$RUNNER_TEMP/core-undefined.txt"; then
+            exit 1
+          fi
+          test -f "$Z3_LIB_PATH"
+          python -c "import ctypes, os; ctypes.CDLL(os.environ['Z3_LIB_PATH'])"
           python -c "import yirage; print('YiRage import successful!')"
 
   # ==========================================================================
