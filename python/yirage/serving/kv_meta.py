@@ -9,6 +9,9 @@ indptr/indices view for Capsules that need non-contiguous KV addressing.
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from threading import current_thread
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, Union
 
@@ -170,8 +173,21 @@ def attach_paged_kv_to_step_meta(
     return out
 
 
-# Physical block ID and allocator generation within one engine pool.
-PageRef = Tuple[int, int]
+# Two-field references belong to the unnamed pool for existing adapters.
+PoolPageRef = Tuple[str, int, int]
+PageRef = Union[Tuple[int, int], PoolPageRef]
+
+
+def page_key(ref: PageRef) -> PoolPageRef:
+    """Canonical sort key. The empty pool name is reserved for legacy pairs."""
+    if not isinstance(ref, tuple) or len(ref) not in (2, 3):
+        raise ValueError(f"invalid page reference {ref!r}")
+    if len(ref) == 3 and (type(ref[0]) is not str or not ref[0].strip()):
+        raise ValueError("expected a named KV pool")
+    block, generation = ref[-2:]
+    if any(type(n) is not int or n < 0 for n in (block, generation)):
+        raise ValueError("block and generation must be non-negative integers")
+    return (ref[0] if len(ref) == 3 else "", block, generation)
 
 
 @dataclass
@@ -182,7 +198,7 @@ class _PageState:
 
 
 class KvLifetimeTrace:
-    """Check a serialized trace of immutable KV pages in one pool.
+    """Check a serialized trace of immutable KV pages across pools.
 
     The adapter supplies complete owner events and generation snapshots.
     This diagnostic never allocates pages or waits on device events. A fresh
@@ -191,16 +207,11 @@ class KvLifetimeTrace:
 
     def __init__(self) -> None:
         self._live: Dict[PageRef, _PageState] = {}
-        self._generation: Dict[int, int] = {}
+        self._generation: Dict[Tuple[str, int], int] = {}
         self._reads: Dict[object, set] = {}
 
-    @staticmethod
-    def _validate(ref: PageRef) -> None:
-        if any(type(n) is not int or n < 0 for n in ref):
-            raise ValueError("block and generation must be non-negative integers")
-
     def _page(self, ref: PageRef, *, readable: bool = False) -> _PageState:
-        self._validate(ref)
+        page_key(ref)
         if ref not in self._live:
             raise ValueError(f"stale or unknown page {ref}")
         page = self._live[ref]
@@ -210,14 +221,13 @@ class KvLifetimeTrace:
 
     def register(self, ref: PageRef) -> None:
         """Observe an already readable allocation, never an in-place overwrite."""
-        block, generation = ref
-        self._validate(ref)
-        last = self._generation.get(block, -1)
-        if (block, last) in self._live:
-            raise ValueError(f"block {block} is still live")
+        pool, block, generation = page_key(ref)
+        last = self._generation.get((pool, block), -1)
+        if (*ref[:-1], last) in self._live:
+            raise ValueError(f"block {(pool, block)} is still live")
         if generation <= last:
-            raise ValueError(f"generation did not advance for block {block}")
-        self._generation[block] = generation
+            raise ValueError(f"generation did not advance for block {(pool, block)}")
+        self._generation[pool, block] = generation
         self._live[ref] = _PageState()
 
     def retain(self, ref: PageRef, owner: str) -> None:
@@ -232,12 +242,17 @@ class KvLifetimeTrace:
             raise ValueError(f"unknown owner {owner} for {ref}")
         owners.remove(owner)
 
-    def begin_read(self, batch: PagedKvMeta, generations: Mapping[int, int]) -> object:
+    def begin_read(
+        self, batch: PagedKvMeta, generations: Mapping[int, int], *, pool: Optional[str] = None
+    ) -> object:
         """Pin the active index set once per launch, including shared prefixes."""
         blocks = set(batch.paged_kv_indices.tolist())
         if not blocks.issubset(generations):
             raise ValueError("missing generation for active KV block")
-        refs = {(block, generations[block]) for block in blocks}
+        prefix = () if pool is None else (pool,)
+        return self._pin({(*prefix, block, generations[block]) for block in blocks})
+
+    def _pin(self, refs: set) -> object:
         for ref in refs:
             self._page(ref, readable=True)
         ticket = object()
@@ -253,6 +268,13 @@ class KvLifetimeTrace:
         self._page(src, readable=True)
         self.register(dst)
         self._live[dst] = _PageState(ready=False, source=src)
+
+    def _discard_copy(self, dst: PageRef) -> None:
+        """Only after a failed or cancelled worker has stopped touching both pages."""
+        page = self._page(dst)
+        if page.ready or page.source is None:
+            raise ValueError("cannot discard a published or completed copy")
+        del self._live[dst]  # Keep the last generation to reject stale callbacks.
 
     def mark_ready(self, dst: PageRef) -> None:
         """Observe destination visibility, independent of source access."""
@@ -284,6 +306,161 @@ class KvLifetimeTrace:
         """Require drained operations. Resident pages and owners may persist."""
         if self._reads or any(not p.ready or p.source is not None for p in self._live.values()):
             raise ValueError("unfinished KV read or copy")
+
+
+class CpuKvMigration:
+    """Copy immutable CPU pages between named pools using a caller-owned worker pool.
+
+    One controller thread owns the lifetime ledger. Workers only clone tensors.
+    A successful complete() publishes both buffers together. The source remains
+    resident until explicitly reclaimed, including after cancellation.
+    """
+
+    def __init__(self, workers: ThreadPoolExecutor) -> None:
+        if not isinstance(workers, ThreadPoolExecutor):
+            raise TypeError("expected a ThreadPoolExecutor")
+        self._controller = current_thread()
+        self._workers = workers
+        self._trace = KvLifetimeTrace()
+        self._pages = {}
+        self._pending = {}
+
+    def _check_controller(self) -> None:
+        if current_thread() is not self._controller:
+            raise RuntimeError("migration requires the original controller thread")
+
+    def _check(self, ref: PoolPageRef) -> None:
+        self._check_controller()
+        if not page_key(ref)[0]:
+            raise ValueError("migration requires a named pool")
+
+    def register(
+        self,
+        ref: PoolPageRef,
+        key,
+        value,
+        *,
+        layout: str,
+        logical_id: Optional[str] = None,
+        start: int = 0,
+    ) -> None:
+        """Borrow immutable CPU buffers. The engine retains ownership of their storage."""
+        import torch
+
+        self._check(ref)
+        if layout not in ("HND", "NHD"):
+            raise ValueError("unsupported page layout")
+        for tensor in (key, value):
+            if (
+                not isinstance(tensor, torch.Tensor)
+                or tensor.device.type != "cpu"
+                or tensor.layout != torch.strided
+                or tensor.ndim != 3
+                or min(tensor.shape) <= 0
+                or tensor.dtype not in (torch.float16, torch.bfloat16, torch.float32)
+            ):
+                raise ValueError("expected rank-three floating point CPU KV tensors")
+        if key.shape[:2] != value.shape[:2] or key.dtype != value.dtype:
+            raise ValueError("incompatible K/V shapes or dtypes")
+        if logical_id is None:
+            logical_id = repr(ref)
+        if not isinstance(logical_id, str) or not logical_id or type(start) is not int or start < 0:
+            raise ValueError("invalid logical identity or token offset")
+        stop = start + key.shape[0 if layout == "NHD" else 1]
+        span = (logical_id, start, stop, layout, str(key.dtype).split(".")[-1])
+        self._trace.register(ref)
+        self._pages[ref] = (key.detach(), value.detach(), span)
+
+    def retain(self, ref: PoolPageRef, owner: str) -> None:
+        self._check(ref)
+        self._trace.retain(ref, owner)
+
+    def release(self, ref: PoolPageRef, owner: str) -> None:
+        self._check(ref)
+        self._trace.release(ref, owner)
+
+    @contextmanager
+    def read(self, ref: PoolPageRef):
+        """Borrow a pinned K/V pair for the lifetime of this context."""
+        self._check(ref)
+        ticket = self._trace._pin({ref})
+        try:
+            yield self._pages[ref][:2]
+        finally:
+            self._trace.end_read(ticket)
+
+    @staticmethod
+    def _copy(key, value, span):
+        return key.clone(), value.clone(), span
+
+    def submit(self, src: PoolPageRef, dst: PoolPageRef):
+        """Verify the copy graph and reserve the destination before queueing work."""
+        from .plan import KvAccess, KvPage, KvStatePlan
+
+        self._check(src)
+        self._check(dst)
+        if src[0] == dst[0]:
+            raise ValueError("expected distinct migration pools")
+        self._trace._page(src, readable=True)
+        key, value, span = self._pages[src]
+        plan = KvStatePlan(
+            pages=(KvPage(src, *span, "input", "input"), KvPage(dst, *span, "reserve", "visible")),
+            accesses=(KvAccess(src, "issue", "source_done", dst),),
+            events=(
+                ("input", ()),
+                ("reserve", ()),
+                ("issue", ("input", "reserve")),
+                ("visible", ("issue",)),
+                ("source_done", ("issue",)),
+            ),
+        )
+        plan.verify()
+        self._trace.begin_copy(src, dst)
+        try:
+            self._pending[dst] = self._workers.submit(self._copy, key, value, span)
+        except RuntimeError:
+            self._trace._discard_copy(dst)
+            raise
+        return plan
+
+    def _worker(self, dst: PoolPageRef):
+        self._check(dst)
+        if dst not in self._pending:
+            raise ValueError(f"stale or unknown migration {dst}")
+        return self._pending[dst]
+
+    def complete(self, dst: PoolPageRef) -> None:
+        """Wait for the CPU worker, then publish. A failed copy never becomes readable."""
+        worker = self._worker(dst)
+        try:
+            result = worker.result()
+        except BaseException:
+            if worker.done():
+                self._trace._discard_copy(dst)
+                del self._pending[dst]
+            raise
+        self._pages[dst] = result
+        self._trace.end_source(dst)
+        self._trace.mark_ready(dst)
+        del self._pending[dst]
+
+    def cancel(self, dst: PoolPageRef) -> None:
+        """Cancel queued work or drain an already running copy before discarding it."""
+        worker = self._worker(dst)
+        if not worker.cancel():
+            worker.exception()  # Wait for both tensor accesses, including worker failures.
+        self._trace._discard_copy(dst)
+        del self._pending[dst]
+
+    def reclaim(self, ref: PoolPageRef) -> None:
+        self._check(ref)
+        self._trace.reclaim(ref)
+        del self._pages[ref]
+
+    def finish(self) -> None:
+        """Require all migration and read handles to be settled."""
+        self._check_controller()
+        self._trace.finish()
 
 
 class VllmAllocatorTrace:

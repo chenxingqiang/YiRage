@@ -679,3 +679,211 @@ def test_kv_selection_snapkv_causal_window(serving, torch):
     plan = serving.compile_kv_policy("snapkv", batch, budget=3, window=2, **opts).plan
     (row,) = plan.select_cpu(batch, {(7, 1): (keys, keys)}, [q], **opts)
     assert row.positions.tolist() == [[0, 2, 3]]
+
+
+def test_kv_migration_pool_scoped_dependencies(serving):
+    from dataclasses import replace
+    from yirage.serving.plan import KvPage, KvAccess, KvStatePlan
+
+    src = KvPage(("decode", 7, 1), "a", 0, 8, "NHD", "float32", "input", "input", reclaim="free")
+    dst = replace(src, ref=("prefill", 7, 1), allocated="reserve", ready="visible", reclaim=None)
+    reused = replace(src, ref=("decode", 7, 2), allocated="next", ready="next", reclaim=None)
+    plan = KvStatePlan(
+        (src, dst, reused),
+        (KvAccess(src.ref, "issue", "done", dst.ref),),
+        (
+            ("input", ()),
+            ("reserve", ()),
+            ("issue", ("input", "reserve")),
+            ("visible", ("issue",)),
+            ("done", ("issue",)),
+            ("free", ("done",)),
+            ("next", ("free",)),
+        ),
+    )
+    plan.verify()
+    with pytest.raises(ValueError, match="must precede"):
+        replace(plan, events=plan.events[:-1] + (("next", ("visible",)),)).verify()
+    with pytest.raises(ValueError, match="duplicate"):
+        replace(plan, pages=(src, replace(dst, ref=src.ref))).verify()
+
+
+@pytest.mark.parametrize("ready_first", [True, False])
+def test_kv_migration_fences_and_batch_pin(serving, ready_first):
+    from yirage.serving.kv_meta import KvLifetimeTrace
+
+    trace = KvLifetimeTrace()
+    src, dst = ("a", 3, 1), ("b", 3, 1)
+    trace.register(src)
+    trace.begin_copy(src, dst)
+    batch = serving.block_tables_to_paged_kv([[3]], [8])
+    if ready_first:
+        trace.mark_ready(dst)
+        with pytest.raises(ValueError, match="copy"):
+            trace.reclaim(src)
+        trace.end_source(dst)
+    else:
+        trace.end_source(dst)
+        with pytest.raises(ValueError, match="ready"):
+            trace.begin_read(batch, {3: 1}, pool="b")
+        trace.mark_ready(dst)
+    ticket = trace.begin_read(batch, {3: 1}, pool="b")
+    trace.reclaim(src)
+    with pytest.raises(ValueError, match="read"):
+        trace.reclaim(dst)
+    trace.end_read(ticket)
+    trace.reclaim(dst)
+    trace.finish()
+
+
+@pytest.mark.parametrize("layout", ["NHD", "HND"])
+def test_kv_migration_async_round_trip(serving, torch, layout):
+    from concurrent.futures import ThreadPoolExecutor
+
+    src, dst, back = ("hot", 7, 1), ("cold", 7, 1), ("hot", 7, 2)
+    key = torch.arange(64, dtype=torch.float32).reshape(4, 2, 8)
+    if layout == "HND":
+        key = key.transpose(0, 1)
+    value = -key
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        transfer = serving.CpuKvMigration(workers)
+        transfer.register(src, key, value, layout=layout)
+        transfer.retain(src, "prefix")
+        with transfer.read(src):
+            outbound = transfer.submit(src, dst)
+            with pytest.raises(ValueError, match="ready"):
+                with transfer.read(dst):
+                    pytest.fail("pending copy was visible")
+            transfer.complete(dst)
+            with pytest.raises(ValueError, match="owner"):
+                transfer.reclaim(src)
+            transfer.release(src, "prefix")
+            with pytest.raises(ValueError, match="read"):
+                transfer.reclaim(src)
+        transfer.reclaim(src)
+        inbound = transfer.submit(dst, back)
+        assert inbound.pages[1].logical_id == outbound.pages[0].logical_id
+        transfer.complete(back)
+        transfer.reclaim(dst)
+        with transfer.read(back) as (k, v):
+            assert torch.equal(k, key) and torch.equal(v, value)
+            assert k.data_ptr() != key.data_ptr() and v.data_ptr() != value.data_ptr()
+        with pytest.raises(ValueError, match="stale"):
+            transfer.complete(dst)
+        transfer.finish()
+
+
+def test_kv_migration_cancel_queued_and_retry(serving, torch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    src, dst = ("hot", 0, 0), ("cold", 0, 0)
+    x = torch.ones(2, 1, 3)
+    gate = Event()
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        blocker = workers.submit(gate.wait, 15)
+        try:
+            transfer = serving.CpuKvMigration(workers)
+            transfer.register(src, x, x, layout="NHD")
+            transfer.submit(src, dst)
+            with pytest.raises(ValueError, match="copy"):
+                transfer.reclaim(src)
+            with pytest.raises(ValueError, match="unfinished"):
+                transfer.finish()
+            transfer.cancel(dst)
+            with pytest.raises(ValueError, match="generation"):
+                transfer.submit(src, dst)
+        finally:
+            gate.set()
+        assert blocker.result()
+        retry = ("cold", 0, 1)
+        transfer.submit(src, retry)
+        with pytest.raises(ValueError, match="stale"):
+            transfer.complete(dst)
+        transfer.complete(retry)
+        transfer.reclaim(src)
+        transfer.finish()
+
+
+def test_kv_migration_rejected_submit_unpins_source(serving, torch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    workers = ThreadPoolExecutor(max_workers=1)
+    transfer = serving.CpuKvMigration(workers)
+    workers.shutdown()
+    x = torch.ones(2, 1, 3)
+    src = ("hot", 2, 1)
+    transfer.register(src, x, x, layout="NHD")
+    with pytest.raises(RuntimeError):
+        transfer.submit(src, ("cold", 2, 1))
+    transfer.reclaim(src)
+    transfer.finish()
+
+
+def test_kv_migration_fanout_cancel_after_worker_exit(serving, torch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    src, a, b = ("decode", 7, 2), ("host", 7, 1), ("prefill", 7, 1)
+    x = torch.randn(4, 2, 8)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        transfer = serving.CpuKvMigration(workers)
+        transfer.register(src, x, x, layout="NHD", logical_id="prefix", start=16)
+        transfer.submit(src, a)
+        plan = transfer.submit(src, b)
+        assert (plan.pages[1].start, plan.pages[1].stop) == (16, 20)
+        # A single worker executes this after the two copies. Neither is published yet.
+        workers.submit(torch.get_num_threads).result(timeout=10)
+        transfer.cancel(a)
+        with pytest.raises(ValueError, match="stale"):
+            transfer.complete(a)
+        with pytest.raises(ValueError, match="copy"):
+            transfer.reclaim(src)
+        transfer.complete(b)
+        transfer.reclaim(src)
+        with transfer.read(b) as (key, value):
+            torch.testing.assert_close(key, x)
+            torch.testing.assert_close(value, x)
+        transfer.finish()
+
+
+def test_kv_migration_invalid_ref_and_wrong_controller(serving, torch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    x = torch.ones(2, 1, 3)
+    ref = ("a", 2, 1)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        transfer = serving.CpuKvMigration(workers)
+        for invalid in ((" ", 2, 1), ("a", 2, True), (2, 1)):
+            with pytest.raises(ValueError):
+                transfer.register(invalid, x, x, layout="NHD")
+        transfer.register(ref, x, x, layout="NHD")
+        with pytest.raises(RuntimeError, match="controller"):
+            workers.submit(transfer.reclaim, ref).result(timeout=10)
+        with pytest.raises(RuntimeError, match="controller"):
+            workers.submit(transfer.finish).result(timeout=10)
+        transfer.reclaim(ref)
+
+
+def test_kv_migration_executor_cancellation_never_publishes(serving, torch):
+    from concurrent.futures import CancelledError, ThreadPoolExecutor
+    from threading import Event
+
+    gate = Event()
+    src, dst = ("hot", 1, 0), ("cold", 1, 0)
+    x = torch.ones(2, 1, 3)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        workers.submit(gate.wait, 15)
+        try:
+            transfer = serving.CpuKvMigration(workers)
+            transfer.register(src, x, x, layout="NHD")
+            transfer.submit(src, dst)
+            workers.shutdown(wait=False, cancel_futures=True)
+            with pytest.raises(CancelledError):
+                transfer.complete(dst)
+            with pytest.raises(ValueError, match="stale"):
+                with transfer.read(dst):
+                    pytest.fail("cancelled page was visible")
+            transfer.reclaim(src)
+            transfer.finish()
+        finally:
+            gate.set()

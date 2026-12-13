@@ -20,6 +20,7 @@ from .engine_stub import (
 )
 from .hybrid_model import HybridModelOverride, resolve_rf_mlp_layer_ids
 from .kv_meta import (
+    CpuKvMigration,
     PagedKvMeta,
     attach_paged_kv_to_step_meta,
     block_tables_to_paged_kv,
@@ -374,6 +375,7 @@ from .yirage_exec import (
 
 __all__ = [
     "FusionPlan",
+    "CpuKvMigration",
     "KvExecutionPlan",
     "KvPolicyResult",
     "compile_kv_policy",

@@ -167,6 +167,8 @@ bool kn_operator_conv2d_params(KNOperator const *op, int *stride_h,
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNConv2dOp::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNConv2dOp::fingerprint(void) { return false; }
 #endif
 
 } // namespace kernel

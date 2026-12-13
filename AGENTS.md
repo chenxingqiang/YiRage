@@ -1,5 +1,20 @@
 # AGENTS.md
 
+### CPU build and split G1 certification
+
+Run the two G1 reports in their separate engine environments at one revision.
+Keep all SGLang metadata rows aligned with the capped native batch. Require
+partial Radix hits and actual RF MLP parity. Verify the Linux import in a new
+step using the Z3 wheel paths persisted by the build helper.
+
+Keep hosted macOS contracts separate from hardware results. A missing Metal
+device must remain visible in CI and fail the manual MPS probe. Run the full
+MPS suite on a physical Mac during hardware validation.
+
+Reject missing CUDA fingerprint symbols at import. Unsupported fingerprints
+must invalidate both reference and candidate verification. Never substitute a
+successful no-op for a missing CUDA implementation.
+
 ### KV lifetime validation v0.1
 
 Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_trace` for the
@@ -33,6 +48,11 @@ private. Skipping a position never authorizes reclaiming a shared page.
 For P6 run the SGLang 1.0 CPU paged-policy test in test_runtime_fusion_s12_sglang_e2e.py.
 Keep request row generations and physical allocation generations distinct. The
 adapter requires a stable snapshot under the engine guard.
+
+For P7 run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_migration`.
+Scope generations to (pool, block). Preserve logical spans across moves and keep
+the source pinned through cancellation until the worker stops. Check device
+timelines and serving impact separately in the deferred hardware run.
 
 ## YiRage 无限优化闭环（Infinite Optimization Loop）— **RuntimeFusion × MetaX MACA**
 

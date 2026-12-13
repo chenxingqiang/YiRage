@@ -228,11 +228,19 @@ def run_engine_g1_regression(
 
     if try_native and sglang_avail:
         try:
+            # The native probe caps the batch independently of the hybrid pass.
+            native_batch = min(batch, 2)
+            tables = sglang_batch.block_tables
             native_report = run_sglang_qwen2_mlp_rf_e2e(
-                forward_batch=sglang_batch,
+                forward_batch=SglangForwardBatchSpec(
+                    extend_seq_lens=sglang_batch.extend_seq_lens[:native_batch],
+                    seq_lens=sglang_batch.seq_lens[:native_batch],
+                    block_tables=tables[:native_batch] if tables is not None else None,
+                    page_size=sglang_batch.page_size,
+                ),
                 hidden_size=max(hidden_size, 64),
                 intermediate_size=max(intermediate_size, 128),
-                batch=min(batch, 2),
+                batch=native_batch,
                 bench=False,
             )
             sglang_native_payload = native_report.to_dict()

@@ -7,6 +7,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Tuple
 
+from .kv_meta import PageRef, page_key
+
 if TYPE_CHECKING:
     from .kv_meta import PagedKvMeta
 
@@ -61,9 +63,9 @@ class FusionPlan:
 
 @dataclass(frozen=True)
 class KvPage:
-    """One immutable token interval [start, stop) in a single physical pool."""
+    """One immutable token interval [start, stop) in a named or default pool."""
 
-    ref: Tuple[int, int]
+    ref: PageRef
     logical_id: str
     start: int
     stop: int
@@ -80,10 +82,10 @@ class KvPage:
 class KvAccess:
     """A whole-page read, or a copy when a fresh destination is supplied."""
 
-    source: Tuple[int, int]
+    source: PageRef
     issue: str
     source_done: str
-    destination: Optional[Tuple[int, int]] = None
+    destination: Optional[PageRef] = None
 
 
 def _check_page_ref(ref: Tuple[int, int]) -> None:
@@ -249,7 +251,7 @@ class KvStatePlan:
 
         pages = {}
         for page in self.pages:
-            _check_page_ref(page.ref)
+            page_key(page.ref)
             if page.ref in pages:
                 raise ValueError(f"duplicate page {page.ref}")
             pages[page.ref] = page
@@ -289,8 +291,8 @@ class KvStatePlan:
 
         # Check physical reuse independently of the order of page declarations.
         previous = {}
-        for ref in sorted(pages):
-            block, _ = ref
+        for ref in sorted(pages, key=page_key):
+            block = page_key(ref)[:2]
             if block in previous:
                 old = previous[block]
                 if old.reclaim is None:
@@ -299,7 +301,7 @@ class KvStatePlan:
             previous[block] = pages[ref]
 
         def lookup(ref):
-            _check_page_ref(ref)
+            page_key(ref)
             if ref not in pages:
                 raise ValueError(f"unknown page {ref}")
             return pages[ref]

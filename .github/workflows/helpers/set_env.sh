@@ -37,25 +37,15 @@ export CXX
 set_env "CC" "${CC}"
 set_env "CXX" "${CXX}"
 
-# Get Z3 paths - use absolute paths from find command
-Z3_LIB_PATH=$(find /usr/lib /usr/lib/x86_64-linux-gnu -name "libz3.so" 2>/dev/null | head -1)
-export Z3_LIB_PATH
-if [ -z "$Z3_LIB_PATH" ]; then
-  echo "Error: Could not find libz3.so. Please install Z3 library."
+# Keep CMake, setuptools and the next Actions step on the same Z3 ABI.
+Z3_ROOT=$(python3 -c 'import pathlib, z3; print(pathlib.Path(z3.__file__).resolve().parent)') || exit 1
+if [[ ! -f "$Z3_ROOT/lib/libz3.so" || ! -f "$Z3_ROOT/include/z3++.h" ]]; then
+  echo "Missing Z3 library or headers under $Z3_ROOT" >&2
   exit 1
 fi
-Z3_INCLUDE_PATH="/usr/include"
-export Z3_INCLUDE_PATH
-set_env "Z3_LIB_PATH" "${Z3_LIB_PATH}"
-set_env "Z3_INCLUDE_PATH" "${Z3_INCLUDE_PATH}"
-
-# Set LD_LIBRARY_PATH
-if [ -n "$CUDA_PATH" ]; then
-  export LD_LIBRARY_PATH="/usr/lib:/usr/lib/x86_64-linux-gnu:${CUDA_PATH}/lib64:${LD_LIBRARY_PATH}"
-else
-  export LD_LIBRARY_PATH="/usr/lib:/usr/lib/x86_64-linux-gnu:/usr/local/cuda/lib64:${LD_LIBRARY_PATH}"
-fi
-set_env "LD_LIBRARY_PATH" "${LD_LIBRARY_PATH}"
+set_env "Z3_LIB_PATH" "$Z3_ROOT/lib/libz3.so"
+set_env "Z3_INCLUDE_PATH" "$Z3_ROOT/include"
+set_env "LD_LIBRARY_PATH" "$Z3_ROOT/lib:${CUDA_HOME}/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 # Print environment variables for debugging
 echo "Environment variables set:"
@@ -65,4 +55,4 @@ echo "CC = ${CC}"
 echo "CXX = ${CXX}"
 echo "Z3_LIB_PATH = ${Z3_LIB_PATH}"
 echo "Z3_INCLUDE_PATH = ${Z3_INCLUDE_PATH}"
-echo "LD_LIBRARY_PATH = ${LD_LIBRARY_PATH}" 
+echo "LD_LIBRARY_PATH = ${LD_LIBRARY_PATH}"
