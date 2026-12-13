@@ -1,5 +1,12 @@
 # AGENTS.md
 
+### CPU build and split G1 certification
+
+Run the two G1 reports in their separate engine environments at one revision.
+Keep all SGLang metadata rows aligned with the capped native batch. Require
+partial Radix hits and actual RF MLP parity. Verify the Linux import in a new
+step using the Z3 wheel paths persisted by the build helper.
+
 ### KV lifetime validation v0.1
 
 Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_trace` for the

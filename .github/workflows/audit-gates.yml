@@ -37,7 +37,7 @@ jobs:
             -k "native_release or audit or g1_native"
 
   mps-cert:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -58,5 +58,5 @@ jobs:
           import torch
           print(platform.machine(), torch.__version__)
           assert platform.machine() == "arm64", platform.machine()
-          assert torch.backends.mps.is_available(), "macos-14 runner has no MPS"
+          assert torch.backends.mps.is_available(), "macos-15 runner has no MPS"
           PY
