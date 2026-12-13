@@ -8,7 +8,10 @@ std::mutex ProbabilisticVerifier::fp_mutex;
 
 ProbabilisticVerifier::ProbabilisticVerifier(kernel::Graph const &input_graph) {
   for (auto const &op : input_graph.operators) {
-    op->fingerprint();
+    // Unsupported operators must never leave a usable partial reference.
+    if (!op->fingerprint()) {
+      return;
+    }
   }
 
   for (kernel::KNOperator *op : input_graph.operators) {
@@ -17,9 +20,14 @@ ProbabilisticVerifier::ProbabilisticVerifier(kernel::Graph const &input_graph) {
           op->input_tensors[0].copy_fingerprint_to_ctensor());
     }
   }
+  reference_valid = true;
 }
 
 OutputMatch ProbabilisticVerifier::verify(kernel::Graph const &graph) {
+
+  if (!reference_valid) {
+    return OutputMatch::invalid_match();
+  }
 
   int num_outputs = 0;
 

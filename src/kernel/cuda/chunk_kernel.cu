@@ -14,25 +14,37 @@
  */
 
 #include "kernel/chunk.h"
-#include "kernel/device_memory_manager.h"
-#include "kernel/graph.h"
-#include "utils/cuda_helper.h"
+#include <cuda_runtime.h>
 
 namespace yirage {
 namespace kernel {
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
-bool KNChunkOp::fingerprint(void) {
-  // Chunk operation is a simple view operation (no data transformation)
-  // Just copy the fingerprint from input to output with offset
-  DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
-  checkCUDA(cudaSetDevice(dmm->gpu_id));
-
-  // For chunk operations, fingerprints are directly inherited from input
-  // with the appropriate offset, which is handled by the tensor view
-  return true;
+namespace {
+__global__ void copy_region_kernel(type::FPType *whole, type::FPType *part,
+                                   size_t count, FingerprintRegion region,
+                                   bool join) {
+  size_t i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i >= count)
+    return;
+  if (join)
+    whole[region.index(i)] = part[i];
+  else
+    part[i] = whole[region.index(i)];
 }
-#endif // YIRAGE_FINGERPRINT_USE_CUDA
+} // namespace
+
+bool copy_cuda_region(type::FPType *whole, type::FPType *part, size_t count,
+                      FingerprintRegion region, bool join, int device) {
+  if (cudaSetDevice(device) != cudaSuccess)
+    return false;
+  constexpr unsigned threads = 256;
+  copy_region_kernel<<<(count + threads - 1) / threads, threads>>>(
+      whole, part, count, region, join);
+  return cudaGetLastError() == cudaSuccess &&
+         cudaDeviceSynchronize() == cudaSuccess;
+}
+#endif
 
 } // namespace kernel
 } // namespace yirage

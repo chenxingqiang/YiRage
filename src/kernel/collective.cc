@@ -83,6 +83,8 @@ KNAllGatherOp::operator json() const {
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNAllGatherOp::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNAllGatherOp::fingerprint(void) { return false; }
 #endif
 
 // =============================================================================
@@ -150,6 +152,8 @@ KNReduceScatterOp::operator json() const {
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNReduceScatterOp::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNReduceScatterOp::fingerprint(void) { return false; }
 #endif
 
 // =============================================================================
@@ -200,6 +204,8 @@ KNBroadcastOp::operator json() const {
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNBroadcastOp::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNBroadcastOp::fingerprint(void) { return false; }
 #endif
 
 // =============================================================================
@@ -234,6 +240,8 @@ KNP2PSendOp::operator json() const {
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNP2PSendOp::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNP2PSendOp::fingerprint(void) { return false; }
 #endif
 
 // =============================================================================
@@ -285,6 +293,8 @@ KNP2PRecvOp::operator json() const {
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNP2PRecvOp::fingerprint(void) { return true; }
+#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNP2PRecvOp::fingerprint(void) { return false; }
 #endif
 
 } // namespace kernel

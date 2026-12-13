@@ -84,21 +84,80 @@ jobs:
           fi
           echo "PATH=/usr/lib/llvm-17/bin:$PATH" >> $GITHUB_ENV
 
-      - name: Check Z3 Library Path
-        run: |
-          find /usr -name "libz3.so*" || true
-          ldd $(find /usr/lib -name "*z3*.so*" | head -1) || true
-          
       - name: Build YiRage from Source
         env:
           CUDA_TOOLKIT_PATH: ${{ steps.cuda-toolkit.outputs.CUDA_PATH }}
           GITHUB_WORKSPACE: ${{ github.workspace }}
         run: .github/workflows/helpers/build_yirage_from_source.sh
       
+      - name: Check CPU fingerprint routing on a real kernel graph
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/regions.cc" <<'CPP'
+          #include "kernel/device_memory_manager.h"
+          #include "kernel/graph.h"
+          #include <algorithm>
+          #include <cassert>
+          using namespace yirage;
+          int main() {
+            kernel::Graph g;
+            auto x = g.new_input({2, 6, 3}, {18, 3, 1}, type::DT_FLOAT16,
+                                 layout::DmemRowMajor);
+            auto halves = g.split(x, 2, 1);
+            auto swapped = g.concat(halves[1], halves[0], 1);
+            auto chunks = g.chunk(x, 3, 1);
+            auto t = g.transpose01(x);
+            auto ptr = [](kernel::DTensor const &a) {
+              auto *base = kernel::DeviceMemoryManager::get_instance()->fp_base_ptr[0];
+              return reinterpret_cast<type::FPType *>(base + a.fp_offset);
+            };
+            for (auto *op : g.operators) {
+              for (auto &out : op->output_tensors)
+                std::fill_n(ptr(out), out.num_elements(), 65535);
+              assert(op->fingerprint());
+            }
+            for (int i = 0; i < 36; ++i) {
+              int row = i / 18, col = i / 3 % 6, k = i % 3;
+              int side = col >= 2;
+              assert(
+                  ptr(halves[side])[row * (side ? 12 : 6) + (col - side * 2) * 3 + k] ==
+                  i);
+              assert(ptr(swapped)[row * 18 + (col + 4) % 6 * 3 + k] == i);
+              assert(ptr(chunks[col / 2])[row * 6 + col % 2 * 3 + k] == i);
+              assert(ptr(t)[(col * 2 + row) * 3 + k] == i);
+            }
+            auto *split = g.operators[1];
+            auto &second = split->output_tensors[1];
+            second.fp_offset = halves[0].fp_offset;
+            assert(!split->fingerprint());
+            second.fp_offset = halves[1].fp_offset;
+            second.dim[1]--;
+            assert(!split->fingerprint());
+            second.dim[1]++;
+            auto *last = g.operators.back();
+            last->output_tensors[0].fp_offset = -1;
+            assert(!last->fingerprint());
+            last->output_tensors[0].fp_offset = t.fp_offset;
+          }
+          CPP
+          g++ -std=c++17 -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude \
+            -Ideps/cutlass/include -Ibuild/_deps/yirage_cutlass-src/include \
+            -Ideps/json/include -Ibuild/_deps/nlohmann_json-src/include \
+            -ffunction-sections -fdata-sections -Wl,--gc-sections \
+            src/kernel/{input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose}.cc \
+            src/base/{data_type,layout}.cc src/utils/json_utils.cc \
+            "$RUNNER_TEMP/regions.cc" -o "$RUNNER_TEMP/regions"
+          "$RUNNER_TEMP/regions"
+
       - name: Test YiRage Import
         run: |
-          # Set LD_LIBRARY_PATH for Z3
-          export LD_LIBRARY_PATH="/usr/lib:/usr/lib/x86_64-linux-gnu:${LD_LIBRARY_PATH}"
+          # Report all missing operator fingerprints before the loader stops at the first.
+          nm -D -C --undefined-only python/yirage/core*.so > "$RUNNER_TEMP/core-undefined.txt"
+          if grep -F '::fingerprint()' "$RUNNER_TEMP/core-undefined.txt"; then
+            exit 1
+          fi
+          test -f "$Z3_LIB_PATH"
+          python -c "import ctypes, os; ctypes.CDLL(os.environ['Z3_LIB_PATH'])"
           python -c "import yirage; print('YiRage import successful!')"
 
   # ==========================================================================

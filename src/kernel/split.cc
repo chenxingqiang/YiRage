@@ -14,6 +14,7 @@
  */
 
 #include "kernel/split.h"
+#include "kernel/chunk.h"
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "utils/hash_utils.h"
@@ -71,8 +72,9 @@ KNSplitOp::KNSplitOp(Graph *_graph, DTensor const &input, int size, int dim)
 }
 
 KNSplitOp::~KNSplitOp() {
-  for (auto &output : output_tensors) {
-    kgraph->free(output);
+  // Graph storage is a stack. Release the second output first.
+  for (auto it = output_tensors.rbegin(); it != output_tensors.rend(); ++it) {
+    kgraph->free(*it);
   }
 }
 
@@ -92,8 +94,12 @@ void from_json(json const &j, KNSplitOp &op) {
   j.at("split_dim").get_to(op.split_dim);
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNSplitOp::fingerprint(void) {
+  return output_tensors.size() == 2 &&
+         fingerprint_partition(*this, split_dim, false);
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNSplitOp::fingerprint(void) { return true; }
 #endif
 

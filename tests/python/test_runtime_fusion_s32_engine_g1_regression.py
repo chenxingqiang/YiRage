@@ -233,3 +233,23 @@ def test_g1_native_exception_cannot_hide_behind_success(serving, monkeypatch):
     assert report.parity_ok is True
     assert report.native_parity_ok is False
     assert g1.validate_serving_native_release(report.to_dict())
+
+
+@pytest.mark.parametrize("quick,expected", [(True, 3), (False, 4)])
+def test_g1_native_sglang_meta_matches_hidden_rows(serving, monkeypatch, quick, expected):
+    from types import SimpleNamespace
+    from yirage.serving import engine_g1_regression as g1
+
+    observed = []
+
+    def capture(*, forward_batch, batch, **kwargs):
+        observed.append((batch, len(forward_batch.extend_seq_lens),
+                         len(forward_batch.seq_lens), len(forward_batch.block_tables)))
+        return SimpleNamespace(plugin="sglang", parity_ok=True, to_dict=lambda: {"parity_ok": True})
+
+    monkeypatch.setattr(g1, "is_vllm_available", lambda: False)
+    monkeypatch.setattr(g1, "is_sglang_available", lambda: True)
+    monkeypatch.setattr(g1, "run_sglang_qwen2_mlp_rf_e2e", capture)
+    report = g1.run_engine_g1_regression(quick=quick, try_native=True)
+    assert observed == [(expected,) * 4]
+    assert report.native_parity_ok is True

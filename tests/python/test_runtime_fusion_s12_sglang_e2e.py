@@ -107,3 +107,81 @@ def test_torch_sglang_partial_radix_tiny_parity(serving):
         bench=False,
     )
     assert report.parity_ok is True
+
+
+@pytest.mark.skipif(not sglang_available(), reason="requires sglang")
+def test_sglang_paged_policy_cross_engine(serving, torch):
+    import sglang
+    from sglang.srt.mem_cache.memory_pool import ReqToTokenPool
+    from sglang.srt.mem_cache.allocator.paged import PagedTokenToKVPoolAllocator
+    from sglang.srt.model_executor.forward_batch_info import ForwardBatch, ForwardMode
+    from yirage.serving.sglang_plugin import sglang_kv_snapshot
+
+    assert sglang.__version__ == "1.0.0"
+    pool = ReqToTokenPool(size=3, max_context_len=8, device="cpu", enable_memory_saver=False)
+    alloc = PagedTokenToKVPoolAllocator(16, 4, torch.float32, "cpu", None, False)
+    rows = pool.alloc_rows(2)
+    ids = alloc.alloc(12).to(torch.int32)
+    pool.write((rows[0], slice(0, 6)), torch.cat((ids[:4], ids[4:6])))
+    pool.write((rows[1], slice(0, 6)), torch.cat((ids[:4], ids[8:10])))
+    batch = ForwardBatch(
+        ForwardMode.DECODE,
+        2,
+        torch.tensor([1, 2]),
+        torch.tensor(rows),
+        torch.tensor([6, 6]),
+        torch.tensor([0, 0]),
+        12,
+    )
+    generations = {int(ids[i]) // 4: 1 for i in (0, 4, 8)}
+    row_gen = tuple(int(pool.req_generation[r]) for r in rows)
+    snap = sglang_kv_snapshot(batch, pool, 4, expected_row_generations=row_gen)
+    vllm_batch = serving.block_tables_to_paged_kv(
+        [[int(ids[0]) // 4, int(ids[4]) // 4], [int(ids[0]) // 4, int(ids[8]) // 4]],
+        [6, 6],
+        page_size=4,
+    )
+    opts = dict(generations=generations, layout="HND", dtype="float32")
+    pages = {(i, 1): (torch.randn(1, 4, 3), torch.randn(1, 4, 3)) for i in generations}
+    queries = [torch.ones(1, 1, 3), -torch.ones(1, 1, 3)]
+    for policy, kwargs in (
+        ("identity", {}),
+        ("int8", {}),
+        ("int4", {}),
+        ("snapkv", {"budget": 3, "quant_bits": 8}),
+        ("quest", {"budget": 1, "quant_bits": 4}),
+    ):
+        a = serving.compile_kv_policy(policy, snap, **opts, **kwargs).plan
+        b = serving.compile_kv_policy(policy, vllm_batch, **opts, **kwargs).plan
+        assert a.rows == b.rows
+        assert a.ir == b.ir
+        if policy in ("snapkv", "quest"):
+            for x, y in zip(
+                a.select_cpu(snap, pages, queries, **opts),
+                b.select_cpu(vllm_batch, pages, queries, **opts),
+            ):
+                assert torch.equal(x.positions, y.positions)
+                assert torch.equal(x.key.payload, y.key.payload)
+                assert torch.equal(x.value.payload, y.value.payload)
+        elif policy in ("int8", "int4"):
+            x = a.quantize_cpu(snap, pages, **opts)
+            y = b.quantize_cpu(vllm_batch, pages, **opts)
+            assert all(torch.equal(x[ref][0].payload, y[ref][0].payload) for ref in x)
+    stale_generations = dict(generations)
+    stale_generations[int(ids[0]) // 4] += 1
+    identity = serving.compile_kv_policy("identity", snap, **opts).plan
+    assert identity.bind(snap, **{**opts, "generations": stale_generations}).plan is None
+    pool.free_rows([rows[0]])
+    with pytest.raises(ValueError, match="free"):
+        sglang_kv_snapshot(batch, pool, 4, expected_row_generations=row_gen)
+    assert pool.alloc_rows(1) == [rows[0]]
+    with pytest.raises(ValueError, match="generation"):
+        sglang_kv_snapshot(batch, pool, 4, expected_row_generations=row_gen)
+    pool.req_to_token[rows[0], 1] = 99
+    with pytest.raises(ValueError, match="aligned"):
+        sglang_kv_snapshot(
+            batch,
+            pool,
+            4,
+            expected_row_generations=tuple(int(pool.req_generation[r]) for r in rows),
+        )

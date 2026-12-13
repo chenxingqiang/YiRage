@@ -14,6 +14,7 @@
  */
 
 #include "kernel/concat.h"
+#include "kernel/chunk.h"
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "utils/hash_utils.h"
@@ -97,8 +98,12 @@ void from_json(json const &j, KNConcatOp &op) {
   j.at("concat_dim").get_to(op.concat_dim);
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNConcatOp::fingerprint(void) {
+  return input_tensors.size() == 2 &&
+         fingerprint_partition(*this, concat_dim, true);
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNConcatOp::fingerprint(void) { return true; }
 #endif
 

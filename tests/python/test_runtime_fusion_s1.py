@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from serving_test_utils import serving, torch  # noqa: F401
@@ -234,3 +236,166 @@ def test_mlp_capsule_batch1_matches_oracle(serving, torch):
         ref = serving.mlp_torch(x, rms_weight=rms_w, w_gate=w_g, w_up=w_u, w_down=w_d)
     assert tuple(out.shape) == (1, 16)
     assert torch.allclose(out, ref, rtol=1e-5, atol=1e-5)
+
+
+@pytest.fixture
+def kv_state(serving):
+    from yirage.serving.plan import KvAccess, KvPage, KvStatePlan
+
+    src = KvPage(
+        (7, 1),
+        "prefix",
+        0,
+        16,
+        "NHD",
+        "float16",
+        "input",
+        "input",
+        owners=(("a", "release_a"), ("b", "release_b")),
+        reclaim="free",
+    )
+    dst = KvPage((8, 1), "prefix", 0, 16, "NHD", "float16", "reserve", "visible")
+    reuse = KvPage((7, 2), "other", 16, 21, "HND", "bfloat16", "reuse", "reuse")
+    return KvStatePlan(
+        pages=(src, dst, reuse),
+        accesses=(
+            KvAccess(src.ref, "copy", "source_done", dst.ref),
+            KvAccess(dst.ref, "read", "read_done"),
+        ),
+        events=(
+            ("input", ()),
+            ("reserve", ()),
+            ("copy", ("input", "reserve")),
+            ("visible", ("copy",)),
+            ("source_done", ("copy",)),
+            ("read", ("visible",)),
+            ("read_done", ("read",)),
+            ("release_a", ("input",)),
+            ("release_b", ("input",)),
+            ("free", ("release_a", "release_b", "source_done")),
+            ("reuse", ("free",)),
+        ),
+    )
+
+
+def test_kv_state_independent_fences_and_transitive_reuse(kv_state):
+    # Neither visibility nor the destination read must precede source reuse.
+    kv_state.verify()
+    replace(kv_state, pages=kv_state.pages[::-1], accesses=kv_state.accesses[::-1]).verify()
+
+
+@pytest.mark.parametrize(
+    "event,missing",
+    [
+        ("copy", "input"),
+        ("copy", "reserve"),
+        ("visible", "copy"),
+        ("source_done", "copy"),
+        ("read", "visible"),
+        ("read_done", "read"),
+        ("free", "release_a"),
+        ("free", "release_b"),
+        ("free", "source_done"),
+        ("reuse", "free"),
+    ],
+)
+def test_kv_state_missing_edge(kv_state, event, missing):
+    events = tuple(
+        (name, tuple(dep for dep in deps if name != event or dep != missing))
+        for name, deps in kv_state.events
+    )
+    with pytest.raises(ValueError, match="must precede"):
+        replace(kv_state, events=events).verify()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"start": -1},
+        {"stop": 0},
+        {"ref": (7, True)},
+        {"layout": "unknown"},
+        {"dtype": "unknown"},
+        {"owners": (("a", None),)},
+        {"reclaim": None},
+        {"owners": (("a", "release_a"), ("a", "release_b"))},
+    ],
+)
+def test_kv_state_invalid_page(kv_state, change):
+    src, dst, reuse = kv_state.pages
+    with pytest.raises(ValueError):
+        replace(kv_state, pages=(replace(src, **change), dst, reuse)).verify()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"stop": 15},
+        {"logical_id": "other"},
+        {"dtype": "int4"},
+        {"layout": "HND"},
+    ],
+)
+def test_kv_state_copy_preserves_contents(kv_state, change):
+    src, dst, reuse = kv_state.pages
+    with pytest.raises(ValueError, match="copy"):
+        replace(kv_state, pages=(src, replace(dst, **change), reuse)).verify()
+
+
+def test_kv_state_rejects_invalid_graph_and_stale_source(kv_state):
+    for event in (("input", ()), ("extra", ("absent",)), ("cycle", ("cycle",))):
+        with pytest.raises(ValueError):
+            replace(kv_state, events=kv_state.events + (event,)).verify()
+    copy, read = kv_state.accesses
+    with pytest.raises(ValueError, match="unknown page"):
+        replace(kv_state, accesses=(copy, replace(read, source=(8, 0)))).verify()
+    with pytest.raises(ValueError, match="writer"):
+        replace(kv_state, accesses=(copy, copy)).verify()
+
+
+def test_kv_state_destination_reclaim_waits_for_both_fences(kv_state):
+    src, dst, reuse = kv_state.pages
+    plan = replace(kv_state, pages=(src, replace(dst, reclaim="drop"), reuse))
+    for deps in (("read_done",), ("source_done", "visible")):
+        with pytest.raises(ValueError, match="must precede"):
+            replace(plan, events=plan.events + (("drop", deps),)).verify()
+    replace(plan, events=plan.events + (("drop", ("read_done", "source_done")),)).verify()
+
+
+def test_kv_state_matches_lifetime_trace_for_all_copy_orders(kv_state):
+    from itertools import permutations
+
+    from yirage.serving.kv_meta import KvLifetimeTrace
+
+    src, dst, _ = kv_state.pages
+    src = replace(src, owners=())
+    dst = replace(dst, reclaim="drop")
+    accepted = 0
+    for order in permutations(("visible", "source_done", "free", "drop")):
+        events = list(kv_state.events[:3])
+        for name in order:
+            events.append((name, (events[-1][0],)))
+        plan = replace(
+            kv_state, pages=(src, dst), accesses=kv_state.accesses[:1], events=tuple(events)
+        )
+        trace = KvLifetimeTrace()
+        trace.register(src.ref)
+        trace.begin_copy(src.ref, dst.ref)
+        actions = {
+            "visible": (trace.mark_ready, dst.ref),
+            "source_done": (trace.end_source, dst.ref),
+            "free": (trace.reclaim, src.ref),
+            "drop": (trace.reclaim, dst.ref),
+        }
+        try:
+            for name in order:
+                action, ref = actions[name]
+                action(ref)
+            trace.finish()
+        except ValueError:
+            with pytest.raises(ValueError, match="must precede"):
+                plan.verify()
+        else:
+            plan.verify()
+            accepted += 1
+    assert accepted == 5

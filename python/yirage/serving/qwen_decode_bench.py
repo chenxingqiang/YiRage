@@ -12,7 +12,6 @@ from .exec_backend import BACKEND_YIRAGE_CPU
 from .hf_qwen_cpu_e2e import (
     DEFAULT_QWEN05B_MODEL,
     _load_qwen05b_cpu,
-    _prefill_kv_cache,
     _prepare_model_inputs,
     _total_superopt_elapsed,
     clear_hf_qwen_rf_hook_cache,
@@ -58,6 +57,8 @@ class QwenDecodeBenchReport:
     serving_search_tier: str = "seed_verify"
     search_tier: Optional[Dict[str, Any]] = None
 
+    paired_ms: List[Dict[str, float]] = field(default_factory=list)
+
     def to_dict(self) -> Dict[str, Any]:
         payload: Dict[str, Any] = {
             "serving_qwen_decode_bench": True,
@@ -72,6 +73,7 @@ class QwenDecodeBenchReport:
             "superopt_elapsed_s_total": round(self.superopt_elapsed_s_total, 6),
             "serving_search_tier": self.serving_search_tier,
             "rows": [r.to_dict() for r in self.rows],
+            "paired_ms": self.paired_ms,
         }
         if self.per_layer_superopt:
             payload["per_layer_superopt"] = self.per_layer_superopt
@@ -116,19 +118,18 @@ def run_qwen_decode_bench(
         next_id = torch.argmax(prefill_out.logits[:, -1:, :], dim=-1)
         attn_dec = torch.ones((1, input_ids.shape[1] + 1), device=device, dtype=torch.long)
 
-        def native_decode():
+        def native_decode(cache_step):
             return model(
                 input_ids=next_id,
                 attention_mask=attn_dec,
-                past_key_values=past,
-                use_cache=False,
+                past_key_values=cache_step,
+                use_cache=True,
             )
 
         # Warm superoptimize + MuGraph cache before timing YiRage path.
-        cache_template, seq_len_template = _prefill_kv_cache(model, input_ids, attention_mask)
+        seq_len_template = input_ids.shape[1]
 
-        def yirage_rf_decode():
-            cache_step = copy.deepcopy(cache_template)
+        def yirage_rf_decode(cache_step):
             return qwen2_decode_step_with_rf_mlp(
                 model,
                 next_id=next_id,
@@ -140,27 +141,33 @@ def run_qwen_decode_bench(
                 mlp_backend=BACKEND_YIRAGE_CPU,
             )
 
-        for _ in range(max(warmup, 2)):
-            yirage_rf_decode()
-
-        ref_logits = native_decode().logits
-        yirage_logits = yirage_rf_decode()
+        ref_logits = native_decode(copy.deepcopy(past)).logits
+        yirage_logits = yirage_rf_decode(copy.deepcopy(past))
         parity_ok = bool(torch.allclose(ref_logits, yirage_logits, rtol=1e-4, atol=1e-3))
 
-        native_bench = bench_forward(
-            native_decode,
-            name="native_decode_step",
-            warmup=warmup,
-            iters=iters,
-            device=device,
-        )
-        yirage_bench = bench_forward(
-            yirage_rf_decode,
-            name="yirage_rf_decode_step",
-            warmup=warmup,
-            iters=iters,
-            device=device,
-        )
+        # DynamicCache mutates during attention. Start every call at the same
+        # prefix length and exclude cache preparation from both measurements.
+        if iters < 1 or warmup < 0:
+            raise ValueError("invalid decode benchmark iteration count")
+        calls = [("native_decode_step", native_decode), ("yirage_rf_decode_step", yirage_rf_decode)]
+        pairs = []
+        for i in range(-warmup, iters):
+            sample = {}
+            for name, fn in (calls if i % 2 == 0 else reversed(calls)):
+                cache = copy.deepcopy(past)
+                if i < 0:
+                    fn(cache)
+                    continue
+                result = bench_forward(
+                    lambda: fn(cache), name=name, warmup=0, iters=1, device=device
+                )
+                sample[name] = result.mean_ms
+            if i >= 0:
+                pairs.append(sample)
+        native_bench, yirage_bench = [
+            QwenDecodeBenchRow(name, sum(p[name] for p in pairs) / iters, iters, device)
+            for name, _ in calls
+        ]
 
     superopt_total = _total_superopt_elapsed(max_rf_mlp_layers, BACKEND_YIRAGE_CPU)
     per_layer = collect_per_layer_superopt_stats(max_rf_mlp_layers, BACKEND_YIRAGE_CPU)
@@ -175,20 +182,8 @@ def run_qwen_decode_bench(
         parity_ok=parity_ok,
         num_layers=num_layers,
         all_rf_layers=all_rf_layers or max_rf_mlp_layers >= num_layers,
-        rows=[
-            QwenDecodeBenchRow(
-                name=native_bench.name,
-                mean_ms=native_bench.mean_ms,
-                iters=native_bench.iters,
-                device=native_bench.device,
-            ),
-            QwenDecodeBenchRow(
-                name=yirage_bench.name,
-                mean_ms=yirage_bench.mean_ms,
-                iters=yirage_bench.iters,
-                device=yirage_bench.device,
-            ),
-        ],
+        rows=[native_bench, yirage_bench],
+        paired_ms=pairs,
         speedup_yirage_vs_native=speedup,
         superopt_elapsed_s_total=superopt_total,
         serving_search_tier=resolve_serving_search_tier(),

@@ -20,6 +20,7 @@ from .engine_stub import (
 )
 from .hybrid_model import HybridModelOverride, resolve_rf_mlp_layer_ids
 from .kv_meta import (
+    CpuKvMigration,
     PagedKvMeta,
     attach_paged_kv_to_step_meta,
     block_tables_to_paged_kv,
@@ -228,7 +229,15 @@ from .layer_override import (
     capsule_name_for_layer,
 )
 from .mlp_capsule import MlpFusionCapsule, mlp_eager_numpy
-from .plan import FusionPlan
+from .plan import (
+    FusionPlan,
+    KvExecutionPlan,
+    KvPolicyResult,
+    KvSearchCase,
+    KvSearchResult,
+    compile_kv_policy,
+    search_kv_cpu,
+)
 from .segment_override import (
     DecoderSegmentOverride,
     RuntimeFusionSplitMlpLayerOverride,
@@ -374,6 +383,13 @@ from .yirage_exec import (
 
 __all__ = [
     "FusionPlan",
+    "CpuKvMigration",
+    "KvExecutionPlan",
+    "KvPolicyResult",
+    "compile_kv_policy",
+    "KvSearchCase",
+    "KvSearchResult",
+    "search_kv_cpu",
     "FusionCapsule",
     "MlpFusionCapsule",
     "mlp_eager_numpy",
