@@ -494,7 +494,7 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ## Stateful KV cache compilation
 
-**Current scope · P0, P1-A/B and P2–P5 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
+**Current scope · P0, P1-A/B and P2–P6 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
 captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
 The [identity policy](#p3-identity-policy-compiler),
 [quantization](#p4-cpu-kv-quantization) and [selection](#p5-cpu-kv-selection) are opt-in.
@@ -778,9 +778,35 @@ That metric misses the contribution of other tokens. A separate counterexample
 also shows how a loose Quest bound can miss the maximum. These synthetic cases
 do not establish trained-model accuracy or a recommended production budget.
 
+### P6 SGLang CPU page adapter
+
+`sglang_kv_snapshot` translates SGLang 1.0 `ForwardBatch.req_pool_indices`
+and `ReqToTokenPool.req_to_token` token slots into the existing paged metadata.
+It accepts CPU tables, checks each active request row against a caller-supplied
+request-row generation, and rejects free rows, misaligned slots and noncontiguous
+pages. Only active sequence lengths are read.
+
+Take the snapshot under the engine's request-table and allocator guard.
+Supply separately maintained **physical page generations** to
+`compile_kv_policy` and repeat the snapshot and generation checks under the
+same guard before any later use. SGLang request-row generations do not establish
+physical page generations. When evidence is missing, keep the engine path.
+
+The CPU regression creates actual SGLang 1.0 request-pool, allocator and
+forward-batch objects. A second paged metadata table uses the same physical
+page IDs in vLLM-style format. The test compares plans and selected or encoded
+outputs across five policies, including a shared prefix. It rejects a freed
+and reused request row, a changed physical generation and a malformed page.
+
+Run `python -m pytest -q tests/python/test_runtime_fusion_s12_sglang_e2e.py -k paged_policy`
+with SGLang installed. The vLLM-style table is an independently constructed
+metadata representation. This test does not execute vLLM or SGLang attention.
+GPU snapshots, actual prefix-cache lifetimes and device completion remain in
+the deferred hardware validation run.
+
 ### Delivery plan and acceptance criteria
 
-P0, P1-A/B and P2–P5 have CPU tests. Advance each stage with a reproducible
+P0, P1-A/B and P2–P6 have CPU tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |
@@ -848,6 +874,7 @@ when evidence is missing.
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
 | Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |
+| P6 integration | Validate SGLang and vLLM native execution, allocator generation snapshots and concurrent prefix lifetimes. |
 | P5 selection | Sweep budgets on trained long-context workloads. Measure retrieval accuracy, output drift, shared-prefix isolation, peak memory and latency with and without quantization. |
 | P4 quantization | Compare INT8 and packed INT4 to FP16 on a trained model. Measure quality, conversion time, peak pool memory and attention latency. |
 | Native parity and performance | Record actual kernel dispatch, output parity and paired samples using the [evaluation protocol](#kv-serving-evaluation). |

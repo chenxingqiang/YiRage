@@ -30,6 +30,10 @@ For P5 run `python -m pytest -qs tests/python/test_runtime_fusion_s4_kv.py -k kv
 Report top-1 hits and full attention output error separately. Keep per-request selection
 private. Skipping a position never authorizes reclaiming a shared page.
 
+For P6 run the SGLang 1.0 CPU paged-policy test in test_runtime_fusion_s12_sglang_e2e.py.
+Keep request row generations and physical allocation generations distinct. The
+adapter requires a stable snapshot under the engine guard.
+
 ## YiRage 无限优化闭环（Infinite Optimization Loop）— **RuntimeFusion × MetaX MACA**
 
 > **当前主目标（2026-07-27）**：以 **RuntimeFusion（RF）** 将搜索期 **FusionPlan** 裁成可调度的 **FusionCapsule**，嵌入 vLLM / SGLang：引擎保留连续批处理、PagedAttention、RadixAttention 与总调度权；YiRage 在 serving **每一步**按引擎 meta **弹性选择/编排**融合块。这是「引擎原生协同」的工业路径，**不是**把整网烤进独占 MegaKernel 的编译霸权。MACA 真卡与 CUDA 执行能力仍是**支撑轨**。
