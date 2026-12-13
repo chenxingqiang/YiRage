@@ -494,10 +494,11 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ## Stateful KV cache compilation
 
-**Current scope · P0, P1-A/B and P2–P6 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
+**Current scope · P0, P1-A/B and P2–P7 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
 captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
 The [identity policy](#p3-identity-policy-compiler),
 [quantization](#p4-cpu-kv-quantization) and [selection](#p5-cpu-kv-selection) are opt-in.
+[P7](#p7-asynchronous-cpu-migration) copies immutable CPU pages between named pools.
 Device completion and compressed attention execution remain open.
 
 ### How this fits RuntimeFusion
@@ -533,7 +534,8 @@ the token generation path.
 ### KV state and lifetime contract v0.1
 
 Use [KvLifetimeTrace](python/yirage/serving/kv_meta.py) with a serialized stream of
-events. A page reference pairs a physical block ID with an allocator generation.
+events. Legacy (block, generation) pairs use an unnamed pool. P7 also accepts
+(pool, block, generation) in lifetime traces and static plans.
 Both are nonnegative Python integers. Generations must increase on reuse.
 
 | Event | Required evidence |
@@ -626,7 +628,7 @@ The [tests](tests/python/test_runtime_fusion_s1.py) compare the verifier with
 P0 across all 24 orders of destination visibility, last source access and
 reclamation of the two pages. Five orders satisfy both checks.
 
-This first version assumes a complete description of one pool. It cannot
+Verification assumes complete declarations for every involved pool. It cannot
 discover omitted owners, validate physical capacity or prove that a device
 emitted the declared events. Precision tags describe source storage. P4
 uses separate output buffers. Engine dispatch remains pending.
@@ -804,9 +806,50 @@ metadata representation. This test does not execute vLLM or SGLang attention.
 GPU snapshots, actual prefix-cache lifetimes and device completion remain in
 the deferred hardware validation run.
 
+### P7 asynchronous CPU migration
+
+[CpuKvMigration](python/yirage/serving/kv_meta.py) borrows immutable rank-three
+CPU tensors in NHD or HND layout. Use one controller thread and a caller-owned
+thread pool. The caller supplies fresh generations and keeps engine storage
+stable while registered. Each transfer preserves the logical ID, token span,
+layout and dtype across physical moves.
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+import torch
+from yirage.serving import CpuKvMigration
+
+src, dst = ("decode", 7, 1), ("cold", 7, 1)
+k, v = [torch.randn(16, 8, 128, dtype=torch.float16) for _ in range(2)]
+with ThreadPoolExecutor(max_workers=2) as workers:
+    pages = CpuKvMigration(workers)
+    pages.register(src, k, v, layout="NHD", logical_id="prefix", start=16)
+    plan = pages.submit(src, dst)
+    pages.complete(dst)
+    with pages.read(dst) as (key, value):
+        assert torch.equal(key, k) and torch.equal(value, v)
+    pages.reclaim(src)
+    pages.reclaim(dst)
+    pages.finish()
+```
+
+`submit` verifies a P2 copy plan, pins the source and reserves the destination.
+Workers clone K and V. Only `complete` publishes both after worker success.
+The CPU controller settles both fences together. The lifetime checker accepts
+either order independently. `cancel` drains running work and discards the result.
+Retry with a higher destination generation. Keep all borrowed tensors immutable
+and reads inside the context. Track shared owners with `retain` and `release`.
+Reclaim explicitly after owners, reads and copies drain. The caller controls
+engine page tables and physical allocation.
+
+Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_migration`.
+For CPU contention measurements, time submission through completion of one and
+four copies per batch with two workers. Check both tensors and reclaim outside
+the timer. Device timelines, engine handoff and serving impact remain open.
+
 ### Delivery plan and acceptance criteria
 
-P0, P1-A/B and P2–P6 have CPU tests. Advance each stage with a reproducible
+P0, P1-A/B and P2–P7 have CPU tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |
@@ -873,6 +916,7 @@ when evidence is missing.
 | Check | Evidence to retain |
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| P7 migration under contention | Trace real source and destination pools, compare concurrent transfers with a no-migration baseline, and report transfer latency, serving tails and output parity. |
 | Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |
 | P6 integration | Validate SGLang and vLLM native execution, allocator generation snapshots and concurrent prefix lifetimes. |
 | P5 selection | Sweep budgets on trained long-context workloads. Measure retrieval accuracy, output drift, shared-prefix isolation, peak memory and latency with and without quantization. |
