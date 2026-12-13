@@ -92,6 +92,59 @@ def _check_page_ref(ref: Tuple[int, int]) -> None:
 
 
 @dataclass(frozen=True)
+class KvQuantization:
+    """Symmetric per-token, per-head encoding of independent K and V vectors."""
+
+    bits: int
+
+    def encode(self, tensor) -> QuantizedKvTensor:
+        import torch
+
+        if type(self.bits) is not int or self.bits not in (4, 8):
+            raise ValueError("expected INT4 or INT8")
+        x = tensor.detach().float()
+        if not torch.isfinite(x).all():
+            raise ValueError("non-finite active KV values")
+        limit = (1 << (self.bits - 1)) - 1
+        peak = x.abs().amax(dim=-1, keepdim=True)
+        scales = torch.where(peak == 0, 1.0, peak / limit)
+        if (scales == 0).any() or not torch.isfinite(scales * limit).all():
+            raise ValueError("KV range cannot be represented with FP32 scales")
+        codes = (x / scales).round().clamp(-limit, limit).to(torch.int8)
+        if self.bits == 4:
+            # Two's complement, even channel in the low nibble. Zero-pad odd D.
+            if codes.shape[-1] % 2:
+                codes = torch.nn.functional.pad(codes, (0, 1))
+            nibble = codes.to(torch.uint8) & 15
+            codes = nibble[..., 0::2] | (nibble[..., 1::2] << 4)
+        return QuantizedKvTensor(codes, scales, x.shape[-1])
+
+
+@dataclass(frozen=True)
+class QuantizedKvTensor:
+    """Independent CPU buffers. Byte counts exclude Python and allocator overhead."""
+
+    payload: Any
+    scales: Any
+    width: int
+
+    @property
+    def nbytes(self) -> int:
+        return self.payload.nbytes + self.scales.nbytes
+
+    def dequantize(self):
+        """Return a fresh FP32 tensor in the source layout."""
+        import torch
+
+        codes = self.payload
+        if codes.dtype == torch.uint8:
+            pairs = torch.stack((codes & 15, codes >> 4), dim=-1)
+            codes = pairs.flatten(-2)[..., : self.width].to(torch.int8)
+            codes = (codes ^ 8) - 8
+        return codes.float() * self.scales
+
+
+@dataclass(frozen=True)
 class KvStatePlan:
     """Static KV dependencies. Events are declared in topological order.
 
@@ -102,6 +155,8 @@ class KvStatePlan:
     pages: Tuple[KvPage, ...]
     accesses: Tuple[KvAccess, ...]
     events: Tuple[Tuple[str, Tuple[str, ...]], ...]
+
+    quantization: Optional[KvQuantization] = None
 
     def verify(self) -> None:
         """Reject unsafe lifetimes and unsupported transformations before lowering."""
@@ -182,6 +237,14 @@ class KvStatePlan:
                 raise ValueError(f"unknown page {ref}")
             return pages[ref]
 
+        if self.quantization is not None:
+            bits = self.quantization.bits
+            if type(bits) is not int or bits not in (4, 8):
+                raise ValueError("unsupported quantization precision")
+            if any(a.destination is not None for a in self.accesses):
+                raise ValueError("quantization requires read-only inputs")
+            if any(p.dtype not in ("float16", "bfloat16", "float32") for p in self.pages):
+                raise ValueError("quantization requires floating point pages")
         writers = set()
         for access in self.accesses:
             src = lookup(access.source)
@@ -218,7 +281,7 @@ class KvPolicyResult:
 
 @dataclass(frozen=True)
 class KvExecutionPlan:
-    """Read-only identity schedule for one batch in a single engine pool."""
+    """Read-only source schedule for one batch in a single engine pool."""
 
     ir: KvStatePlan
     rows: Tuple[Tuple[Tuple[int, int], ...], ...]
@@ -226,6 +289,56 @@ class KvExecutionPlan:
     page_size: int
     layout: str
     dtype: str
+
+    def quantize_cpu(
+        self,
+        batch: PagedKvMeta,
+        pages: Mapping[Tuple[int, int], Tuple[Any, Any]],
+        *,
+        generations: Mapping[int, int],
+        layout: str,
+        dtype: str,
+    ) -> Dict[Tuple[int, int], Tuple[QuantizedKvTensor, QuantizedKvTensor]]:
+        """Encode active tokens into detached buffers under the caller's pool guard.
+
+        Raise ValueError on invalid evidence. No output is installed in the pool.
+        """
+        import torch
+
+        spec = self.ir.quantization
+        if spec is None:
+            raise ValueError("identity does not encode pages")
+        bound = self.bind(batch, generations=generations, layout=layout, dtype=dtype)
+        if bound.plan is None:
+            raise ValueError(bound.fallback_reason)
+        for ref in pages:
+            _check_page_ref(ref)
+        axis = 0 if layout == "NHD" else 1
+        outputs = {}
+        for page in self.ir.pages:
+            pair = pages.get(page.ref)
+            if not isinstance(pair, tuple) or len(pair) != 2:
+                raise ValueError(f"missing K/V pair for {page.ref}")
+            active = page.stop - page.start
+            for tensor in pair:
+                if (
+                    not isinstance(tensor, torch.Tensor)
+                    or tensor.device.type != "cpu"
+                    or tensor.layout != torch.strided
+                    or tensor.ndim != 3
+                    or tensor.dtype != getattr(torch, dtype)
+                    or min(tensor.shape) < 1
+                    or not active <= tensor.shape[axis] <= self.page_size
+                ):
+                    raise ValueError(f"invalid CPU KV tensor for {page.ref}")
+            key, value = pair
+            if key.shape[:2] != value.shape[:2]:
+                raise ValueError("K/V token and head counts differ")
+            outputs[page.ref] = (
+                spec.encode(key.narrow(axis, 0, active)),
+                spec.encode(value.narrow(axis, 0, active)),
+            )
+        return outputs
 
     def bind(
         self, batch: PagedKvMeta, *, generations: Mapping[int, int], layout: str, dtype: str
@@ -300,9 +413,9 @@ def compile_kv_policy(
     """Lower a readable launch snapshot to verified, ordered whole-page reads.
 
     Row references describe this launch only. The engine retains global ownership.
-    No copy, release, write, allocation or reclamation is authorized.
+    No engine pool mutation is authorized. Encoded outputs remain separate.
     """
-    if policy != "identity":
+    if policy not in ("identity", "int8", "int4"):
         return KvPolicyResult(None, f"unsupported KV policy: {policy}")
     if layout not in ("NHD", "HND") or dtype not in ("float32", "float16", "bfloat16"):
         return KvPolicyResult(None, "unsupported KV representation")
@@ -333,6 +446,7 @@ def compile_kv_policy(
         )
         ir = KvStatePlan(
             pages=pages,
+            quantization=None if policy == "identity" else KvQuantization(int(policy[3:])),
             accesses=tuple(KvAccess(page.ref, "launch", "done") for page in pages),
             events=(("ready", ()), ("launch", ("ready",)), ("done", ("launch",))),
         )

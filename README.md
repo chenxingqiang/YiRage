@@ -494,9 +494,10 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ## Stateful KV cache compilation
 
-**Current scope · P0, P1-A/B, P2 and P3 identity.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
+**Current scope · P0, P1-A/B, P2, P3 and P4 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
 captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
-The [identity policy compiler](#p3-identity-policy-compiler) is opt-in.
+The [identity policy](#p3-identity-policy-compiler) and
+[CPU quantization policies](#p4-cpu-kv-quantization) are opt-in.
 Device completion and compressed attention execution remain open.
 
 ### How this fits RuntimeFusion
@@ -627,8 +628,8 @@ reclamation of the two pages. Five orders satisfy both checks.
 
 This first version assumes a complete description of one pool. It cannot
 discover omitted owners, validate physical capacity or prove that a device
-emitted the declared events. Precision tags describe storage. Quantization and
-engine dispatch remain pending.
+emitted the declared events. Precision tags describe source storage. P4
+uses separate output buffers. Engine dispatch remains pending.
 
 ### P3 identity policy compiler
 
@@ -668,9 +669,62 @@ page order via the plan and compares logits and greedy tokens against a
 contiguous cache over four decode steps. Native engine dispatch, GPU parity
 and end-to-end overhead remain separate checks.
 
+### P4 CPU KV quantization
+
+The `int8` and `int4` policies attach a symmetric quantization specification to
+the read-only [KV state plan](python/yirage/serving/plan.py). Each token and
+head gets independent FP32 scales for K and V. For a nonzero vector, divide
+its maximum absolute value by 127 or 7 and round scaled values to nearest.
+Zero vectors use scale one. INT4 packs even channels into the low nibble and
+odd channels into the high nibble in two's complement. An odd final width
+gets a zero high nibble.
+
+```python
+import torch
+from yirage.serving import block_tables_to_paged_kv, compile_kv_policy
+
+batch = block_tables_to_paged_kv([[7]], [16])
+opts = dict(generations={7: 1}, layout="NHD", dtype="float16")
+rng = torch.Generator().manual_seed(17)
+pair = tuple(torch.randn(16, 8, 128, generator=rng).half() for _ in range(2))
+result = compile_kv_policy("int4", batch, **opts)
+assert result.plan is not None
+key, value = result.plan.quantize_cpu(batch, {(7, 1): pair}, **opts)[(7, 1)]
+assert key.nbytes + value.nbytes == 17408
+assert key.dequantize().shape == pair[0].shape
+```
+
+Pass a mapping from physical page references to rank-three CPU tensor pairs.
+Hold the engine guard through binding and encoding. The encoder rechecks the
+snapshot, ignores unused tail tokens and emits detached buffers once per unique
+page. Dequantization returns FP32. If compilation returns no plan or encoding
+raises `ValueError`, retain the original pages. No outputs are installed in
+the engine. The caller must keep the original pages until any users finish.
+
+**CPU reference measurements** on the example above, PyTorch 2.11.0+cpu,
+one thread. The original FP16 pair takes 65,536 bytes. Byte counts include
+payload, nibble padding and FP32 scales. They exclude Python objects, allocator
+overhead, temporary tensors and the still-resident source. RMSE covers K and V.
+
+| Policy | Encoded bytes | Reduction | RMSE | Median encode | Median dequantize |
+|---|---:|---:|---:|---:|---:|
+| INT8 | 33,792 | 48.44% | 0.00635 | 253 µs | 12.8 µs |
+| INT4 | 17,408 | 73.44% | 0.11546 | 342 µs | 87.0 µs |
+
+Timings cover 100 samples after 10 warm-ups using a precompiled plan.
+Encoding includes binding. Dequantization includes both tensors. These local
+wall times do not predict GPU throughput or peak memory savings.
+
+Run `python -m pytest -q tests/python/test_runtime_fusion_s4_kv.py -k 'kv_quant or llama_greedy'`.
+In the [seeded Llama test](tests/python/test_runtime_fusion_s4_kv.py), all four
+greedy tokens matched the contiguous baseline for each policy. Maximum relative
+L2 logit errors were 0.102% (INT8) and 1.719% (INT4). This small random model
+checks the conversion path only. Evaluate trained-model quality, native attention,
+peak memory and conversion overhead in the deferred hardware run.
+
 ### Delivery plan and acceptance criteria
 
-P0, P1-A, P1-B, P2 and P3 identity have CPU tests. Advance each stage with a reproducible
+P0, P1-A, P1-B, P2, P3 and P4 have CPU tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |
@@ -738,6 +792,7 @@ when evidence is missing.
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
 | Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |
+| P4 quantization | Compare INT8 and packed INT4 to FP16 on a trained model. Measure quality, conversion time, peak pool memory and attention latency. |
 | Native parity and performance | Record actual kernel dispatch, output parity and paired samples using the [evaluation protocol](#kv-serving-evaluation). |
 
 Record the tested commit, engine and driver versions, GPU model and raw traces.
