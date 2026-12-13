@@ -273,10 +273,15 @@ pytest tests/python -v
 
 #### 8. Troubleshooting
 
-CUDA probabilistic verification rejects graphs containing AllGather,
-ReduceScatter, Broadcast, P2P send or receive, Concat, Split, Conv2d or
-Transpose01 until these operators have CUDA fingerprint implementations.
-This restriction applies to reference and candidate graphs.
+Split, Concat, Chunk and Transpose01 now route dense logical fingerprints on
+CPU and CUDA using the same index mapping. The host graph check in
+[Build Test](.github/workflows/build-test.yml) poisons output buffers before
+checking every element of an unequal split, reversed concat, three-way chunk
+and rectangular transpose with a trailing dimension. It also rejects overlapping
+split outputs, inconsistent sizes and negative offsets. CUDA device parity is
+pending. CUDA probabilistic verification still rejects reference and candidate
+graphs containing AllGather, ReduceScatter, Broadcast, P2P send or receive,
+or Conv2d.
 
 On Linux, a missing versioned `libz3.so` can indicate a mismatch between
 the build and import environments. Install the build requirements and
@@ -985,6 +990,7 @@ when evidence is missing.
 | Check | Evidence to retain |
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| CUDA tensor fingerprints | Compare every fingerprint element against the host graph for uneven splits, reversed concatenation, chunks and transpose. Include non-leading axes and multi-block launches. |
 | P8 policy recheck | Freeze the policy before replay on independent real prompts. Compare quality, peak memory, throughput and tail latency with the engine baseline. |
 | P7 migration under contention | Trace real source and destination pools, compare concurrent transfers with a no-migration baseline, and report transfer latency, serving tails and output parity. |
 | Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |

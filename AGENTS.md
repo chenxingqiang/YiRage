@@ -15,6 +15,11 @@ Reject missing CUDA fingerprint symbols at import. Unsupported fingerprints
 must invalidate both reference and candidate verification. Never substitute a
 successful no-op for a missing CUDA implementation.
 
+Keep the CPU region check in Build Test independent of CUDA device access.
+Split and chunk allocate separate outputs, so initialize and verify every
+destination. Release them in reverse allocation order. CUDA compilation and
+symbol resolution do not establish device parity.
+
 ### KV lifetime validation v0.1
 
 Run `python -m pytest tests/python/test_runtime_fusion_s4_kv.py -k kv_trace` for the

@@ -3,6 +3,7 @@
  */
 
 #include "kernel/transpose.h"
+#include "kernel/chunk.h"
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "utils/hash_utils.h"
@@ -67,11 +68,12 @@ void from_json(json const &j, KNTranspose01Op &op) {
   j.at("output_tensors").get_to(op.output_tensors);
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNTranspose01Op::fingerprint(void) {
+  return fingerprint_transpose01(*this);
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNTranspose01Op::fingerprint(void) { return true; }
-#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
-bool KNTranspose01Op::fingerprint(void) { return false; }
 #endif
 
 } // namespace kernel
