@@ -887,3 +887,82 @@ def test_kv_migration_executor_cancellation_never_publishes(serving, torch):
             transfer.finish()
         finally:
             gate.set()
+
+
+def _search_case(serving, torch, seed, *, exact=False, layout="NHD"):
+    rng = torch.Generator().manual_seed(seed)
+    pair = tuple(torch.randn(16, 2, 32, generator=rng).half() for _ in range(2))
+    if exact:
+        pair = tuple(t.sign() for t in pair)
+    if layout == "HND":
+        pair = tuple(t.transpose(0, 1) for t in pair)
+    # Two requests share one page. Only the first 11 tokens are active.
+    batch = serving.block_tables_to_paged_kv([[3], [3]], [11, 11])
+    queries = tuple(torch.randn(2, 1, 32, generator=rng) for _ in range(2))
+    return serving.KvSearchCase(batch, {(3, 1): pair}, queries, {3: 1}, layout, "float16")
+
+
+@pytest.mark.parametrize("layout", ["NHD", "HND"])
+def test_kv_search_verified_bytes_and_attention(serving, torch, layout):
+    train = {"a": _search_case(serving, torch, 1, layout=layout)}
+    held = {"b": _search_case(serving, torch, 2, layout=layout)}
+    result = serving.search_kv_cpu(train, held, max_relative_l2=0.03)
+    print(result)
+    assert result.policy == "int8" and result.fallback_reason is None
+    assert result.verified_bytes == 11 * 2 * (32 + 4) * 2
+    assert result.baseline_bytes == 11 * 2 * 32 * 2 * 2
+    assert 0 < result.worst_relative_l2 <= 0.03
+    assert result.shortlist == ("int8",)
+
+
+def test_kv_search_holdout_veto_no_second_choice(serving, torch):
+    train = {"a": _search_case(serving, torch, 1, exact=True)}
+    held = {"b": _search_case(serving, torch, 2, exact=True)}
+    good = serving.search_kv_cpu(train, held, max_relative_l2=0.03)
+    assert good.shortlist == ("int4", "int8") and good.policy == "int4"
+    held["c"] = _search_case(serving, torch, 3)
+    veto = serving.search_kv_cpu(train, held, max_relative_l2=0.03)
+    assert veto.shortlist == good.shortlist
+    assert veto.policy == "identity" and "held-out" in veto.fallback_reason
+    assert veto.worst_relative_l2 > 0.03
+
+
+def test_kv_search_rejects_invalid_feedback(serving, torch):
+    case = _search_case(serving, torch, 3)
+    other = _search_case(serving, torch, 4)
+    search = serving.search_kv_cpu
+    for held in ({}, {"a": other}, {"b": case}):
+        with pytest.raises(ValueError):
+            search({"a": case}, held, max_relative_l2=0.1)
+    for limit in (-1, float("nan"), float("inf"), True):
+        with pytest.raises(ValueError):
+            search({"a": case}, {"b": other}, max_relative_l2=limit)
+    strict = search({"a": case}, {"b": other}, max_relative_l2=0)
+    assert strict.policy == "identity" and not strict.shortlist
+    other.generations[3] += 1
+    bad = search({"a": case}, {"b": other}, max_relative_l2=1)
+    assert bad.policy == "identity" and "missing" in bad.fallback_reason
+    case.queries[1].fill_(float("nan"))
+    invalid = search({"a": case}, {"b": other}, max_relative_l2=1)
+    assert invalid.policy == "identity" and not invalid.shortlist
+
+
+def test_kv_search_split_storage_and_no_savings(serving, torch):
+    from dataclasses import replace
+
+    case = _search_case(serving, torch, 3)
+    other = _search_case(serving, torch, 4)
+    search = serving.search_kv_cpu
+    for copy in (
+        replace(other, queries=tuple(q.detach() for q in case.queries)),
+        replace(other, pages={(3, 1): tuple(t[:, :, :] for t in case.pages[(3, 1)])}),
+    ):
+        with pytest.raises(ValueError, match="disjoint"):
+            search({"a": case}, {"b": copy}, max_relative_l2=1)
+    narrow = replace(
+        other,
+        pages={(3, 1): tuple(t[:, :, :2] for t in other.pages[(3, 1)])},
+        queries=tuple(q[:, :, :2] for q in other.queries),
+    )
+    result = search({"a": case}, {"b": narrow}, max_relative_l2=1)
+    assert result.policy == "identity" and "no active storage saving" in result.fallback_reason

@@ -54,6 +54,11 @@ Scope generations to (pool, block). Preserve logical spans across moves and keep
 the source pinned through cancellation until the worker stops. Check device
 timelines and serving impact separately in the deferred hardware run.
 
+For P8 run `python -m pytest -qs tests/python/test_runtime_fusion_s4_kv.py -k kv_search`.
+Keep calibration and held-out cases independent. Only recheck the top verified
+candidate. A held-out veto must restore identity without trying the runner-up.
+Treat encoded bytes and CPU attention error separately from serving performance.
+
 ## YiRage 无限优化闭环（Infinite Optimization Loop）— **RuntimeFusion × MetaX MACA**
 
 > **当前主目标（2026-07-27）**：以 **RuntimeFusion（RF）** 将搜索期 **FusionPlan** 裁成可调度的 **FusionCapsule**，嵌入 vLLM / SGLang：引擎保留连续批处理、PagedAttention、RadixAttention 与总调度权；YiRage 在 serving **每一步**按引擎 meta **弹性选择/编排**融合块。这是「引擎原生协同」的工业路径，**不是**把整网烤进独占 MegaKernel 的编译霸权。MACA 真卡与 CUDA 执行能力仍是**支撑轨**。

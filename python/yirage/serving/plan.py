@@ -584,3 +584,166 @@ def compile_kv_policy(
     except ValueError as exc:
         return KvPolicyResult(None, str(exc))
     return KvPolicyResult(KvExecutionPlan(ir, rows, lengths, batch.page_size, layout, dtype), None)
+
+
+@dataclass(frozen=True)
+class KvSearchCase:
+    """One immutable offline snapshot with one H x 1 x D decode query per row."""
+
+    batch: PagedKvMeta
+    pages: Mapping[Tuple[int, int], Tuple[Any, Any]]
+    queries: Tuple[Any, ...]
+    generations: Mapping[int, int]
+    layout: str
+    dtype: str
+
+
+@dataclass(frozen=True)
+class KvSearchResult:
+    """Held-out measurements refer to the proposed winner, even after a veto."""
+
+    policy: str
+    shortlist: Tuple[str, ...]
+    fallback_reason: Optional[str]
+    baseline_bytes: Optional[int] = None
+    verified_bytes: Optional[int] = None
+    worst_relative_l2: Optional[float] = None
+
+
+def _kv_decode_cpu(plan, active, queries):
+    import torch
+    from torch.nn.functional import scaled_dot_product_attention
+
+    if len(queries) != len(plan.rows):
+        raise ValueError("expected one query per KV row")
+    for row, query in zip(plan.rows, queries):
+
+        def gather(index):
+            parts = [active[ref][index].detach().float() for ref in row]
+            if plan.layout == "NHD":
+                parts = [part.transpose(0, 1) for part in parts]
+            if any(t.shape[::2] != parts[0].shape[::2] for t in parts):
+                raise ValueError("inconsistent KV dimensions")
+            return torch.cat(parts, dim=1)
+
+        key, value = gather(0), gather(1)
+        if (
+            not isinstance(query, torch.Tensor)
+            or query.device.type != "cpu"
+            or query.layout != torch.strided
+            or not query.is_floating_point()
+            or query.shape != (key.shape[0], 1, key.shape[2])
+            or not torch.isfinite(query).all()
+        ):
+            raise ValueError("invalid CPU decode query")
+        yield scaled_dot_product_attention(query.detach().float(), key, value)
+
+
+def _measure_kv_cpu(policy, cases):
+    import math
+
+    original = encoded = 0
+    worst = 0.0
+    for case in cases:
+        opts = dict(generations=case.generations, layout=case.layout, dtype=case.dtype)
+        baseline = compile_kv_policy("identity", case.batch, **opts)
+        proposal = compile_kv_policy(policy, case.batch, **opts)
+        if baseline.plan is None or proposal.plan is None:
+            raise ValueError(baseline.fallback_reason or proposal.fallback_reason)
+        active = baseline.plan._active_pages(
+            case.batch, case.pages, case.generations, case.layout, case.dtype
+        )
+        packed = proposal.plan.quantize_cpu(case.batch, case.pages, **opts)
+        plain_size = sum(t.nbytes for pair in active.values() for t in pair)
+        packed_size = sum(t.nbytes for pair in packed.values() for t in pair)
+        if packed_size >= plain_size:
+            raise ValueError("no active storage saving")
+        original += plain_size
+        encoded += packed_size
+        restored = {ref: tuple(t.dequantize() for t in pair) for ref, pair in packed.items()}
+        reference = _kv_decode_cpu(baseline.plan, active, case.queries)
+        candidate = _kv_decode_cpu(proposal.plan, restored, case.queries)
+        for expected, actual in zip(reference, candidate):
+            norm = expected.double().norm().item()
+            delta = (actual.double() - expected.double()).norm().item()
+            if not math.isfinite(norm) or not math.isfinite(delta) or (not norm and delta):
+                raise ValueError("undefined relative attention error")
+            worst = max(worst, delta / norm if norm else 0.0)
+    return original, encoded, worst
+
+
+def _kv_case_storage(cases):
+    """Detect shared CPU storage even when the caller renames or detaches a view."""
+    import torch
+
+    pointers = set()
+    for case in cases:
+        if not isinstance(case.pages, Mapping) or not isinstance(case.queries, (tuple, list)):
+            raise ValueError("expected a page mapping and decode queries")
+        for group in (case.queries, *case.pages.values()):
+            if not isinstance(group, (tuple, list)):
+                raise ValueError("expected grouped tensors")
+            for tensor in group:
+                if (
+                    isinstance(tensor, torch.Tensor)
+                    and tensor.device.type == "cpu"
+                    and tensor.layout == torch.strided
+                    and tensor.numel()
+                ):
+                    pointers.add(tensor.untyped_storage().data_ptr())
+    return pointers
+
+
+def search_kv_cpu(
+    calibration: Mapping[str, KvSearchCase],
+    held_out: Mapping[str, KvSearchCase],
+    *,
+    max_relative_l2: float,
+) -> KvSearchResult:
+    """Rank verified CPU encodings by bytes. Recheck only the winner on unseen cases."""
+    import math
+
+    if (
+        type(max_relative_l2) not in (int, float)
+        or not math.isfinite(max_relative_l2)
+        or max_relative_l2 < 0
+    ):
+        raise ValueError("expected a finite non-negative relative L2 limit")
+    for group in (calibration, held_out):
+        if (
+            not isinstance(group, Mapping)
+            or not group
+            or any(
+                not isinstance(name, str) or not name.strip() or not isinstance(case, KvSearchCase)
+                for name, case in group.items()
+            )
+        ):
+            raise ValueError("expected nonempty named KV cases")
+    if set(calibration).intersection(held_out) or _kv_case_storage(
+        calibration.values()
+    ).intersection(_kv_case_storage(held_out.values())):
+        raise ValueError("calibration and held-out cases must be disjoint")
+
+    scores = []
+    rejected = []
+    for policy in ("int8", "int4"):
+        try:
+            _, size, error = _measure_kv_cpu(policy, calibration.values())
+        except ValueError as exc:
+            rejected.append(f"{policy} ({exc})")
+            continue
+        if error <= max_relative_l2:
+            scores.append((size, error, policy))
+        else:
+            rejected.append(f"{policy} (relative L2 {error:.6g} exceeds limit)")
+    shortlist = tuple(item[2] for item in sorted(scores))
+    if not shortlist:
+        return KvSearchResult("identity", (), "calibration rejected " + ", ".join(rejected))
+    winner = shortlist[0]
+    try:
+        metrics = _measure_kv_cpu(winner, held_out.values())
+    except ValueError as exc:
+        return KvSearchResult("identity", shortlist, f"held-out verification failed: {exc}")
+    if metrics[2] > max_relative_l2:
+        return KvSearchResult("identity", shortlist, "held-out error exceeds limit", *metrics)
+    return KvSearchResult(winner, shortlist, None, *metrics)
