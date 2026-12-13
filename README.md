@@ -494,11 +494,12 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ## Stateful KV cache compilation
 
-**Current scope · P0, P1-A/B and P2–P7 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
+**Current scope · P0, P1-A/B and P2–P8 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
 captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
 The [identity policy](#p3-identity-policy-compiler),
 [quantization](#p4-cpu-kv-quantization) and [selection](#p5-cpu-kv-selection) are opt-in.
 [P7](#p7-asynchronous-cpu-migration) copies immutable CPU pages between named pools.
+[P8](#p8-feedback-driven-cpu-search) ranks CPU encodings under a caller-specified error limit.
 Device completion and compressed attention execution remain open.
 
 ### How this fits RuntimeFusion
@@ -847,9 +848,60 @@ For CPU contention measurements, time submission through completion of one and
 four copies per batch with two workers. Check both tensors and reclaim outside
 the timer. Device timelines, engine handoff and serving impact remain open.
 
+### P8 feedback-driven CPU search
+
+[search_kv_cpu](python/yirage/serving/plan.py) recommends a policy for offline
+evaluation. Provide immutable, independently collected calibration and held-out
+snapshots. Repeated case names and shared CPU storage are rejected. Callers must
+also exclude duplicate prompts and cloned samples across splits.
+
+For each case the compiler verifies identity and candidate plans and binds them
+to live generation metadata. PyTorch compares FP32 decode attention with the
+original and restored K/V tensors, using one query per head per row. A candidate
+must save active bytes in every case and respect the relative L2 limit in every
+row. A zero reference requires an exact match. Count shared pages once per
+snapshot, including scales and odd-width padding. Rank INT8 and INT4 by total
+encoded bytes, then worst error. Recheck only the winner on the held-out split.
+A failed recheck returns identity without tuning on the held-out data. Reported
+byte counts and error describe that winner even when the quality gate vetoes it.
+
+```python
+import torch
+from yirage.serving import KvSearchCase, block_tables_to_paged_kv, search_kv_cpu
+
+
+def snapshot(seed, length):
+    rng = torch.Generator().manual_seed(seed)
+    blocks = list(range(length // 16))
+    batch = block_tables_to_paged_kv([blocks], [length], page_size=16)
+    pages = {
+        (i, 1): tuple(torch.randn(16, 4, 64, generator=rng).half() for _ in range(2))
+        for i in blocks
+    }
+    query = torch.randn(4, 1, 64, generator=rng)
+    return KvSearchCase(batch, pages, (query,), {i: 1 for i in blocks}, "NHD", "float16")
+
+
+result = search_kv_cpu(
+    {"short": snapshot(11, 512), "medium": snapshot(12, 1024)},
+    {"long": snapshot(13, 4096), "longer": snapshot(14, 8192)},
+    max_relative_l2=0.03,
+)
+print(result)
+```
+
+With PyTorch 2.11 CPU and one intra-op thread, this seeded example selected
+INT8. Across the two held-out cases the active payload fell from 12,582,912 to
+6,684,672 bytes with worst relative L2 of 0.00884. These random inputs exercise
+the search contract. They cannot establish model accuracy, engine residency,
+throughput or latency. No engine state changes. Recompile and bind against a
+fresh snapshot before use. Keep the engine baseline on fallback.
+
+Run `python -m pytest -qs tests/python/test_runtime_fusion_s4_kv.py -k kv_search`.
+
 ### Delivery plan and acceptance criteria
 
-P0, P1-A/B and P2–P7 have CPU tests. Advance each stage with a reproducible
+P0, P1-A/B and P2–P8 have CPU tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |
@@ -916,6 +968,7 @@ when evidence is missing.
 | Check | Evidence to retain |
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| P8 policy recheck | Freeze the policy before replay on independent real prompts. Compare quality, peak memory, throughput and tail latency with the engine baseline. |
 | P7 migration under contention | Trace real source and destination pools, compare concurrent transfers with a no-migration baseline, and report transfer latency, serving tails and output parity. |
 | Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |
 | P6 integration | Validate SGLang and vLLM native execution, allocator generation snapshots and concurrent prefix lifetimes. |

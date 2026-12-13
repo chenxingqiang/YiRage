@@ -229,7 +229,15 @@ from .layer_override import (
     capsule_name_for_layer,
 )
 from .mlp_capsule import MlpFusionCapsule, mlp_eager_numpy
-from .plan import FusionPlan, KvExecutionPlan, KvPolicyResult, compile_kv_policy
+from .plan import (
+    FusionPlan,
+    KvExecutionPlan,
+    KvPolicyResult,
+    KvSearchCase,
+    KvSearchResult,
+    compile_kv_policy,
+    search_kv_cpu,
+)
 from .segment_override import (
     DecoderSegmentOverride,
     RuntimeFusionSplitMlpLayerOverride,
@@ -379,6 +387,9 @@ __all__ = [
     "KvExecutionPlan",
     "KvPolicyResult",
     "compile_kv_policy",
+    "KvSearchCase",
+    "KvSearchResult",
+    "search_kv_cpu",
     "FusionCapsule",
     "MlpFusionCapsule",
     "mlp_eager_numpy",
