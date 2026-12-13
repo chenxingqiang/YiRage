@@ -5,7 +5,10 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional, Tuple
+
+if TYPE_CHECKING:
+    from .kv_meta import PagedKvMeta
 
 
 @dataclass(frozen=True)
@@ -203,3 +206,137 @@ class KvStatePlan:
             before(access.issue, dst.ready)
             if dst.reclaim is not None:
                 before(access.source_done, dst.reclaim)
+
+
+@dataclass(frozen=True)
+class KvPolicyResult:
+    """No plan means the caller must keep the original engine path."""
+
+    plan: Optional[KvExecutionPlan]
+    fallback_reason: Optional[str]
+
+
+@dataclass(frozen=True)
+class KvExecutionPlan:
+    """Read-only identity schedule for one batch in a single engine pool."""
+
+    ir: KvStatePlan
+    rows: Tuple[Tuple[Tuple[int, int], ...], ...]
+    lengths: Tuple[int, ...]
+    page_size: int
+    layout: str
+    dtype: str
+
+    def bind(
+        self, batch: PagedKvMeta, *, generations: Mapping[int, int], layout: str, dtype: str
+    ) -> KvPolicyResult:
+        """Recheck under the engine's launch guard. This does not pin pages."""
+        if (layout, dtype) != (self.layout, self.dtype):
+            return KvPolicyResult(None, "KV representation changed")
+        try:
+            rows, lengths = _kv_snapshot(batch, generations)
+        except ValueError as exc:
+            return KvPolicyResult(None, str(exc))
+        if batch.page_size != self.page_size or lengths != self.lengths or rows != self.rows:
+            return KvPolicyResult(None, "KV page mapping, length or generation changed")
+        return KvPolicyResult(self, None)
+
+
+def _kv_snapshot(batch: PagedKvMeta, generations: Mapping[int, int]):
+    """Check both addressing views and detach all active references from mutable arrays."""
+    import numpy as np
+
+    from .kv_meta import PagedKvMeta, block_tables_to_paged_kv
+
+    if not isinstance(batch, PagedKvMeta) or not isinstance(generations, Mapping):
+        raise ValueError("missing paged metadata or generations")
+    if any(type(block) is not int or block < 0 for block in generations):
+        raise ValueError("invalid physical block ID in generation snapshot")
+    if type(batch.page_size) is not int or batch.page_size <= 0:
+        raise ValueError("invalid page size")
+    arrays = (
+        batch.block_tables,
+        batch.seq_lens,
+        batch.paged_kv_indptr,
+        batch.paged_kv_indices,
+        batch.paged_kv_last_page_len,
+    )
+    if any(not isinstance(a, np.ndarray) or a.dtype != np.int32 for a in arrays):
+        raise ValueError("expected int32 paged metadata")
+    if (
+        type(batch.batch_size) is not int
+        or batch.batch_size <= 0
+        or batch.seq_lens.shape != (batch.batch_size,)
+        or np.any(batch.seq_lens <= 0)
+    ):
+        raise ValueError("empty or invalid KV row")
+    expected = block_tables_to_paged_kv(
+        batch.block_tables, batch.seq_lens, page_size=batch.page_size
+    )
+    if not all(
+        np.array_equal(actual, canonical)
+        for actual, canonical in zip(
+            arrays[2:],
+            (expected.paged_kv_indptr, expected.paged_kv_indices, expected.paged_kv_last_page_len),
+        )
+    ):
+        raise ValueError("inconsistent paged KV metadata")
+    rows = []
+    offsets = expected.paged_kv_indptr.tolist()
+    for start, stop in zip(offsets, offsets[1:]):
+        row = []
+        for block in expected.paged_kv_indices[start:stop].tolist():
+            generation = generations.get(block)
+            if type(generation) is not int or generation < 0:
+                raise ValueError(f"missing or invalid generation for block {block}")
+            row.append((block, generation))
+        rows.append(tuple(row))
+    return tuple(rows), tuple(expected.seq_lens.tolist())
+
+
+def compile_kv_policy(
+    policy: str, batch: PagedKvMeta, *, generations: Mapping[int, int], layout: str, dtype: str
+) -> KvPolicyResult:
+    """Lower a readable launch snapshot to verified, ordered whole-page reads.
+
+    Row references describe this launch only. The engine retains global ownership.
+    No copy, release, write, allocation or reclamation is authorized.
+    """
+    if policy != "identity":
+        return KvPolicyResult(None, f"unsupported KV policy: {policy}")
+    if layout not in ("NHD", "HND") or dtype not in ("float32", "float16", "bfloat16"):
+        return KvPolicyResult(None, "unsupported KV representation")
+    try:
+        rows, lengths = _kv_snapshot(batch, generations)
+        spans = {}
+        owners = {}
+        for i, row in enumerate(rows):
+            for j, ref in enumerate(row):
+                start = j * batch.page_size
+                span = (start, min(start + batch.page_size, lengths[i]))
+                if spans.setdefault(ref, span) != span:
+                    raise ValueError(f"conflicting token ranges for page {ref}")
+                owners.setdefault(ref, []).append((f"row:{i}", None))
+        pages = tuple(
+            KvPage(
+                ref,
+                f"snapshot:{ref[0]}:{ref[1]}",
+                start,
+                stop,
+                layout,
+                dtype,
+                "ready",
+                "ready",
+                owners=tuple(owners[ref]),
+            )
+            for ref, (start, stop) in spans.items()
+        )
+        ir = KvStatePlan(
+            pages=pages,
+            accesses=tuple(KvAccess(page.ref, "launch", "done") for page in pages),
+            events=(("ready", ()), ("launch", ("ready",)), ("done", ("launch",))),
+        )
+        ir.verify()
+    except ValueError as exc:
+        return KvPolicyResult(None, str(exc))
+    return KvPolicyResult(KvExecutionPlan(ir, rows, lengths, batch.page_size, layout, dtype), None)
