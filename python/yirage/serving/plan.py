@@ -145,6 +145,68 @@ class QuantizedKvTensor:
 
 
 @dataclass(frozen=True)
+class KvSelection:
+    """Per-KV-head token budget for SnapKV or page budget for Quest."""
+
+    policy: str
+    budget: int
+    window: int = 1
+    pool_kernel: int = 1
+
+    def verify(self):
+        if any(type(n) is not int or n <= 0 for n in (self.budget, self.window, self.pool_kernel)):
+            raise ValueError("positive integer budget, window and kernel required")
+        if self.policy == "quest":
+            if self.window != 1 or self.pool_kernel != 1:
+                raise ValueError("Quest requires one decode query and no pooling")
+        elif self.policy != "snapkv" or self.window > self.budget or self.pool_kernel % 2 == 0:
+            raise ValueError("invalid selection policy, observation window or pooling kernel")
+
+    def positions(self, keys, query, page_size):
+        import torch
+
+        heads, length, width = keys.shape
+        positions = torch.arange(length).expand(heads, -1)
+        if self.policy == "snapkv":
+            if length <= self.budget:
+                return positions.clone()
+            prefix = length - self.window
+            logits = (query @ keys.transpose(1, 2)) / (width**0.5)
+            future = torch.arange(length)[None, :] > torch.arange(prefix, length)[:, None]
+            weights = logits.masked_fill(future, -torch.inf).softmax(-1)
+            scores = weights[:, :, :prefix].sum(dim=1)
+            if self.pool_kernel > 1:
+                scores = torch.nn.functional.max_pool1d(
+                    scores.unsqueeze(0), self.pool_kernel, stride=1, padding=self.pool_kernel // 2
+                ).squeeze(0)
+            count = self.budget - self.window
+        else:
+            # Reserve the newest page, including any partial tail, for every head.
+            prefix = ((length - 1) // page_size) * page_size
+            if prefix // page_size < self.budget:
+                return positions.clone()
+            pages = keys[:, :prefix].reshape(heads, -1, page_size, width)
+            low, high = torch.aminmax(pages, dim=2)
+            scores = torch.maximum(query * low, query * high).sum(dim=-1)
+            count = self.budget - 1
+        if not torch.isfinite(scores).all():
+            raise ValueError("non-finite selection scores")
+        top = scores.argsort(dim=-1, descending=True, stable=True)[:, :count]
+        if self.policy == "quest":
+            top = (top.unsqueeze(-1) * page_size + torch.arange(page_size)).flatten(1)
+        return torch.cat((top.sort(dim=-1).values, positions[:, prefix:]), dim=1)
+
+
+@dataclass(frozen=True)
+class SelectedKvRow:
+    """Original positions [H,N] and private K/V in HND order, optionally encoded."""
+
+    positions: Any
+    key: Any
+    value: Any
+
+
+@dataclass(frozen=True)
 class KvStatePlan:
     """Static KV dependencies. Events are declared in topological order.
 
@@ -157,9 +219,14 @@ class KvStatePlan:
     events: Tuple[Tuple[str, Tuple[str, ...]], ...]
 
     quantization: Optional[KvQuantization] = None
+    selection: Optional[KvSelection] = None
 
     def verify(self) -> None:
         """Reject unsafe lifetimes and unsupported transformations before lowering."""
+        if self.selection is not None:
+            self.selection.verify()
+            if any(a.destination is not None for a in self.accesses):
+                raise ValueError("selection requires read-only inputs")
         ancestors = {}
         for name, deps in self.events:
             if not isinstance(name, str) or not name or name in ancestors:
@@ -303,11 +370,53 @@ class KvExecutionPlan:
 
         Raise ValueError on invalid evidence. No output is installed in the pool.
         """
+        spec = self.ir.quantization
+        if spec is None or self.ir.selection is not None:
+            raise ValueError("expected a standalone quantization policy")
+        active = self._active_pages(batch, pages, generations, layout, dtype)
+        return {ref: (spec.encode(key), spec.encode(value)) for ref, (key, value) in active.items()}
+
+    def select_cpu(self, batch, pages, queries, *, generations, layout, dtype):
+        """Select from a protected snapshot using post-position queries in HWD order."""
         import torch
 
-        spec = self.ir.quantization
-        if spec is None:
-            raise ValueError("identity does not encode pages")
+        selection = self.ir.selection
+        if selection is None or len(queries) != len(self.rows):
+            raise ValueError("one query tensor per row and a selection policy required")
+        source = self._active_pages(batch, pages, generations, layout, dtype)
+        results = []
+        for row, query, length in zip(self.rows, queries, self.lengths):
+
+            def gather_source(index):
+                tensors = [source[ref][index].detach() for ref in row]
+                if layout == "NHD":
+                    tensors = [t.transpose(0, 1) for t in tensors]
+                if any(t.shape[::2] != tensors[0].shape[::2] for t in tensors):
+                    raise ValueError("inconsistent head count or width across pages")
+                return torch.cat(tensors, dim=1)
+
+            keys, values = gather_source(0), gather_source(1)
+            if (
+                not isinstance(query, torch.Tensor)
+                or query.device.type != "cpu"
+                or query.layout != torch.strided
+                or not query.is_floating_point()
+                or query.shape != (keys.shape[0], min(selection.window, length), keys.shape[2])
+                or not all(torch.isfinite(t).all() for t in (query, keys, values))
+            ):
+                raise ValueError("invalid CPU query or non-finite active KV")
+            positions = selection.positions(keys.float(), query.detach().float(), self.page_size)
+
+            def select(tensor):
+                selected = tensor.gather(1, positions.unsqueeze(-1).expand(-1, -1, tensor.shape[2]))
+                return self.ir.quantization.encode(selected) if self.ir.quantization else selected
+
+            results.append(SelectedKvRow(positions, select(keys), select(values)))
+        return tuple(results)
+
+    def _active_pages(self, batch, pages, generations, layout, dtype):
+        import torch
+
         bound = self.bind(batch, generations=generations, layout=layout, dtype=dtype)
         if bound.plan is None:
             raise ValueError(bound.fallback_reason)
@@ -335,8 +444,8 @@ class KvExecutionPlan:
             if key.shape[:2] != value.shape[:2]:
                 raise ValueError("K/V token and head counts differ")
             outputs[page.ref] = (
-                spec.encode(key.narrow(axis, 0, active)),
-                spec.encode(value.narrow(axis, 0, active)),
+                key.narrow(axis, 0, active),
+                value.narrow(axis, 0, active),
             )
         return outputs
 
@@ -408,15 +517,33 @@ def _kv_snapshot(batch: PagedKvMeta, generations: Mapping[int, int]):
 
 
 def compile_kv_policy(
-    policy: str, batch: PagedKvMeta, *, generations: Mapping[int, int], layout: str, dtype: str
+    policy: str,
+    batch: PagedKvMeta,
+    *,
+    generations: Mapping[int, int],
+    layout: str,
+    dtype: str,
+    budget: Optional[int] = None,
+    window: int = 1,
+    pool_kernel: int = 1,
+    quant_bits: Optional[int] = None,
 ) -> KvPolicyResult:
     """Lower a readable launch snapshot to verified, ordered whole-page reads.
 
     Row references describe this launch only. The engine retains global ownership.
     No engine pool mutation is authorized. Encoded outputs remain separate.
     """
-    if policy not in ("identity", "int8", "int4"):
+    selection = None
+    if policy in ("snapkv", "quest"):
+        if budget is None:
+            return KvPolicyResult(None, "selection budget required")
+        selection = KvSelection(policy, budget, window, pool_kernel)
+    elif policy not in ("identity", "int8", "int4"):
         return KvPolicyResult(None, f"unsupported KV policy: {policy}")
+    elif budget is not None or window != 1 or pool_kernel != 1 or quant_bits is not None:
+        return KvPolicyResult(None, "unexpected selection parameters")
+    elif policy != "identity":
+        quant_bits = int(policy[3:])
     if layout not in ("NHD", "HND") or dtype not in ("float32", "float16", "bfloat16"):
         return KvPolicyResult(None, "unsupported KV representation")
     try:
@@ -446,7 +573,8 @@ def compile_kv_policy(
         )
         ir = KvStatePlan(
             pages=pages,
-            quantization=None if policy == "identity" else KvQuantization(int(policy[3:])),
+            selection=selection,
+            quantization=KvQuantization(quant_bits) if quant_bits is not None else None,
             accesses=tuple(KvAccess(page.ref, "launch", "done") for page in pages),
             events=(("ready", ()), ("launch", ("ready",)), ("done", ("launch",))),
         )

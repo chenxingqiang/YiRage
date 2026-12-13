@@ -538,3 +538,144 @@ def test_kv_quant_ir_rejects_writes_and_invalid_widths(serving):
         replace(ir, accesses=(replace(ir.accesses[0], destination=(5, 1)),)).verify()
     with pytest.raises(ValueError, match="floating point"):
         replace(ir, pages=(replace(ir.pages[0], dtype="int8"),)).verify()
+
+
+@pytest.mark.parametrize("policy", ["snapkv", "quest"])
+@pytest.mark.parametrize("bits", [None, 8, 4])
+@pytest.mark.parametrize("layout", ["HND", "NHD"])
+def test_kv_selection_long_prefix_isolation(serving, torch, policy, bits, layout):
+    # Two requests share 4,096 tokens. Their queries favor opposite distant keys.
+    size, n = 16, 4096
+    blocks = list(reversed(range(n // size)))
+    batch = serving.block_tables_to_paged_kv(
+        [blocks + [300], blocks + [301]], [n + 2, n + 2], page_size=size
+    )
+    keys = torch.zeros(2, n, 3)
+    keys[:, 37, 0], keys[:, 3079, 0] = 32, -32
+    values = keys * 2
+    pages = {(b, 1): (k, v) for b, k, v in zip(blocks, keys.split(size, 1), values.split(size, 1))}
+    for b in [300, 301]:
+        tail = torch.zeros(2, size, 3)
+        tail[:, 2:] = float("nan")
+        pages[(b, 1)] = (tail, tail)
+    if layout == "NHD":
+        pages = {ref: (k.transpose(0, 1), v.transpose(0, 1)) for ref, (k, v) in pages.items()}
+    opts = dict(generations={b: 1 for b, _ in pages}, layout=layout, dtype="float32")
+    window = 2 if policy == "snapkv" else 1
+    budget = 3 if policy == "snapkv" else 2
+    plan = serving.compile_kv_policy(
+        policy, batch, budget=budget, window=window, quant_bits=bits, **opts
+    ).plan
+    assert plan.ir.selection.policy == policy
+    q = torch.zeros(2, window, 3)
+    q[0, :, 0], q[1, :, 0] = 1, -1
+    rows = plan.select_cpu(batch, pages, [q, -q], **opts)
+    for row, targets in zip(rows, ((37, 3079), (3079, 37))):
+        assert row.positions.shape == (2, 3 if policy == "snapkv" else 18)
+        assert row.positions[:, -2:].tolist() == [[n, n + 1], [n, n + 1]]
+        val = row.value.dequantize() if bits else row.value
+        for head, target in enumerate(targets):
+            idx = row.positions[head].tolist().index(target)
+            assert val[head, idx, 0] == values[head, target, 0]
+    assert torch.count_nonzero(keys) == 4
+    opts["generations"][blocks[0]] = 2
+    with pytest.raises(ValueError, match="generation"):
+        plan.select_cpu(batch, pages, [q, -q], **opts)
+
+
+@pytest.mark.parametrize("policy", ["snapkv", "quest"])
+def test_kv_selection_ties_and_guardrails(serving, torch, policy):
+    batch = serving.block_tables_to_paged_kv([[0, 1, 2]], [6], page_size=2)
+    opts = dict(generations={0: 1, 1: 1, 2: 1}, layout="HND", dtype="float32")
+    x = torch.zeros(1, 2, 1)
+    pages = {(b, 1): (x, x) for b in range(3)}
+    q = torch.ones(1, 1, 1)
+    plan = serving.compile_kv_policy(policy, batch, budget=2, **opts).plan
+    (out,) = plan.select_cpu(batch, pages, [q], **opts)
+    assert out.positions.tolist() == ([[0, 5]] if policy == "snapkv" else [[0, 1, 4, 5]])
+    for queries in ([], [q * float("nan")], [q.expand(2, 1, 1)]):
+        with pytest.raises(ValueError):
+            plan.select_cpu(batch, pages, queries, **opts)
+    for bad in (
+        dict(budget=0),
+        dict(budget=True),
+        dict(budget=2, window=3),
+        dict(budget=2, pool_kernel=2),
+        dict(budget=2, quant_bits=3),
+    ):
+        assert serving.compile_kv_policy(policy, batch, **bad, **opts).plan is None
+    full = serving.compile_kv_policy(policy, batch, budget=9, **opts).plan
+    assert full.select_cpu(batch, pages, [q], **opts)[0].positions.tolist() == [list(range(6))]
+
+
+def test_kv_selection_quest_envelope_and_snapkv_pooling(serving, torch):
+    batch = serving.block_tables_to_paged_kv([[0, 1, 2]], [6], page_size=2)
+    opts = dict(generations={0: 1, 1: 1, 2: 1}, layout="HND", dtype="float32")
+    keys = torch.tensor(
+        [[[6.0, 0.0], [0.0, -6.0], [5.0, -5.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]]
+    )
+    pages = {(i, 1): (x, x) for i, x in enumerate(keys.split(2, 1))}
+    q = torch.tensor([[[1.0, -1.0]]])
+    # Page 0's bound is 12, although the best actual dot product is 10 on page 1.
+    quest = serving.compile_kv_policy("quest", batch, budget=2, **opts).plan
+    assert quest.select_cpu(batch, pages, [q], **opts)[0].positions.tolist() == [[0, 1, 4, 5]]
+    snap = serving.compile_kv_policy("snapkv", batch, budget=4, pool_kernel=3, **opts).plan
+    assert snap.select_cpu(batch, pages, [q], **opts)[0].positions.tolist() == [[1, 2, 3, 5]]
+
+
+@pytest.mark.parametrize("policy", ["snapkv", "quest"])
+@pytest.mark.parametrize("tokens", [256, 1024, 4096])
+def test_kv_selection_attention_reference(serving, torch, policy, tokens):
+    """A fixed 4K stress case. Score a later query than SnapKV's observation."""
+    from torch.nn.functional import scaled_dot_product_attention
+
+    rng = torch.Generator().manual_seed(53)
+    heads, length, width, size = 8, 4096, 32, 16
+    k = torch.randn(heads, length, width, generator=rng)
+    v = torch.randn(heads, length, width, generator=rng)
+    q = torch.randn(heads, 1, width, generator=rng)
+    targets = torch.arange(heads) * 379 + 17
+    k[torch.arange(heads), targets] = q[:, 0] * 1.7
+    obs = q + 0.3 * torch.randn(heads, 8, width, generator=rng)
+    blocks = list(range(length // size))
+    pages = {(i, 1): pair for i, pair in enumerate(zip(k.split(size, 1), v.split(size, 1)))}
+    batch = serving.block_tables_to_paged_kv([blocks], [length], page_size=size)
+    opts = dict(generations={i: 1 for i in blocks}, layout="HND", dtype="float32")
+    params = (
+        dict(window=8, budget=tokens, pool_kernel=3)
+        if policy == "snapkv"
+        else dict(budget=tokens // size)
+    )
+    plan = serving.compile_kv_policy(policy, batch, **params, **opts).plan
+    (selected,) = plan.select_cpu(batch, pages, [obs if policy == "snapkv" else q], **opts)
+    assert selected.positions.shape == (heads, tokens)
+    assert torch.all(selected.positions[:, 1:] > selected.positions[:, :-1])
+    indices = selected.positions.unsqueeze(-1).expand(-1, -1, width)
+    torch.testing.assert_close(selected.key, k.gather(1, indices))
+    torch.testing.assert_close(selected.value, v.gather(1, indices))
+    full = scaled_dot_product_attention(q, k, v)
+    sparse = scaled_dot_product_attention(q, selected.key, selected.value)
+    mask = torch.zeros(heads, 1, length, dtype=torch.bool)
+    mask.scatter_(2, selected.positions.unsqueeze(1), True)
+    torch.testing.assert_close(
+        sparse, scaled_dot_product_attention(q, k, v, attn_mask=mask), atol=1e-5, rtol=1e-5
+    )
+    best = (q @ k.transpose(-1, -2)).argmax(-1)
+    hits = (selected.positions == best).any(-1).sum().item()
+    drift = ((sparse - full).norm() / full.norm()).item()
+    print(f"{policy} {tokens}: top-1 hits {hits}/{heads}, relative L2 {drift:.6f}")
+    assert hits == heads
+    if tokens == length:
+        torch.testing.assert_close(sparse, full)
+    assert torch.isfinite(sparse).all()
+
+
+def test_kv_selection_snapkv_causal_window(serving, torch):
+    batch = serving.block_tables_to_paged_kv([[7]], [4], page_size=4)
+    opts = dict(generations={7: 1}, layout="HND", dtype="float32")
+    keys = torch.tensor([[[4.0, 0.0], [0.0, 2.0], [0.0, 0.0], [100.0, 0.0]]])
+    q = torch.eye(2).unsqueeze(0)
+    # The huge last key is in the future for the first observation.
+    plan = serving.compile_kv_policy("snapkv", batch, budget=3, window=2, **opts).plan
+    (row,) = plan.select_cpu(batch, {(7, 1): (keys, keys)}, [q], **opts)
+    assert row.positions.tolist() == [[0, 2, 3]]

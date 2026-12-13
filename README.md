@@ -494,10 +494,10 @@ print(f"MPS chip: {mps_config['chip_family']} with {mps_config['gpu_cores']} GPU
 
 ## Stateful KV cache compilation
 
-**Current scope · P0, P1-A/B, P2, P3 and P4 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
+**Current scope · P0, P1-A/B and P2–P5 CPU.** YiRage verifies [static KV plans](#p2-static-kv-state-ir), checks offline page lifetimes and
 captures ownership changes in vLLM 0.26.0 CPU allocator and scheduler tests.
-The [identity policy](#p3-identity-policy-compiler) and
-[CPU quantization policies](#p4-cpu-kv-quantization) are opt-in.
+The [identity policy](#p3-identity-policy-compiler),
+[quantization](#p4-cpu-kv-quantization) and [selection](#p5-cpu-kv-selection) are opt-in.
 Device completion and compressed attention execution remain open.
 
 ### How this fits RuntimeFusion
@@ -722,9 +722,65 @@ L2 logit errors were 0.102% (INT8) and 1.719% (INT4). This small random model
 checks the conversion path only. Evaluate trained-model quality, native attention,
 peak memory and conversion overhead in the deferred hardware run.
 
+### P5 CPU KV selection
+
+The [policy compiler](python/yirage/serving/plan.py) supports two opt-in CPU
+references. Both rank independently per request and KV head, break ties by
+earlier position and return selected positions in chronological order.
+
+| Policy | Budget per head | Selection rule |
+|---|---|---|
+| [SnapKV](https://arxiv.org/abs/2404.14469) | Tokens including the observation window | Sum causal attention votes from the final `window` queries over preceding tokens. Apply odd-width max pooling and retain the entire window. |
+| [Quest](https://arxiv.org/abs/2406.10774) | Pages including the newest page | For each channel take the larger query product with the page's minimum or maximum key, then sum over channels. This implementation always reserves the newest page. |
+
+Pass post-position queries as one CPU tensor per request in [KV heads,
+window, head width] order. Quest takes one query. For a short SnapKV prompt
+pass only the available window. Inputs may use HND or NHD. The output uses
+HND and includes original positions per head. Set `quant_bits=8` or `4`
+to encode the private result after selection.
+
+```python
+import torch
+from yirage.serving import block_tables_to_paged_kv, compile_kv_policy
+
+batch = block_tables_to_paged_kv([[7, 2, 5]], [6], page_size=2)
+opts = dict(generations={7: 1, 2: 1, 5: 1}, layout="HND", dtype="float32")
+pages = {(b, 1): (torch.full((1, 2, 4), float(b)), torch.ones(1, 2, 4))
+         for b in (7, 2, 5)}
+result = compile_kv_policy("quest", batch, budget=2, quant_bits=8, **opts)
+assert result.plan is not None
+row, = result.plan.select_cpu(batch, pages, [torch.ones(1, 1, 4)], **opts)
+assert row.positions.tolist() == [[0, 1, 4, 5]]
+assert row.key.dequantize().shape == (1, 4, 4)
+```
+
+Keep the snapshot protected during selection and use the engine path on
+rejection. The CPU reference reads all active K/V, including for Quest, and
+recomputes extrema. It creates private tensors without evicting shared blocks
+or changing the engine's allocation. No bandwidth or resident-memory reduction
+has been measured.
+
+**Attention check.** Run `python -m pytest -qs tests/python/test_runtime_fusion_s4_kv.py -k kv_selection`.
+The [seeded stress test](tests/python/test_runtime_fusion_s4_kv.py) uses 4,096
+FP32 tokens, 8 heads, width 32 and a planted distant key per head. SnapKV uses
+8 noisy observation queries and a pooling width of 3. Quest uses the current
+query and 16-token pages. Each result matches dense attention masked to its
+selected positions. Relative L2 below compares against unmasked full attention.
+
+| Retained tokens per head | SnapKV relative L2 | Quest relative L2 |
+|---:|---:|---:|
+| 256 | 37.35% | 50.65% |
+| 1,024 | 15.93% | 24.83% |
+| 4,096 | 0% | 0% |
+
+Both found the maximum-score token in all eight heads at every tested budget.
+That metric misses the contribution of other tokens. A separate counterexample
+also shows how a loose Quest bound can miss the maximum. These synthetic cases
+do not establish trained-model accuracy or a recommended production budget.
+
 ### Delivery plan and acceptance criteria
 
-P0, P1-A, P1-B, P2, P3 and P4 have CPU tests. Advance each stage with a reproducible
+P0, P1-A/B and P2–P5 have CPU tests. Advance each stage with a reproducible
 test or measurement linked to the revision under review.
 
 | Stage | Deliverable | Evidence required to advance |
@@ -792,6 +848,7 @@ when evidence is missing.
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
 | Copy and reuse ordering | Collect destination visibility and last source access independently. Include a stale callback after reuse. |
+| P5 selection | Sweep budgets on trained long-context workloads. Measure retrieval accuracy, output drift, shared-prefix isolation, peak memory and latency with and without quantization. |
 | P4 quantization | Compare INT8 and packed INT4 to FP16 on a trained model. Measure quality, conversion time, peak pool memory and attention latency. |
 | Native parity and performance | Record actual kernel dispatch, output parity and paired samples using the [evaluation protocol](#kv-serving-evaluation). |
 
