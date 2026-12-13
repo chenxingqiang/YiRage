@@ -325,3 +325,70 @@ def build_sglang_qwen2_mlp_rf_hook(
 ) -> SglangQwen2MlpRfHook:
     """Factory for SGLang model plugin registration (``sglang`` must be installed)."""
     return SglangQwen2MlpRfHook(sglang_decoder_layer, layer_id=layer_id)
+
+
+def sglang_kv_snapshot(forward_batch, request_pool, page_size, *, expected_row_generations):
+    """Snapshot SGLang 1.0 CPU token slots as aligned pages under the engine guard.
+
+    The caller owns locking, physical page generations and subsequent device
+    completion. Row generations protect the request table, not KV allocations.
+    """
+    import torch
+
+    from .kv_meta import block_tables_to_paged_kv
+
+    def cpu_integer_vector(value, name):
+        if (
+            not isinstance(value, torch.Tensor)
+            or value.device.type != "cpu"
+            or value.ndim != 1
+            or value.dtype not in (torch.int32, torch.int64)
+        ):
+            raise ValueError(f"{name} must be a CPU integer vector")
+        return value.tolist()
+
+    if type(page_size) is not int or page_size <= 0:
+        raise ValueError("invalid page size")
+    indices = cpu_integer_vector(forward_batch.req_pool_indices, "request indices")
+    lengths = cpu_integer_vector(forward_batch.seq_lens, "sequence lengths")
+    if (
+        type(forward_batch.batch_size) is not int
+        or len(indices) != forward_batch.batch_size
+        or len(lengths) != len(indices)
+        or len(expected_row_generations) != len(indices)
+        or len(set(indices)) != len(indices)
+    ):
+        raise ValueError("invalid request batch")
+    table, row_gens = request_pool.req_to_token, request_pool.req_generation
+    if (
+        not isinstance(table, torch.Tensor)
+        or table.device.type != "cpu"
+        or table.dtype != torch.int32
+        or table.ndim != 2
+        or not isinstance(row_gens, torch.Tensor)
+        or row_gens.device.type != "cpu"
+    ):
+        raise ValueError("unsupported request pool")
+    page_rows = []
+    for index, length, expected in zip(indices, lengths, expected_row_generations):
+        if index <= 0 or index >= table.shape[0] or index in request_pool.free_slots:
+            raise ValueError("request row is free or invalid")
+        if type(expected) is not int or expected < 1 or int(row_gens[index]) != expected:
+            raise ValueError("request row generation changed")
+        if length <= 0 or length > table.shape[1]:
+            raise ValueError("invalid sequence length")
+        slots = table[index, :length].tolist()
+        blocks = []
+        for offset in range(0, length, page_size):
+            chunk = slots[offset : offset + page_size]
+            start = chunk[0]
+            if start <= 0 or start % page_size or chunk != list(range(start, start + len(chunk))):
+                raise ValueError("KV slots are not page aligned and contiguous")
+            blocks.append(start // page_size)
+        page_rows.append(blocks)
+    width = max(map(len, page_rows), default=0)
+    return block_tables_to_paged_kv(
+        [row + [-1] * (width - len(row)) for row in page_rows],
+        lengths,
+        page_size=page_size,
+    )
