@@ -171,6 +171,11 @@ pip install "yirage[mps]"           # or:
 YIRAGE_BACKEND=mps pip install -e . # explicit
 ```
 
+The hosted macOS contract checks arm64 and an MPS-enabled PyTorch build.
+A host without Metal reports device execution as unverified. Manual Audit
+gates require device access. For the hardware run, execute
+`python tests/mps/run_all_mps_tests.py` on a physical Mac with YiRage installed.
+
 ##### Huawei Ascend NPU
 
 📖 Full walk-through: **[docs/ascend_installation_guide.md](docs/ascend_installation_guide.md)**
