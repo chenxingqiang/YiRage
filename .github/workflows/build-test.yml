@@ -98,6 +98,9 @@ jobs:
           #include "kernel/graph.h"
           #include "kernel/collective.h"
           #include "search/comet/compound_search.h"
+          #include "search/comet/backend_comet_config.h"
+          #include <limits>
+          #include <stdexcept>
           #include "search/verification/probabilistic_verifier.h"
           #include <algorithm>
           #include <cassert>
@@ -295,11 +298,11 @@ jobs:
             }
 
             // Only move communication along M with rank-invariant weights.
-            auto build = [](kernel::Graph &graph, bool gather, bool moved, bool shared, int n = 5) {
+            auto build = [](kernel::Graph &graph, bool gather, bool moved, bool shared, int n = 5, type::DataType dt = type::DT_FLOAT16) {
               int rows = gather ? 2 : 6;
               auto a = graph.new_input({2, rows, 4}, {size_t(rows * 4), 4, 1},
-                                       type::DT_FLOAT16, layout::DmemRowMajor);
-              auto w = graph.new_input({4, n}, {size_t(n), 1}, type::DT_FLOAT16,
+                                       dt, layout::DmemRowMajor);
+              auto w = graph.new_input({4, n}, {size_t(n), 1}, dt,
                                        layout::DmemRowMajor);
               if (shared)
                 w = graph.broadcast(w, 3, 2);
@@ -374,6 +377,111 @@ jobs:
             assert(strategy.initialize(cfg));
             assert(strategy.search_collective_reorder(expansion).status ==
                    Status::InvalidConfig);
+
+            // Standard search must hand off the owned graph through KernelConfig.
+            kernel::Graph gather_ref({3, 1, 1}), sum_ref({3, 1, 1});
+            gather_ref.mark_output(build(gather_ref, true, false, true, 2));
+            sum_ref.mark_output(build(sum_ref, false, false, true, 5, type::DT_FLOAT32));
+            search::COMETSearchConfig automatic;
+            automatic.num_devices = 3;
+            assert(strategy.initialize(automatic));
+            auto candidates = strategy.generate_candidates(gather_ref);
+            assert(candidates.size() == 1);
+            auto *selected = dynamic_cast<search::CollectivePlan *>(
+                strategy.select_best_config(candidates));
+            assert(selected && selected->order.graph && !selected->probed);
+            assert(selected->backend_type == strategy.get_backend_type());
+            assert(!strategy.optimize(sum_ref));
+            automatic.allow_sum_reassociation = true;
+            assert(strategy.initialize(automatic));
+            assert(!strategy.optimize(sum_ref)); // No floating-point evidence.
+            assert(!strategy.optimize(expansion));
+            automatic.min_reorder_savings_ns = 1e6;
+            assert(strategy.initialize(automatic));
+            assert(!strategy.optimize(gather_ref));
+            automatic.min_reorder_savings_ns = 0;
+            // Evaluate the two actual FP32 orders for this row-partitioned graph.
+            auto probe = [](kernel::Graph const &graph) {
+              bool sum_first = graph.operators[3]->op_type == type::KN_REDUCE_SCATTER_OP;
+              search::ReorderSample sample;
+              for (int dst = 0; dst < 3; ++dst)
+                for (int b = 0; b < 2; ++b)
+                  for (int m = 0; m < 2; ++m)
+                    for (int n = 0; n < 5; ++n) {
+                      auto x = [&](int r, int k) {
+                        return (1 + 48 * r + 24 * b + 8 * dst + 4 * m + k) / 13.0f;
+                      };
+                      auto w = [&](int k) { return (5 * k + n + 1) / 7.0f; };
+                      float value = 0;
+                      if (sum_first) {
+                        for (int k = 0; k < 4; ++k)
+                          value += (x(0, k) + x(1, k) + x(2, k)) * w(k);
+                      } else {
+                        for (int r = 0; r < 3; ++r) {
+                          float partial = 0;
+                          for (int k = 0; k < 4; ++k)
+                            partial += x(r, k) * w(k);
+                          value += partial;
+                        }
+                      }
+                      sample.values.push_back(value);
+                    }
+              return sample;
+            };
+            automatic.reorder_probe = probe;
+            assert(strategy.initialize(automatic));
+            assert(!strategy.optimize(sum_ref)); // Exact comparison sees rounding.
+            automatic.reorder_rtol = 1e-5;
+            assert(strategy.initialize(automatic));
+            auto owned = strategy.optimize(sum_ref);
+            auto *plan = dynamic_cast<search::CollectivePlan *>(owned.get());
+            assert(plan && plan->probed && plan->max_abs_error > 0);
+            assert(strategy.initialize(search::COMETSearchConfig{}));
+            assert(!strategy.optimize(gather_ref));
+            assert(plan->order.graph->operators[3]->op_type == type::KN_REDUCE_SCATTER_OP);
+            search::COMETEnhancedStrategy enhanced(type::BT_CPU, nullptr);
+            assert(enhanced.initialize(automatic));
+            auto wrapped = enhanced.optimize(sum_ref);
+            assert(dynamic_cast<search::CollectivePlan *>(wrapped.get()));
+            assert(enhanced.initialize(search::SearchConfig{}));
+            assert(!enhanced.optimize(sum_ref));
+            // Timing policy inputs only. These bounds are not measurements.
+            for (double after : {-1.0, 0.0, 9.0, 10.0, 11.0}) {
+              automatic.reorder_probe = [probe, after](kernel::Graph const &graph) {
+                auto sample = probe(graph);
+                if (graph.operators[3]->op_type == type::KN_MATMUL_OP)
+                  sample.latency_ns = 10.0;
+                else if (after >= 0)
+                  sample.latency_ns = after;
+                return sample;
+              };
+              assert(strategy.initialize(automatic));
+              auto timed = strategy.optimize(sum_ref);
+              assert(bool(timed) == (after == 9.0));
+              if (timed) {
+                auto *p = dynamic_cast<search::CollectivePlan *>(timed.get());
+                assert(p && p->measured_savings_ns == 1.0);
+              }
+            }
+            automatic.reorder_probe = [](kernel::Graph const &) -> search::ReorderSample {
+              throw std::runtime_error("probe unavailable");
+            };
+            assert(strategy.initialize(automatic));
+            assert(!strategy.optimize(sum_ref));
+            automatic.reorder_probe = [probe](kernel::Graph const &graph) {
+              auto sample = probe(graph);
+              sample.values.pop_back();
+              return sample;
+            };
+            assert(strategy.initialize(automatic));
+            assert(!strategy.optimize(sum_ref));
+            automatic.reorder_probe = [probe](kernel::Graph const &graph) {
+              auto sample = probe(graph);
+              sample.values.back() = std::numeric_limits<float>::infinity();
+              return sample;
+            };
+            assert(strategy.initialize(automatic));
+            assert(!strategy.optimize(sum_ref));
           }
           CPP
           flags=(-std=c++17 -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude -I"$Z3_INCLUDE_PATH"
@@ -384,7 +492,7 @@ jobs:
           g++ "${flags[@]}" -DNDEBUG -c src/kernel/matmul.cc -o "$RUNNER_TEMP/matmul.o"
           g++ "${flags[@]}" -Wl,--gc-sections "$RUNNER_TEMP/matmul.o" \
             src/kernel/{compound_graph,input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d,collective,output}.cc \
-            src/search/comet/compound_search.cc \
+            src/search/comet/{compound_search,backend_comet_config}.cc \
             src/search/verification/{probabilistic_verifier,output_match}.cc \
             src/base/{data_type,layout}.cc src/utils/json_utils.cc \
             "$RUNNER_TEMP/regions.cc" "$Z3_LIB_PATH" -o "$RUNNER_TEMP/regions"
