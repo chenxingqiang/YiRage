@@ -96,6 +96,8 @@ jobs:
           cat > "$RUNNER_TEMP/regions.cc" <<'CPP'
           #include "kernel/device_memory_manager.h"
           #include "kernel/graph.h"
+          #include "kernel/collective.h"
+          #include "search/comet/compound_search.h"
           #include "search/verification/probabilistic_verifier.h"
           #include <algorithm>
           #include <cassert>
@@ -293,11 +295,11 @@ jobs:
             }
 
             // Only move communication along M with rank-invariant weights.
-            auto build = [](kernel::Graph &graph, bool gather, bool moved, bool shared) {
+            auto build = [](kernel::Graph &graph, bool gather, bool moved, bool shared, int n = 5) {
               int rows = gather ? 2 : 6;
               auto a = graph.new_input({2, rows, 4}, {size_t(rows * 4), 4, 1},
                                        type::DT_FLOAT16, layout::DmemRowMajor);
-              auto w = graph.new_input({4, 5}, {5, 1}, type::DT_FLOAT16,
+              auto w = graph.new_input({4, n}, {size_t(n), 1}, type::DT_FLOAT16,
                                        layout::DmemRowMajor);
               if (shared)
                 w = graph.broadcast(w, 3, 2);
@@ -315,6 +317,63 @@ jobs:
                 search::ProbabilisticVerifier verifier(reference);
                 assert(verifier.verify(candidate).is_valid() == shared);
               }
+
+            search::COMETSearchStrategy strategy;
+            search::COMETSearchConfig cfg;
+            cfg.num_devices = 3;
+            assert(strategy.initialize(cfg));
+            using Status = search::ReorderStatus;
+            for (bool gather : {false, true}) {
+              kernel::Graph ref({3, 1, 1}), local_weights({3, 1, 1});
+              int n = gather ? 2 : 5;
+              ref.mark_output(build(ref, gather, false, true, n));
+              local_weights.mark_output(build(local_weights, gather, false, false, n));
+              auto before = ref.get_owner_independent_hash();
+              assert(!strategy.search_collective_reorder(local_weights).graph);
+              if (!gather) {
+                assert(strategy.search_collective_reorder(ref).status ==
+                       Status::RequiresReassociation);
+                cfg.allow_sum_reassociation = true;
+                assert(strategy.initialize(cfg));
+              }
+              auto result = strategy.search_collective_reorder(ref);
+              assert(result.status == Status::Verified && result.graph);
+              assert(result.graph->operators.back()->op_type == type::KN_OUTPUT_OP);
+              assert(result.graph->operators[3]->op_type ==
+                     (gather ? type::KN_MATMUL_OP : type::KN_REDUCE_SCATTER_OP));
+              assert(result.original.flops == 3 * result.reordered.flops);
+              assert(result.reordered.network_bytes == (gather ? 32 : 64));
+              assert(result.reordered.temporary_bytes == (gather ? 16 : 32));
+              assert(result.reordered.latency_ns < result.original.latency_ns);
+              assert(ref.get_owner_independent_hash() == before);
+              assert(!strategy.search_collective_reorder(*result.graph).graph);
+              if (gather) {
+                auto *ag = dynamic_cast<kernel::KNAllGatherOp *>(ref.operators[3]);
+                ag->gather_dim = 0;
+                assert(strategy.search_collective_reorder(ref).status == Status::Unsupported);
+                ag->gather_dim = 1;
+              } else {
+                auto *rs = dynamic_cast<kernel::KNReduceScatterOp *>(ref.operators[4]);
+                rs->reduce_op = type::REDUCE_MAX;
+                assert(strategy.search_collective_reorder(ref).status == Status::Unsupported);
+                rs->reduce_op = type::REDUCE_SUM;
+              }
+              auto *weight = dynamic_cast<kernel::KNBroadcastOp *>(ref.operators[2]);
+              weight->num_participants = 2;
+              assert(!strategy.search_collective_reorder(ref).graph);
+              weight->num_participants = 3;
+              // Corrupt the producer edge without changing any dimensions.
+              ref.operators[4]->input_tensors[0].guid++;
+              assert(strategy.search_collective_reorder(ref).status == Status::Unsupported);
+            }
+            kernel::Graph expansion({3, 1, 1});
+            expansion.mark_output(build(expansion, true, false, true, 64));
+            auto rejected = strategy.search_collective_reorder(expansion);
+            assert(!rejected.graph && rejected.status == Status::NotCheaper);
+            cfg.noc_bandwidth_gbps = 0;
+            assert(strategy.initialize(cfg));
+            assert(strategy.search_collective_reorder(expansion).status ==
+                   Status::InvalidConfig);
           }
           CPP
           flags=(-std=c++17 -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude -I"$Z3_INCLUDE_PATH"
@@ -324,7 +383,8 @@ jobs:
           # Compile MatMul as in Release while keeping assertions in the test driver.
           g++ "${flags[@]}" -DNDEBUG -c src/kernel/matmul.cc -o "$RUNNER_TEMP/matmul.o"
           g++ "${flags[@]}" -Wl,--gc-sections "$RUNNER_TEMP/matmul.o" \
-            src/kernel/{input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d,collective,output}.cc \
+            src/kernel/{compound_graph,input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d,collective,output}.cc \
+            src/search/comet/compound_search.cc \
             src/search/verification/{probabilistic_verifier,output_match}.cc \
             src/base/{data_type,layout}.cc src/utils/json_utils.cc \
             "$RUNNER_TEMP/regions.cc" "$Z3_LIB_PATH" -o "$RUNNER_TEMP/regions"

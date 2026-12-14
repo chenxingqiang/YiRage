@@ -52,6 +52,7 @@ struct COMETSearchConfig : public SearchConfig {
 
   // Collective optimization
   bool optimize_collectives = true;
+  bool allow_sum_reassociation = false;
   int num_devices = 1;               // Number of distributed devices
   double noc_bandwidth_gbps = 600.0; // Inter-device bandwidth
 
@@ -74,6 +75,26 @@ struct COMETSearchConfig : public SearchConfig {
   };
   Objective objective = Objective::MINIMIZE_LATENCY;
   double energy_weight = 0.3; // For BALANCE objective
+};
+
+enum class ReorderStatus {
+  Unsupported,
+  RequiresReassociation,
+  InvalidConfig,
+  NotCheaper,
+  VerificationFailed,
+  Verified
+};
+
+struct ReorderCost {
+  double flops = 0, latency_ns = 0;
+  size_t network_bytes = 0, temporary_bytes = 0;
+};
+
+struct CollectiveReorder {
+  ReorderStatus status = ReorderStatus::Unsupported;
+  ReorderCost original, reordered;
+  std::unique_ptr<kernel::Graph> graph;
 };
 
 /**
@@ -150,6 +171,9 @@ public:
 
   type::BackendType get_backend_type() const override;
   std::string get_statistics() const override;
+
+  // Returns a standalone graph only for a cheaper, fingerprint-verified order.
+  CollectiveReorder search_collective_reorder(kernel::Graph const &graph) const;
 
   // COMET-specific search methods
 

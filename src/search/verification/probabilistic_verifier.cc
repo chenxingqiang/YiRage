@@ -1,5 +1,6 @@
 #include "search/verification/probabilistic_verifier.h"
 #include "search/op_utils.h"
+#include <cstdlib>
 
 namespace yirage {
 namespace search {
@@ -26,6 +27,18 @@ ProbabilisticVerifier::ProbabilisticVerifier(kernel::Graph const &input_graph) {
     }
   }
   reference_valid = true;
+}
+
+ProbabilisticVerifier::~ProbabilisticVerifier() {
+  // CTensor is a non-owning view. This verifier owns its reference copies.
+  for (auto const &tensor : input_graph_fingerprints)
+    for (auto *ptr : tensor.fp_ptr) {
+#if defined(YIRAGE_FINGERPRINT_USE_CUDA) || defined(YIRAGE_FINGERPRINT_USE_MACA)
+      std::free(ptr);
+#else
+      delete[] ptr;
+#endif
+    }
 }
 
 OutputMatch ProbabilisticVerifier::verify(kernel::Graph const &graph) {

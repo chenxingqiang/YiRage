@@ -35,6 +35,12 @@ and assertion-enabled driver in Build Test. For communication reordering,
 check replicated weights and rank-local counterexamples on the M axis.
 A fingerprint match alone cannot authorize an optimizer rewrite.
 
+Keep COMET row reordering opt-in. Require explicit broadcast provenance,
+dense unmapped inputs, matching graph edges and mesh, and a marked output.
+Require separate permission for SUM reassociation. Test both cost outcomes
+and keep the source graph intact. Use the verifier before marking the
+candidate output because it discovers outputs by zero consumer count.
+
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
 Preserve the oversized-kernel regression with stride greater than one.

@@ -304,8 +304,34 @@ multiplying locally and gathering the products. A SUM ReduceScatter of the
 products also agrees with reducing and scattering the input rows before
 multiplication. The corresponding tests with distinct local weights reject
 both reorderings. These examples establish modular equality on the tested
-inputs only. Enabling a compiler rewrite still requires a proof of weight
-replication, compatible sharding and a floating-point error policy.
+inputs only.
+
+The C++ COMET searcher offers an explicit graph search for these two orders.
+
+```cpp
+yirage::search::COMETSearchConfig cfg;
+cfg.num_devices = graph.gpu_dim.x;
+yirage::search::COMETSearchStrategy strategy;
+strategy.initialize(cfg);
+auto result = strategy.search_collective_reorder(graph);
+auto const &selected = result.graph ? *result.graph : graph;
+```
+
+Use a standalone graph with two dense row-major inputs (X then W), a full
+Broadcast of W, the two operations above, and a marked output. X may be
+[M,K] or [B,M,K], W must be [K,N], and the collective must use M on a 1-D
+mesh. The search supports FP16, BF16 and FP32. SUM ReduceScatter requires
+explicit permission to change floating-point reduction order. Set
+`cfg.allow_sum_reassociation = true` before initialization only when the
+application permits it.
+
+The latency objective compares per-rank MatMul FLOPs, ring traffic and
+temporary tensor writes and reads. Both estimates omit common costs and
+assume no overlap. Only a strictly cheaper candidate that passes the
+probabilistic verifier returns a graph. Otherwise inspect `result.status`
+and retain the input. Keep the result alive while using its graph. This API
+leaves the input and default kernel selection unchanged. Validate actual
+floating-point errors, memory use and end-to-end timing before deployment.
 
 MatMul fingerprints support equal batch prefixes and one additional left
 batch dimension immediately before M. For example, `[P,B,M,K] × [P,K,N]`
