@@ -646,6 +646,7 @@ jobs:
           NCCL_HOME="$RUNNER_TEMP/rows-deps/nvidia/nccl"
           cat > "$RUNNER_TEMP/rows.cc" <<'CPP'
           #include "kernel/cuda/cuda_kernel.h"
+          #include <limits>
           #include "search/comet/compound_search.h"
           #include <cassert>
           #include <cmath>
@@ -712,9 +713,42 @@ jobs:
                   wrong_size = true;
                 }
                 assert(wrong_size);
+                using Session = kernel::cuda::RowCollectiveSession;
+                using Schedule = Session::Schedule;
+                assert(Session::prefer_pipeline({100, 5, 100}, {90, 10, 80}, 10));
+                assert(!Session::prefer_pipeline({100, 100, 100}, {100, 90, 101}, 0));
+                assert(!Session::prefer_pipeline({100, 100, 100}, {90, 90, 90}, 11));
+                assert(!Session::prefer_pipeline({100, 100, 100}, {0, 1, 1}, 0));
+                double inf = std::numeric_limits<double>::infinity();
+                assert(!Session::prefer_pipeline({100, 100, inf}, {1, 1, 1}, 0));
+                assert(!Session::prefer_pipeline({100, 100, 100}, {1, 1, 1}, -1));
+                bool duplicate = false;
+                try {
+                  Session invalid(*p, {0, 0});
+                } catch (std::invalid_argument const &) {
+                  duplicate = true;
+                }
+                assert(duplicate);
                 if (!hardware)
                   continue;
-                auto result = p->execute(x, w, {0, 1}, 2, 10);
+                Session session(*p, {0, 1});
+                auto result = session.run(x, w);
+                auto overlap = session.run(x, w, Schedule::Pipeline);
+                assert(overlap.values == result.values);
+                auto tuned = session.calibrate(x, w);
+                assert(session.run(x, w, tuned).values == result.values);
+                auto next_x = x;
+                for (float &v : next_x)
+                  v *= -2;
+                auto next_w = w;
+                for (float &v : next_w)
+                  v *= 3;
+                auto second = session.run(next_x, next_w, Schedule::Pipeline);
+                for (size_t i = 0; i < result.values.size(); ++i)
+                  assert(second.values.at(i) == -6 * result.values[i]);
+                assert(session.run(x, w).values == result.values);
+                std::cout << "pipeline_ns=" << *overlap.latency_ns
+                          << " selected_pipeline=" << (tuned == Schedule::Pipeline) << " ";
                 assert(result.values.size() == 2 * p->output_elements());
                 assert(result.latency_ns && std::isfinite(*result.latency_ns) &&
                        *result.latency_ns > 0);

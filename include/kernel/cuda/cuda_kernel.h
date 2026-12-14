@@ -22,6 +22,8 @@
 
 #include "kernel/cuda/cuda_kernel_config.h"
 #include "kernel/graph.h"
+#include <array>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,9 +62,37 @@ public:
                                 int repetitions = 10) const;
 
 private:
+  friend class RowCollectiveSession;
   RowCollectiveProgram() = default;
   int ranks, root, batches, rows, out_rows, k, n;
   bool gather, matmul_first;
+};
+
+// Single-caller session for a fixed graph order and rank-to-device map.
+// Reuses device buffers and communicators. Each run refreshes X and root W.
+class RowCollectiveSession {
+public:
+  enum class Schedule { Serial, Pipeline };
+  RowCollectiveSession(RowCollectiveProgram const &program,
+                       std::vector<int> const &devices);
+  ~RowCollectiveSession();
+  RowCollectiveSession(RowCollectiveSession const &) = delete;
+  RowCollectiveSession &operator=(RowCollectiveSession const &) = delete;
+
+  search::ReorderSample run(std::vector<float> const &inputs,
+                            std::vector<float> const &weights,
+                            Schedule schedule = Schedule::Serial,
+                            int warmup = 2, int repetitions = 10);
+  Schedule calibrate(std::vector<float> const &inputs,
+                     std::vector<float> const &weights,
+                     double min_savings_ns = 0);
+  static bool prefer_pipeline(std::array<double, 3> const &serial,
+                              std::array<double, 3> const &pipeline,
+                              double min_savings_ns);
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> impl;
 };
 
 // =============================================================================

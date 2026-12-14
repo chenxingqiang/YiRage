@@ -427,7 +427,10 @@ auto program = selected ? Program::lower(*selected) : std::nullopt;
 if (!program)
   program = Program::lower(graph);
 if (program) {
-  auto sample = program->execute(x, w, {0, 1});
+  yirage::kernel::cuda::RowCollectiveSession session(*program, {0, 1});
+  auto schedule = session.calibrate(x, w, cfg.min_reorder_savings_ns);
+  auto sample = session.run(x, w, schedule);
+  // Reuse this session and schedule for subsequent buffers of the same shape.
 }
 ```
 
@@ -436,8 +439,22 @@ and supplies appropriate tolerances. Plan lowering requires a verified
 CUDA rewrite and a positive measured saving. Use the real CUDA probe for
 that decision. Search relies on the caller to supply comparable samples.
 
-Each call creates a communicator group and per-device streams, buffers,
-events and cuBLAS handles. Device IDs must be distinct and ordered by rank.
+The one-shot `execute` path uses a temporary serial session. For repeated
+calls, keep one `RowCollectiveSession` per graph order and device list.
+A session owns the NCCL group, device buffers, streams, events and cuBLAS
+handles. Each synchronous run refreshes X and the root weight. Use one
+caller at a time and recreate the session after a device execution error.
+Device IDs must be distinct and ordered by rank.
+
+Serial execution flattens batches for one GEMM. The pipeline uses a
+separate compute stream and per-batch dependencies so communication for
+one batch can overlap GEMM for another. Calibration alternates the order
+of three paired runs. It selects the pipeline only when all compared
+outputs match exactly and are finite, and at least two pairs show positive
+savings meeting the specified nanosecond threshold. Single-batch inputs
+stay serial. This decision applies to the sampled inputs and fixed graph
+order. It does not authorize SUM reassociation or establish a speedup.
+
 NCCL broadcasts the root weight and processes each batch separately along
 M. GEMM uses FP32 pedantic compute. The returned `latency_ns` is the largest
 per-rank mean event interval over the timed repetitions. It includes the

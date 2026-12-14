@@ -61,6 +61,11 @@ In the hardware campaign, run the two-device driver with --nccl and
 check both orders against FP64. Preserve device order, warmup and repeat
 counts across probes. Report device intervals separately from host costs.
 
+For persistent CUDA row sessions, validate serial and pipelined results
+for both graph orders. Change both X and root W between runs, then restore
+them to detect stale buffers. Keep the final compute-to-NCCL join inside
+the timed interval. Timing policy fixtures provide no hardware evidence.
+
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
 Preserve the oversized-kernel regression with stride greater than one.
