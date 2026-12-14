@@ -17,6 +17,243 @@
  * Original Mirage Copyright 2023-2024 CMU.
  */
 
+#ifdef YIRAGE_BUILD_NCCL_ROWS
+// This optional target uses host CUDA APIs only. Keep NCCL symbols out of
+// yirage_runtime so its whole-archive consumers need no extra libraries.
+#include "kernel/cuda/cuda_kernel.h"
+#include "search/comet/compound_search.h"
+#include <algorithm>
+#include <cmath>
+#include <cublas_v2.h>
+#include <nccl.h>
+#include <set>
+#include <stdexcept>
+#include <thread>
+
+namespace yirage {
+namespace kernel {
+namespace cuda {
+namespace {
+
+void check(cudaError_t rc) {
+  if (rc != cudaSuccess)
+    throw std::runtime_error(std::string("CUDA: ") + cudaGetErrorString(rc));
+}
+void check(cublasStatus_t rc) {
+  if (rc != CUBLAS_STATUS_SUCCESS)
+    throw std::runtime_error("cuBLAS status " + std::to_string(rc));
+}
+void check(ncclResult_t rc) {
+  if (rc != ncclSuccess)
+    throw std::runtime_error(std::string("NCCL: ") + ncclGetErrorString(rc));
+}
+
+struct DeviceGuard {
+  int previous;
+  DeviceGuard() { check(cudaGetDevice(&previous)); }
+  ~DeviceGuard() { cudaSetDevice(previous); }
+};
+
+struct Rank {
+  int device = -1;
+  cudaStream_t stream = nullptr;
+  cudaEvent_t start = nullptr, stop = nullptr;
+  cublasHandle_t blas = nullptr;
+  float *x = nullptr, *w = nullptr, *tmp = nullptr, *y = nullptr;
+  Rank() = default;
+  Rank(Rank const &) = delete;
+  Rank &operator=(Rank const &) = delete;
+  ~Rank() {
+    if (device < 0 || cudaSetDevice(device) != cudaSuccess)
+      return;
+    if (blas)
+      cublasDestroy(blas);
+    if (x)
+      cudaFree(x);
+    if (w)
+      cudaFree(w);
+    if (tmp)
+      cudaFree(tmp);
+    if (y)
+      cudaFree(y);
+    if (start)
+      cudaEventDestroy(start);
+    if (stop)
+      cudaEventDestroy(stop);
+    if (stream)
+      cudaStreamDestroy(stream);
+  }
+};
+
+// Destroy or abort the whole clique before releasing streams and buffers.
+struct Clique {
+  std::vector<ncclComm_t> comms;
+  bool complete = false;
+  explicit Clique(int ranks) : comms(ranks, nullptr) {}
+  ~Clique() {
+    for (auto comm : comms)
+      if (comm) {
+        if (complete)
+          ncclCommDestroy(comm);
+        else
+          ncclCommAbort(comm);
+      }
+  }
+};
+
+} // namespace
+
+search::ReorderSample RowCollectiveProgram::execute(
+    std::vector<float> const &inputs, std::vector<float> const &weights,
+    std::vector<int> const &devices, int warmup, int repetitions) const {
+  size_t weight_count = size_t(k) * n;
+  if (inputs.size() != ranks * input_elements() ||
+      weights.size() != ranks * weight_count ||
+      devices.size() != size_t(ranks) || warmup < 0 || repetitions <= 0 ||
+      std::set<int>(devices.begin(), devices.end()).size() != devices.size() ||
+      *std::min_element(devices.begin(), devices.end()) < 0)
+    throw std::invalid_argument(
+        "Invalid rank buffers, devices or iteration counts");
+
+  DeviceGuard guard;
+  int count = 0;
+  check(cudaGetDeviceCount(&count));
+  if (*std::max_element(devices.begin(), devices.end()) >= count)
+    throw std::invalid_argument("CUDA device is outside the visible set");
+
+  search::ReorderSample result;
+  result.values.resize(ranks * output_elements());
+  std::vector<Rank> state(ranks);
+  for (int r = 0; r < ranks; ++r) {
+    auto &s = state[r];
+    check(cudaSetDevice(devices[r]));
+    s.device = devices[r];
+    check(cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking));
+    check(cudaEventCreate(&s.start));
+    check(cudaEventCreate(&s.stop));
+    check(cublasCreate(&s.blas));
+    check(cublasSetStream(s.blas, s.stream));
+    check(cudaMalloc(&s.x, input_elements() * sizeof(float)));
+    check(cudaMalloc(&s.w, weight_count * sizeof(float)));
+    check(cudaMalloc(&s.tmp, temporary_elements() * sizeof(float)));
+    check(cudaMalloc(&s.y, output_elements() * sizeof(float)));
+    check(cudaMemcpyAsync(s.x, inputs.data() + r * input_elements(),
+                          input_elements() * sizeof(float),
+                          cudaMemcpyHostToDevice, s.stream));
+    if (r == root)
+      check(cudaMemcpyAsync(s.w, weights.data() + r * weight_count,
+                            weight_count * sizeof(float),
+                            cudaMemcpyHostToDevice, s.stream));
+  }
+  Clique group(ranks);
+  check(ncclCommInitAll(group.comms.data(), ranks, devices.data()));
+
+  // All ranks issue the same operation in one group. Always close the group
+  // before throwing, even when a call fails during submission.
+  auto collective = [&](int batch) {
+    check(ncclGroupStart());
+    ncclResult_t error = ncclSuccess;
+    for (int r = 0; r < ranks; ++r) {
+      auto &s = state[r];
+      ncclResult_t rc;
+      if (batch < 0) {
+        rc = ncclBroadcast(s.w, s.w, weight_count, ncclFloat, root,
+                           group.comms[r], s.stream);
+      } else {
+        auto *src = (matmul_first ? s.tmp : s.x) + batch * send_count();
+        auto *dst = (matmul_first ? s.y : s.tmp) + batch * receive_count();
+        rc = gather ? ncclAllGather(src, dst, send_count(), ncclFloat,
+                                    group.comms[r], s.stream)
+                    : ncclReduceScatter(src, dst, receive_count(), ncclFloat,
+                                        ncclSum, group.comms[r], s.stream);
+      }
+      if (rc != ncclSuccess)
+        error = rc;
+    }
+    auto end = ncclGroupEnd();
+    check(error);
+    check(end);
+  };
+  auto step = [&] {
+    collective(-1); // Root weight broadcast precedes both orders.
+    if (!matmul_first)
+      for (int b = 0; b < batches; ++b)
+        collective(b);
+    for (auto &s : state) {
+      check(cudaSetDevice(s.device));
+      float alpha = 1, beta = 0;
+      int m = batches * (matmul_first ? rows : out_rows);
+      // Row-major XW is the column-major product W^T X^T. Flatten B and M
+      // because the broadcast weight is shared across all batches.
+      check(cublasGemmEx(s.blas, CUBLAS_OP_N, CUBLAS_OP_N, n, m, k, &alpha, s.w,
+                         CUDA_R_32F, n, matmul_first ? s.x : s.tmp, CUDA_R_32F,
+                         k, &beta, matmul_first ? s.tmp : s.y, CUDA_R_32F, n,
+                         CUBLAS_COMPUTE_32F_PEDANTIC, CUBLAS_GEMM_DEFAULT));
+    }
+    if (matmul_first)
+      for (int b = 0; b < batches; ++b)
+        collective(b);
+  };
+  auto wait = [&] {
+    // Poll every communicator while streams are busy so a peer error can
+    // abort the clique instead of blocking in a single stream synchronize.
+    bool busy;
+    do {
+      busy = false;
+      for (int r = 0; r < ranks; ++r) {
+        auto &s = state[r];
+        check(cudaSetDevice(s.device));
+        auto status = cudaStreamQuery(s.stream);
+        if (status == cudaErrorNotReady)
+          busy = true;
+        else
+          check(status);
+        ncclResult_t async_status;
+        check(ncclCommGetAsyncError(group.comms[r], &async_status));
+        check(async_status);
+      }
+      if (busy)
+        std::this_thread::yield();
+    } while (busy);
+  };
+
+  for (int i = 0; i < warmup; ++i)
+    step();
+  wait();
+  for (auto &s : state) {
+    check(cudaSetDevice(s.device));
+    check(cudaEventRecord(s.start, s.stream));
+  }
+  for (int i = 0; i < repetitions; ++i)
+    step();
+  for (auto &s : state) {
+    check(cudaSetDevice(s.device));
+    check(cudaEventRecord(s.stop, s.stream));
+  }
+  wait();
+  double slowest = 0;
+  for (int r = 0; r < ranks; ++r) {
+    auto &s = state[r];
+    check(cudaSetDevice(s.device));
+    float ms = 0;
+    check(cudaEventElapsedTime(&ms, s.start, s.stop));
+    if (!std::isfinite(ms) || ms <= 0)
+      throw std::runtime_error("Invalid CUDA event duration");
+    slowest = std::max(slowest, double(ms) * 1e6 / repetitions);
+    check(cudaMemcpy(result.values.data() + r * output_elements(), s.y,
+                     output_elements() * sizeof(float),
+                     cudaMemcpyDeviceToHost));
+  }
+  result.latency_ns = slowest;
+  group.complete = true;
+  return result;
+}
+
+} // namespace cuda
+} // namespace kernel
+} // namespace yirage
+
+#else
 #include "kernel/cuda/cuda_kernel_config.h"
 
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
@@ -249,3 +486,5 @@ float CUDAOptimizer::estimate_compute_throughput(CUDAKernelConfig const &config,
 } // namespace yirage
 
 #endif // YIRAGE_BACKEND_CUDA_ENABLED
+
+#endif // YIRAGE_BUILD_NCCL_ROWS

@@ -18,6 +18,9 @@
 #ifdef YIRAGE_BACKEND_CPU_ENABLED
 #include "kernel/cpu/cpu_kernel.h"
 #endif
+#ifdef YIRAGE_BACKEND_CUDA_ENABLED
+#include "kernel/cuda/cuda_kernel.h"
+#endif
 #include "kernel/matmul.h"
 #include "search/verification/probabilistic_verifier.h"
 #include <algorithm>
@@ -1101,6 +1104,56 @@ std::optional<RowCollectiveProgram> RowCollectiveProgram::optimize(
   return original;
 }
 } // namespace cpu
+} // namespace kernel
+} // namespace yirage
+#endif
+
+#ifdef YIRAGE_BACKEND_CUDA_ENABLED
+namespace yirage {
+namespace kernel {
+namespace cuda {
+
+std::optional<RowCollectiveProgram>
+RowCollectiveProgram::lower(Graph const &graph) {
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+  auto match = search::match_row_graph(graph);
+  if (!match)
+    return std::nullopt;
+  auto const &x = match->lhs->output_tensors[0];
+  auto const &w = match->rhs->output_tensors[0];
+  if (x.data_type != type::DT_FLOAT32)
+    return std::nullopt;
+  RowCollectiveProgram p;
+  p.ranks = graph.gpu_dim.x;
+  p.root = match->bc->source_rank;
+  p.batches = x.num_dims == 3 ? x.dim[0] : 1;
+  p.rows = x.dim[x.num_dims - 2];
+  p.k = w.dim[0];
+  p.n = w.dim[1];
+  p.gather = match->gather;
+  p.matmul_first = match->matmul_first;
+  p.out_rows = p.gather ? p.rows * p.ranks : p.rows / p.ranks;
+  return p;
+#else
+  return std::nullopt;
+#endif
+}
+
+std::optional<RowCollectiveProgram>
+RowCollectiveProgram::lower(KernelConfig const &config) {
+  auto *plan = dynamic_cast<search::CollectivePlan const *>(&config);
+  if (!plan || config.backend_type != type::BT_CUDA ||
+      plan->order.status != search::ReorderStatus::Verified ||
+      !plan->order.graph || !plan->probed || !plan->measured_savings_ns ||
+      !std::isfinite(*plan->measured_savings_ns) ||
+      *plan->measured_savings_ns <= 0)
+    return std::nullopt;
+  auto p = lower(*plan->order.graph);
+  if (!p || p->gather != p->matmul_first)
+    return std::nullopt;
+  return p;
+}
+} // namespace cuda
 } // namespace kernel
 } // namespace yirage
 #endif

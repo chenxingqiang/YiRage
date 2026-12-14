@@ -1250,6 +1250,22 @@ endif()
 
 target_link_libraries(yirage_runtime PUBLIC ${YIRAGE_LINK_LIBS})
 
+# The Python extension links the whole runtime archive. Keep this optional
+# C++ executor separate so regular builds do not acquire an NCCL dependency.
+option(YIRAGE_ENABLE_NCCL_ROWS "Build the single-process FP32 NCCL row executor" OFF)
+if(YIRAGE_ENABLE_NCCL_ROWS)
+  if(NOT USE_CUDA)
+    message(FATAL_ERROR "YIRAGE_ENABLE_NCCL_ROWS requires USE_CUDA=ON")
+  endif()
+  find_package(CUDAToolkit REQUIRED)
+  find_path(YIRAGE_NCCL_INCLUDE nccl.h HINTS ENV NCCL_HOME PATH_SUFFIXES include REQUIRED)
+  find_library(YIRAGE_NCCL_LIBRARY NAMES nccl libnccl.so.2 HINTS ENV NCCL_HOME PATH_SUFFIXES lib lib64 REQUIRED)
+  add_library(yirage_nccl_rows STATIC src/kernel/cuda/cuda_optimizer.cc)
+  target_compile_definitions(yirage_nccl_rows PRIVATE YIRAGE_BUILD_NCCL_ROWS)
+  target_include_directories(yirage_nccl_rows PRIVATE ${YIRAGE_NCCL_INCLUDE})
+  target_link_libraries(yirage_nccl_rows PUBLIC yirage_runtime CUDA::cudart CUDA::cublas ${YIRAGE_NCCL_LIBRARY})
+endif()
+
 target_include_directories(yirage_runtime
   PUBLIC ${PROJECT_SOURCE_DIR}/include)
 

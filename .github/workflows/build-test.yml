@@ -637,6 +637,149 @@ jobs:
             "$RUNNER_TEMP/regions.cc" "$Z3_LIB_PATH" -o "$RUNNER_TEMP/regions"
           "$RUNNER_TEMP/regions"
 
+      - name: Check CUDA row lowering and link NCCL without launching devices
+        env:
+          CUDA_HOME: ${{ steps.cuda-toolkit.outputs.CUDA_PATH }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --no-deps --target "$RUNNER_TEMP/rows-deps" nvidia-nccl-cu12==2.21.5
+          NCCL_HOME="$RUNNER_TEMP/rows-deps/nvidia/nccl"
+          cat > "$RUNNER_TEMP/rows.cc" <<'CPP'
+          #include "kernel/cuda/cuda_kernel.h"
+          #include "search/comet/compound_search.h"
+          #include <cassert>
+          #include <cmath>
+          #include <iostream>
+          #include <stdexcept>
+          using namespace yirage;
+          using Program = kernel::cuda::RowCollectiveProgram;
+
+          int main(int argc, char **argv) {
+            bool hardware = argc == 2 && std::string(argv[1]) == "--nccl";
+            if (argc != 1 && !hardware)
+              return 2;
+            for (bool gather : {false, true}) {
+              int rows = gather ? 3 : 6;
+              int out = gather ? 6 : 3;
+              int n = gather ? 5 : 17;
+              constexpr int k = 9, batches = 2;
+              std::vector<float> x(2 * batches * rows * k), w(2 * k * n, -99);
+              for (size_t i = 0; i < x.size(); ++i)
+                x[i] = int(i % 19) - 9;
+              for (int i = 0; i < k * n; ++i)
+                w[k * n + i] = i % 7 - 3;
+              auto build = [&](kernel::Graph &g, bool moved, type::DataType dt) {
+                auto a = g.new_input({batches, rows, k}, {size_t(rows * k), k, 1}, dt,
+                                     layout::DmemRowMajor);
+                auto b = g.broadcast(
+                    g.new_input({k, n}, {size_t(n), 1}, dt, layout::DmemRowMajor), 2, 1);
+                auto comm = [&](kernel::DTensor v) {
+                  return gather ? g.all_gather(v, 2, 1) : g.reduce_scatter(v, 2, 1);
+                };
+                g.mark_output(moved == gather ? comm(g.matmul(a, b))
+                                              : g.matmul(comm(a), b));
+              };
+              kernel::Graph original({2, 1, 1}), candidate({2, 1, 1}), half({2, 1, 1});
+              build(original, false, type::DT_FLOAT32);
+              build(candidate, true, type::DT_FLOAT32);
+              build(half, false, type::DT_FLOAT16);
+              assert(!Program::lower(half));
+              for (bool moved : {false, true}) {
+                auto p = Program::lower(moved ? candidate : original);
+                assert(p);
+                int width = (moved == gather) ? n : k;
+                assert(p->input_elements() == x.size() / 2 &&
+                       p->output_elements() == size_t(batches * out * n));
+                assert(p->temporary_elements() ==
+                       size_t(batches * (moved ? 3 : 6) * width));
+                assert(p->send_count() == size_t(rows * width) &&
+                       p->receive_count() == size_t(out * width));
+                auto rejected = [&](std::vector<int> ids, int warmup, int repeat) {
+                  try {
+                    p->execute(x, w, ids, warmup, repeat);
+                  } catch (std::invalid_argument const &) {
+                    return true;
+                  }
+                  return false;
+                };
+                assert(rejected({0, 0}, 1, 1) && rejected({-1, 1}, 1, 1) &&
+                       rejected({0}, 1, 1));
+                assert(rejected({0, 1}, -1, 1) && rejected({0, 1}, 1, 0));
+                bool wrong_size = false;
+                try {
+                  p->execute({}, w, {0, 1});
+                } catch (std::invalid_argument const &) {
+                  wrong_size = true;
+                }
+                assert(wrong_size);
+                if (!hardware)
+                  continue;
+                auto result = p->execute(x, w, {0, 1}, 2, 10);
+                assert(result.values.size() == 2 * p->output_elements());
+                assert(result.latency_ns && std::isfinite(*result.latency_ns) &&
+                       *result.latency_ns > 0);
+                for (int dst = 0; dst < 2; ++dst)
+                  for (int b = 0; b < batches; ++b)
+                    for (int i = 0; i < out; ++i)
+                      for (int j = 0; j < n; ++j) {
+                        double expected = 0;
+                        for (int s = 0; s < (gather ? 1 : 2); ++s)
+                          for (int q = 0; q < k; ++q) {
+                            int src = gather ? i / rows : s,
+                                row = gather ? i % rows : dst * out + i;
+                            expected +=
+                                double(x[((src * batches + b) * rows + row) * k + q]) *
+                                w[(k + q) * n + j];
+                          }
+                        assert(result.values[((dst * batches + b) * out + i) * n + j] ==
+                               expected);
+                      }
+                std::cout << "gather=" << gather << " moved=" << moved
+                          << " ns=" << *result.latency_ns << "\n";
+              }
+              search::COMETSearchConfig cfg;
+              cfg.num_devices = 2;
+              cfg.allow_sum_reassociation = true;
+              search::COMETSearchStrategy strategy(type::BT_CUDA);
+              assert(strategy.initialize(cfg));
+              search::CollectivePlan plan;
+              plan.backend_type = type::BT_CUDA;
+              plan.order = strategy.search_collective_reorder(original);
+              assert(plan.order.graph);
+              assert(!Program::lower(plan)); // Modular equality alone is insufficient.
+              if (hardware) {
+                cfg.reorder_probe = [&](kernel::Graph const &g) {
+                  return Program::lower(g).value().execute(x, w, {0, 1});
+                };
+                assert(strategy.initialize(cfg));
+                auto chosen = strategy.optimize(original);
+                if (chosen) {
+                  auto program = Program::lower(*chosen);
+                  assert(program);
+                  chosen.reset();
+                  assert(program->execute(x, w, {0, 1}).values ==
+                         cfg.reorder_probe(original).values);
+                }
+              }
+            }
+          }
+          CPP
+          # Use CPU fingerprints so hosted runners can exercise the search and
+          # reject invalid invocations before touching a CUDA device.
+          flags=(-std=c++17 -DYIRAGE_BACKEND_CUDA_ENABLED -DYIRAGE_FINGERPRINT_USE_CPU
+                 -Iinclude -I"$Z3_INCLUDE_PATH" -I"$CUDA_HOME/include" -I"$NCCL_HOME/include"
+                 -Ideps/cutlass/include -Ibuild/_deps/yirage_cutlass-src/include
+                 -Ideps/json/include -Ibuild/_deps/nlohmann_json-src/include
+                 -ffunction-sections -fdata-sections)
+          g++ "${flags[@]}" -DYIRAGE_BUILD_NCCL_ROWS -c src/kernel/cuda/cuda_optimizer.cc -o "$RUNNER_TEMP/rows_backend.o"
+          g++ "${flags[@]}" -Wl,--gc-sections "$RUNNER_TEMP/rows_backend.o" \
+            src/kernel/{compound_graph,input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d,collective,output,matmul}.cc \
+            src/search/comet/compound_search.cc src/search/verification/{probabilistic_verifier,output_match}.cc \
+            src/base/{data_type,layout}.cc src/utils/json_utils.cc "$RUNNER_TEMP/rows.cc" "$Z3_LIB_PATH" \
+            -L"$CUDA_HOME/lib64" -L"$NCCL_HOME/lib" -Wl,-rpath,"$CUDA_HOME/lib64:$NCCL_HOME/lib" \
+            -lcublas -lcudart -l:libnccl.so.2 -o "$RUNNER_TEMP/rows"
+          "$RUNNER_TEMP/rows"
+
       - name: Test YiRage Import
         run: |
           # Report all missing operator fingerprints before the loader stops at the first.

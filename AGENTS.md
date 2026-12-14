@@ -54,6 +54,13 @@ batched inputs, nonzero roots, partial SIMD and K tiles, plan destruction,
 and fallback on strict SUM tolerances. Keep custom probe policy intact.
 Separate single-process logical ranks from measured distributed transport.
 
+For CUDA rows, keep the NCCL executor opt-in. Test per-batch send and
+receive counts in both orders and reject duplicate devices before CUDA
+initialization. Keep the hosted link check independent of GPU access.
+In the hardware campaign, run the two-device driver with --nccl and
+check both orders against FP64. Preserve device order, warmup and repeat
+counts across probes. Report device intervals separately from host costs.
+
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
 Preserve the oversized-kernel regression with stride greater than one.
