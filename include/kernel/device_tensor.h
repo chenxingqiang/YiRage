@@ -136,6 +136,12 @@ public:
   static std::atomic<int64_t> next_guid;
 };
 
+// A whole number of residue periods would otherwise seed every rank at zero.
+inline type::FPType fingerprint_rank_seed(size_t elements, unsigned rank) {
+  size_t step = elements % config::FP_PQ;
+  return (step ? step : 1) * rank % config::FP_PQ;
+}
+
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
 inline bool valid_fingerprint_buffer(DTensor const &t) {
   if (t.num_dims < 1 || t.num_dims > config::MAX_TENSOR_DIMS ||

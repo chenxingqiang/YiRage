@@ -292,10 +292,19 @@ AllGather concatenates in rank order, ReduceScatter sums modulo 13,861 before
 selecting each rank's slice, and Broadcast copies the specified root. Build Test
 checks three CPU ranks on a middle axis with distinct contributions and a
 nonzero root. Verification rejects mismatched meshes, non-SUM reductions and
-all P2P sends and receives. Each additional rank reserves one fingerprint buffer
+standalone P2P sends and receives. Each additional rank reserves one fingerprint buffer
 on demand (256 MiB on CPU or 2 GiB on the selected CUDA device). Buffers are
 reused until the memory manager is destroyed. This checks tensor values only.
 Distributed transport, GPU parity and throughput require separate measurements.
+
+For a single synchronous exchange on a three-rank C++ graph, use
+`auto y = graph.p2p_exchange(x, {2, 0, 1});`. Destination 0 receives rank 2's
+whole tensor, destination 1 receives rank 0's, and destination 2 receives
+rank 1's. The mapping must be a permutation of the entire one-dimensional
+mesh. A rank may keep its own value. Every output has separate storage.
+The graph hash and JSON include the ordered mapping. Load the graph with
+the same mesh. CPU and CUDA share the fingerprint evaluator. This C++ graph
+operation does not schedule network traffic or pair asynchronous messages.
 
 On Linux, a missing versioned `libz3.so` can indicate a mismatch between
 the build and import environments. Install the build requirements and
@@ -1004,6 +1013,7 @@ when evidence is missing.
 | Check | Evidence to retain |
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| CUDA P2P exchange fingerprints | Compare a cycle, its inverse and a swap with a fixed point against CPU. Include an input of 13,861 elements per rank and a partial last thread block. |
 | CUDA collective fingerprints | Compare all logical ranks with CPU for first, middle and last axes, nonzero roots, modular wrap and partial blocks. Record peak allocation separately from multi-GPU transport benchmarks. |
 | CUDA Conv2d fingerprints | Compare every residue with the CPU result for dense, grouped and depthwise filters. Cover unequal strides, dilation, padding and partial final blocks. |
 | CUDA tensor fingerprints | Compare every fingerprint element against the host graph for uneven splits, reversed concatenation, chunks and transpose. Include non-leading axes and multi-block launches. |

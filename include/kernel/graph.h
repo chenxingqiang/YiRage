@@ -171,6 +171,13 @@ public:
                                   int source_rank);
 
   // Point-to-point: Send/Recv
+  // Each destination receives exactly one whole tensor from its listed source.
+  DTensor p2p_exchange(DTensor const &input,
+                       std::vector<int> const &source_by_destination);
+  KNOperator *
+  create_p2p_exchange_op(DTensor const &input,
+                         std::vector<int> const &source_by_destination);
+
   void p2p_send(DTensor const &input, int dest_rank);
   KNOperator *create_p2p_send_op(DTensor const &input, int dest_rank);
 

@@ -24,8 +24,10 @@ symbol resolution do not establish device parity.
 For collective fingerprints, compare every rank with independent expected
 values. Include non-leading axes, a nonzero root and unequal contributions
 that wrap modulo 13,861. Reject mismatched meshes and unsupported reductions.
-Keep P2P verification disabled on CPU and CUDA until sends and receives have
-explicit pairing semantics. Separate logical rank tests from transport tests.
+For P2P exchange, map each destination to one unique source. Test a cycle
+against independent values before testing the inverse. Preserve distinct rank
+inputs at multiples of the fingerprint modulus. Keep standalone sends and
+receives unsupported. Separate logical rank tests from transport tests.
 
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.

@@ -837,6 +837,7 @@ enum KNOperatorType {
   KN_BROADCAST_OP = 1903,      // Broadcast collective
   KN_P2P_SEND_OP = 1904,       // Point-to-point send
   KN_P2P_RECV_OP = 1905,       // Point-to-point receive
+  KN_P2P_EXCHANGE_OP = 1906,   // One-to-one logical rank permutation
   KN_CUSTOMIZED_OP = 1999,
 };
 
@@ -887,6 +888,7 @@ NLOHMANN_JSON_SERIALIZE_ENUM(
                         {KN_BROADCAST_OP, "kn_broadcast_op"},
                         {KN_P2P_SEND_OP, "kn_p2p_send_op"},
                         {KN_P2P_RECV_OP, "kn_p2p_recv_op"},
+                        {KN_P2P_EXCHANGE_OP, "kn_p2p_exchange_op"},
                         {KN_CUSTOMIZED_OP, "kn_customized_op"},
                     })
 

@@ -32,6 +32,8 @@ struct CollectiveFingerprint {
   type::FPType *outputs[config::MAX_NUM_DEVICES];
 
   CUTLASS_HOST_DEVICE type::FPType evaluate(int dst, size_t i) const {
+    if (op == type::KN_P2P_EXCHANGE_OP)
+      return inputs[dst][i]; // Pointers are already in destination order.
     if (op == type::KN_BROADCAST_OP)
       return inputs[root][i];
     size_t slice = i / width;
@@ -127,6 +129,19 @@ public:
 };
 
 void from_json(json const &j, KNBroadcastOp &op);
+
+class KNP2PExchangeOp : public KNOperator {
+public:
+  KNP2PExchangeOp(Graph *graph, DTensor const &input,
+                  std::vector<int> const &sources);
+  ~KNP2PExchangeOp() override;
+  bool fingerprint() override;
+  operator json() const override;
+  size_t get_owner_independent_hash() const override;
+
+private:
+  std::vector<int> const source_by_destination;
+};
 
 /**
  * Point-to-point send operation.
