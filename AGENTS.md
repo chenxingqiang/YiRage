@@ -48,6 +48,12 @@ samples in addition to explicit permission. Check strict and relaxed error
 bounds, incomplete probes and timing vetoes. Keep measured savings distinct
 from estimates and from timing fixtures used in tests.
 
+For CPU row collectives, run both FP32 orders through the native GEMM and
+compare every output against an independent FP64 reference. Cover 2-D and
+batched inputs, nonzero roots, partial SIMD and K tiles, plan destruction,
+and fallback on strict SUM tolerances. Keep custom probe policy intact.
+Separate single-process logical ranks from measured distributed transport.
+
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
 Preserve the oversized-kernel regression with stride greater than one.

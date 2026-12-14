@@ -356,6 +356,45 @@ times for the same workload. Measured savings must also be positive and
 meet the threshold. Timings can veto an estimated win. The search does not
 fit rates or claim a measured speedup from estimates.
 
+#### Run a row collective on the CPU
+
+In a CPU build with CPU fingerprints, use `RowCollectiveProgram` for the
+FP32 graphs described above. Pack contiguous `std::vector<float>` buffers
+in rank order. X has shape `[R,B,M,K]` (omit B for matrices), W has shape
+`[R,K,N]`. Only the broadcast root contributes weights.
+
+```cpp
+#include "kernel/cpu/cpu_kernel.h"
+#include "search/comet/compound_search.h"
+
+using Program = yirage::kernel::cpu::RowCollectiveProgram;
+yirage::search::COMETSearchConfig policy;
+policy.num_devices = graph.gpu_dim.x;
+// Opt in only if the application permits this SUM error budget.
+policy.allow_sum_reassociation = true;
+policy.reorder_rtol = 1e-5;
+if (auto program = Program::optimize(graph, policy, x, w)) {
+  auto output = program->execute(x, w);
+  // program->reordered() reports whether search selected a rewrite.
+}
+```
+
+The helper probes eligible candidates and the original order on the same
+inputs. It keeps the original order if cost, permission, fingerprint or
+numerical checks reject a rewrite. Unsupported graphs, incorrect buffer
+lengths and a preconfigured `reorder_probe` return an empty optional.
+For custom probes, call `Program::lower(graph)` to preserve each supplied
+order, then `Program::lower(*config)` on the selected CPU plan. A lowered
+program retains no graph or buffer pointers. Calling `execute` with wrong
+buffer lengths throws `std::invalid_argument`. Repeat optimization for new
+inputs when the error budget must be checked again.
+
+The output is rank-major with M replaced by R×M for AllGather or M/R for
+SUM ReduceScatter and K replaced by N. The CPU kernel runs GEMM and
+per-batch copies or sums in one process. Build Test checks 384 seeded cases
+against FP64 across 2–5 logical ranks. Multi-device transport, accelerator
+parity and speedups require separate measurements.
+
 MatMul fingerprints support equal batch prefixes and one additional left
 batch dimension immediately before M. For example, `[P,B,M,K] × [P,K,N]`
 reuses the same weight across B and advances it across P. Build Test compiles
