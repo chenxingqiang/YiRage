@@ -20,6 +20,12 @@
 namespace yirage {
 namespace kernel {
 
+#ifdef YIRAGE_FINGERPRINT_USE_CUDA
+bool launch_matmul_fingerprint(type::FPType *a, type::FPType *b,
+                               type::FPType *c, int batches, int m, int n,
+                               int k, int device);
+#endif
+
 class KNMatmulOp : public yirage::kernel::KNOperator {
 public:
   KNMatmulOp(Graph *_graph, DTensor const &A, DTensor const &B);

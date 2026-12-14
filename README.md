@@ -297,6 +297,21 @@ on demand (256 MiB on CPU or 2 GiB on the selected CUDA device). Buffers are
 reused until the memory manager is destroyed. This checks tensor values only.
 Distributed transport, GPU parity and throughput require separate measurements.
 
+Build Test uses the probabilistic verifier to compare two communication
+reorderings on the matrix row axis M. With a common weight W broadcast from
+rank 2, gathering rows before multiplying gives the same residues as
+multiplying locally and gathering the products. A SUM ReduceScatter of the
+products also agrees with reducing and scattering the input rows before
+multiplication. The corresponding tests with distinct local weights reject
+both reorderings. These examples establish modular equality on the tested
+inputs only. Enabling a compiler rewrite still requires a proof of weight
+replication, compatible sharding and a floating-point error policy.
+
+MatMul fingerprints support equal batch prefixes and one additional left
+batch dimension immediately before M. For example, `[P,B,M,K] × [P,K,N]`
+reuses the same weight across B and advances it across P. Build Test compiles
+MatMul with `NDEBUG` and keeps the test assertions enabled.
+
 For a single synchronous exchange on a three-rank C++ graph, use
 `auto y = graph.p2p_exchange(x, {2, 0, 1});`. Destination 0 receives rank 2's
 whole tensor, destination 1 receives rank 0's, and destination 2 receives
@@ -1013,6 +1028,7 @@ when evidence is missing.
 | Check | Evidence to retain |
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| CUDA MatMul and collective fingerprints | Check shared and rank-local weights for AllGather and SUM ReduceScatter along M. Compare all ranks and batches against CPU, including partial thread blocks. Measure native fusion separately. |
 | CUDA P2P exchange fingerprints | Compare a cycle, its inverse and a swap with a fixed point against CPU. Include an input of 13,861 elements per rank and a partial last thread block. |
 | CUDA collective fingerprints | Compare all logical ranks with CPU for first, middle and last axes, nonzero roots, modular wrap and partial blocks. Record peak allocation separately from multi-GPU transport benchmarks. |
 | CUDA Conv2d fingerprints | Compare every residue with the CPU result for dense, grouped and depthwise filters. Cover unequal strides, dilation, padding and partial final blocks. |

@@ -158,13 +158,17 @@ inline bool valid_fingerprint_buffer(DTensor const &t) {
   return remaining != 0;
 }
 
-inline bool separate_fingerprint_buffers(DTensor const &a, DTensor const &b) {
+inline bool disjoint_fingerprint_storage(DTensor const &a, DTensor const &b) {
   return valid_fingerprint_buffer(a) && valid_fingerprint_buffer(b) &&
-         a.num_dims == b.num_dims && a.data_type == b.data_type &&
+         a.data_type == b.data_type &&
          (a.fp_offset + a.fingerprint_size() <=
               static_cast<size_t>(b.fp_offset) ||
           b.fp_offset + b.fingerprint_size() <=
               static_cast<size_t>(a.fp_offset));
+}
+
+inline bool separate_fingerprint_buffers(DTensor const &a, DTensor const &b) {
+  return a.num_dims == b.num_dims && disjoint_fingerprint_storage(a, b);
 }
 #endif
 

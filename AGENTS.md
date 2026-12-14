@@ -29,6 +29,12 @@ against independent values before testing the inverse. Preserve distinct rank
 inputs at multiples of the fingerprint modulus. Keep standalone sends and
 receives unsupported. Separate logical rank tests from transport tests.
 
+For MatMul, calculate output dimensions outside assertions. Check both
+shared and advancing weight batches. Keep the release-mode MatMul object
+and assertion-enabled driver in Build Test. For communication reordering,
+check replicated weights and rank-local counterexamples on the M axis.
+A fingerprint match alone cannot authorize an optimizer rewrite.
+
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
 Preserve the oversized-kernel regression with stride greater than one.
