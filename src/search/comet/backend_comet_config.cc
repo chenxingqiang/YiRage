@@ -287,8 +287,10 @@ COMETEnhancedStrategy::~COMETEnhancedStrategy() = default;
 bool COMETEnhancedStrategy::initialize(SearchConfig const &config) {
   config_ = config;
 
-  // Initialize COMET strategy with backend-specific config
-  if (!comet_strategy_.initialize(comet_config_)) {
+  // Use explicit mesh and numerical policy when supplied. A plain config
+  // restores the backend defaults, including on reinitialization.
+  auto *custom = dynamic_cast<COMETSearchConfig const *>(&config);
+  if (!comet_strategy_.initialize(custom ? *custom : comet_config_)) {
     return false;
   }
 
@@ -305,28 +307,19 @@ bool COMETEnhancedStrategy::initialize(SearchConfig const &config) {
 
 std::vector<CandidateConfig>
 COMETEnhancedStrategy::generate_candidates(kernel::Graph const &graph) {
-  std::vector<CandidateConfig> all_candidates;
-
-  // Step 1: Detect compound patterns with COMET
-  auto patterns = comet_strategy_.detect_patterns(graph);
-  compound_patterns_found_ = static_cast<int>(patterns.size());
-
-  // Step 2: Generate COMET candidates for compound operations
-  if (!patterns.empty()) {
-    auto comet_candidates = comet_strategy_.generate_comet_candidates(graph);
-
-    // Convert to CandidateConfig
-    for (auto const &cc : comet_candidates) {
-      CandidateConfig config;
-      config.config = std::make_unique<kernel::KernelConfig>();
-      config.score = static_cast<float>(cc.score);
-      all_candidates.push_back(std::move(config));
-    }
-
-    compound_optimizations_applied_ = static_cast<int>(comet_candidates.size());
+  // Whole-graph plans need no tile pattern. Never compare a differential
+  // graph cost with backend-specific kernel scores.
+  best_score_ = 0;
+  auto all_candidates = comet_strategy_.generate_candidates(graph);
+  compound_patterns_found_ = comet_strategy_.pattern_count();
+  compound_optimizations_applied_ = static_cast<int>(all_candidates.size());
+  if (all_candidates.size() == 1 &&
+      dynamic_cast<CollectivePlan *>(all_candidates.front().config.get())) {
+    num_candidates_generated_ = 1;
+    return all_candidates;
   }
 
-  // Step 3: Generate backend-specific candidates for non-compound ops
+  // Generate backend-specific candidates when keeping the input graph.
   if (base_strategy_) {
     auto base_candidates = base_strategy_->generate_candidates(graph);
 
@@ -343,6 +336,9 @@ COMETEnhancedStrategy::generate_candidates(kernel::Graph const &graph) {
 float COMETEnhancedStrategy::evaluate_candidate(CandidateConfig &candidate,
                                                 kernel::Graph const &graph) {
 
+  // Backend scoring expects a kernel, not an entire reordered graph.
+  if (dynamic_cast<CollectivePlan *>(candidate.config.get()))
+    return candidate.score;
   // Delegate to base strategy if available
   if (base_strategy_) {
     return base_strategy_->evaluate_candidate(candidate, graph);
@@ -393,7 +389,9 @@ COMETEnhancedStrategy::optimize(kernel::Graph const &graph) {
   auto *best = select_best_config(candidates);
 
   if (best) {
-    return std::make_unique<kernel::KernelConfig>(*best);
+    for (auto &candidate : candidates)
+      if (candidate.config.get() == best)
+        return std::move(candidate.config);
   }
 
   return nullptr;

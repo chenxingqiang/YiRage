@@ -306,15 +306,18 @@ multiplication. The corresponding tests with distinct local weights reject
 both reorderings. These examples establish modular equality on the tested
 inputs only.
 
-The C++ COMET searcher offers an explicit graph search for these two orders.
+The C++ COMET searcher checks these orders during normal candidate
+generation when configured for a matching multi-rank mesh. The default
+single-device configuration keeps its existing behavior.
 
 ```cpp
 yirage::search::COMETSearchConfig cfg;
 cfg.num_devices = graph.gpu_dim.x;
 yirage::search::COMETSearchStrategy strategy;
 strategy.initialize(cfg);
-auto result = strategy.search_collective_reorder(graph);
-auto const &selected = result.graph ? *result.graph : graph;
+auto config = strategy.optimize(graph);
+auto *plan = dynamic_cast<yirage::search::CollectivePlan *>(config.get());
+auto const &selected = plan ? *plan->order.graph : graph;
 ```
 
 Use a standalone graph with two dense row-major inputs (X then W), a full
@@ -323,15 +326,35 @@ Broadcast of W, the two operations above, and a marked output. X may be
 mesh. The search supports FP16, BF16 and FP32. SUM ReduceScatter requires
 explicit permission to change floating-point reduction order. Set
 `cfg.allow_sum_reassociation = true` before initialization only when the
-application permits it.
+application permits it. Automatic SUM selection also requires the probe below.
+
+Both `COMETSearchStrategy` and `COMETEnhancedStrategy` return an owning
+`CollectivePlan` through the existing kernel configuration interface. Keep
+the returned configuration alive while lowering the selected graph. A plan
+covers the entire graph and must be lowered before kernel dispatch. If no
+plan qualifies, ordinary kernel search continues on the input graph.
+The explicit `search_collective_reorder(graph)` API remains available for
+inspecting costs and modular equivalence without running the probe.
+
+Set `cfg.reorder_probe` before initialization to evaluate both graphs on
+identical inputs. Return a `yirage::search::ReorderSample` with all output
+values flattened in rank order. The probe is optional for AllGather.
+Every value must be finite and satisfy
+`abs(candidate - reference) <= reorder_atol + reorder_rtol * abs(reference)`,
+with both tolerances zero by default. A partial result or a probe reporting
+`std::runtime_error` disqualifies the plan. A passing sample covers only
+the inputs and execution backend actually evaluated.
 
 The latency objective compares per-rank MatMul FLOPs, ring traffic and
 temporary tensor writes and reads. Both estimates omit common costs and
-assume no overlap. Only a strictly cheaper candidate that passes the
-probabilistic verifier returns a graph. Otherwise inspect `result.status`
-and retain the input. Keep the result alive while using its graph. This API
-leaves the input and default kernel selection unchanged. Validate actual
-floating-point errors, memory use and end-to-end timing before deployment.
+assume no overlap. Supply sustained rates for the target via
+`peak_tflops`, `noc_bandwidth_gbps` and `dram_bandwidth_gbps` (bandwidth in
+GB/s). Automatic selection requires a strictly cheaper estimate, a matching
+fingerprint and at least `min_reorder_savings_ns` of estimated savings.
+If either probe reports `latency_ns`, both must supply finite positive
+times for the same workload. Measured savings must also be positive and
+meet the threshold. Timings can veto an estimated win. The search does not
+fit rates or claim a measured speedup from estimates.
 
 MatMul fingerprints support equal batch prefixes and one additional left
 batch dimension immediately before M. For example, `[P,B,M,K] × [P,K,N]`

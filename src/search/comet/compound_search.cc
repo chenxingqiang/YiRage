@@ -22,6 +22,7 @@
 #include <cmath>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 
 namespace yirage {
 namespace search {
@@ -58,6 +59,7 @@ bool COMETSearchStrategy::initialize(SearchConfig const &config) {
   }
 
   // Reset state
+  best_score_ = 0;
   comet_candidates_.clear();
   best_comet_candidate_ = nullptr;
   patterns_detected_ = 0;
@@ -357,6 +359,12 @@ COMETSearchStrategy::generate_comet_candidates(kernel::Graph const &graph) {
   // Detect patterns
   auto patterns = detect_patterns(graph);
 
+  if (patterns.empty()) {
+    best_comet_candidate_ = nullptr;
+    comet_candidates_.clear();
+    return candidates;
+  }
+
   // Generate tile size candidates
   auto tile_candidates = generate_tile_candidates();
 
@@ -408,6 +416,7 @@ COMETSearchStrategy::generate_comet_candidates(kernel::Graph const &graph) {
     }
   }
 
+  best_comet_candidate_ = nullptr;
   comet_candidates_ = candidates;
   return candidates;
 }
@@ -550,10 +559,85 @@ COMETCandidate const *COMETSearchStrategy::get_best_comet_candidate() const {
   return best_comet_candidate_;
 }
 
+namespace {
+std::unique_ptr<CollectivePlan>
+automatic_plan(COMETSearchStrategy const &strategy,
+               COMETSearchConfig const &cfg, kernel::Graph const &source) {
+  if (!cfg.optimize_collectives || cfg.num_devices < 2)
+    return nullptr;
+  for (double value :
+       {cfg.reorder_atol, cfg.reorder_rtol, cfg.min_reorder_savings_ns})
+    if (!std::isfinite(value) || value < 0)
+      return nullptr;
+
+  // Avoid running both fingerprints if the required probe is missing.
+  if (!cfg.reorder_probe && source.operators.size() == 6 &&
+      dynamic_cast<kernel::KNReduceScatterOp *>(source.operators[4]))
+    return nullptr;
+  auto order = strategy.search_collective_reorder(source);
+  if (!order.graph || order.original.latency_ns - order.reordered.latency_ns <
+                          cfg.min_reorder_savings_ns)
+    return nullptr;
+
+  auto plan = std::make_unique<CollectivePlan>();
+  plan->backend_type = strategy.get_backend_type();
+  if (cfg.reorder_probe) {
+    ReorderSample original, candidate;
+    try {
+      original = cfg.reorder_probe(source);
+      candidate = cfg.reorder_probe(*order.graph);
+    } catch (std::runtime_error const &) {
+      // A failed execution probe is not evidence for changing order.
+      return nullptr;
+    }
+    size_t expected = source.operators.back()->input_tensors[0].num_elements() *
+                      source.gpu_dim.x;
+    if (original.values.size() != expected ||
+        candidate.values.size() != expected)
+      return nullptr;
+    for (size_t i = 0; i < expected; ++i) {
+      double ref = original.values[i], value = candidate.values[i];
+      double error = std::abs(value - ref);
+      double limit = cfg.reorder_atol + cfg.reorder_rtol * std::abs(ref);
+      if (!std::isfinite(error) || !std::isfinite(limit) || error > limit)
+        return nullptr;
+      plan->max_abs_error = std::max(plan->max_abs_error, error);
+    }
+    if (original.latency_ns || candidate.latency_ns) {
+      auto before = original.latency_ns.value_or(0);
+      auto after = candidate.latency_ns.value_or(0);
+      if (!std::isfinite(before) || !std::isfinite(after) || after <= 0 ||
+          before <= after || before - after < cfg.min_reorder_savings_ns)
+        return nullptr;
+      plan->measured_savings_ns = before - after;
+    }
+    plan->probed = true;
+  }
+  plan->order = std::move(order);
+  return plan;
+}
+} // namespace
+
 // SearchStrategy interface implementation
 
 std::vector<CandidateConfig>
 COMETSearchStrategy::generate_candidates(kernel::Graph const &graph) {
+  // A whole-graph order and a tile configuration have different cost scopes.
+  // Keep them in separate searches and invalidate any previous tile winner.
+  best_comet_candidate_ = nullptr;
+  best_score_ = 0;
+  if (auto plan = automatic_plan(*this, comet_config_, graph)) {
+    comet_candidates_.clear();
+    patterns_detected_ = 0;
+    num_candidates_generated_ = 1;
+    auto score = COMETCostModel(comet_config_)
+                     .compute_score(plan->order.reordered.latency_ns, 0,
+                                    comet_config_.objective,
+                                    comet_config_.energy_weight);
+    std::vector<CandidateConfig> result;
+    result.emplace_back(std::move(plan), static_cast<float>(score));
+    return result;
+  }
   // Generate COMET candidates
   auto comet_cands = generate_comet_candidates(graph);
 
@@ -622,7 +706,9 @@ COMETSearchStrategy::optimize(kernel::Graph const &graph) {
       best_comet_candidate_ = &(*best_cc);
     }
 
-    return std::make_unique<kernel::KernelConfig>(*best);
+    for (auto &candidate : candidates)
+      if (candidate.config.get() == best)
+        return std::move(candidate.config);
   }
 
   return nullptr;

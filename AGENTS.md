@@ -35,11 +35,18 @@ and assertion-enabled driver in Build Test. For communication reordering,
 check replicated weights and rank-local counterexamples on the M axis.
 A fingerprint match alone cannot authorize an optimizer rewrite.
 
-Keep COMET row reordering opt-in. Require explicit broadcast provenance,
+Require a matching multi-rank COMET configuration for row reordering. Require explicit broadcast provenance,
 dense unmapped inputs, matching graph edges and mesh, and a marked output.
 Require separate permission for SUM reassociation. Test both cost outcomes
 and keep the source graph intact. Use the verifier before marking the
 candidate output because it discovers outputs by zero consumer count.
+
+Preserve the owning CollectivePlan across both COMET search interfaces.
+Never slice a selected plan into a plain KernelConfig or score it as a tile.
+For automatic SUM reassociation, require matching complete floating-point
+samples in addition to explicit permission. Check strict and relaxed error
+bounds, incomplete probes and timing vetoes. Keep measured savings distinct
+from estimates and from timing fixtures used in tests.
 
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.

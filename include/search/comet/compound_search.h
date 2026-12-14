@@ -19,7 +19,9 @@
 #include "kernel/graph.h"
 #include "search/common/search_strategy.h"
 #include "type.h"
+#include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace yirage {
@@ -37,6 +39,13 @@ namespace search {
 //
 // Reference: COMET paper (Negi et al.) - Section IV-C
 
+// One complete output in rank-major order. Timing is optional but must
+// cover the same workload and measurement scope on both orders.
+struct ReorderSample {
+  std::vector<float> values;
+  std::optional<double> latency_ns;
+};
+
 /**
  * COMET-specific search configuration.
  * Extends base SearchConfig with compound operation parameters.
@@ -53,6 +62,10 @@ struct COMETSearchConfig : public SearchConfig {
   // Collective optimization
   bool optimize_collectives = true;
   bool allow_sum_reassociation = false;
+  // Automatic SUM selection requires a probe in addition to permission.
+  std::function<ReorderSample(kernel::Graph const &)> reorder_probe;
+  double reorder_atol = 0, reorder_rtol = 0;
+  double min_reorder_savings_ns = 0;
   int num_devices = 1;               // Number of distributed devices
   double noc_bandwidth_gbps = 600.0; // Inter-device bandwidth
 
@@ -95,6 +108,14 @@ struct CollectiveReorder {
   ReorderStatus status = ReorderStatus::Unsupported;
   ReorderCost original, reordered;
   std::unique_ptr<kernel::Graph> graph;
+};
+
+// Graph-level result. Lower the owned graph before any kernel dispatch.
+struct CollectivePlan final : kernel::KernelConfig {
+  CollectiveReorder order;
+  bool probed = false;
+  double max_abs_error = 0;
+  std::optional<double> measured_savings_ns;
 };
 
 /**
@@ -215,6 +236,7 @@ public:
    * Get the best COMET candidate found.
    */
   COMETCandidate const *get_best_comet_candidate() const;
+  int pattern_count() const { return patterns_detected_; }
 
 private:
   COMETSearchConfig comet_config_;
