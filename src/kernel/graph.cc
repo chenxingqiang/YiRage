@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <stdexcept>
 
 namespace yirage {
 namespace kernel {
@@ -199,7 +200,7 @@ void from_json(json const &j, Graph &g) {
         }
       }
     }
-    assert(false);
+    throw std::invalid_argument("Missing graph input tensor GUID");
   };
 
   for (json const &jop : j) {
@@ -387,6 +388,22 @@ void from_json(json const &j, Graph &g) {
       jop.at("output_tensors")[0].at("guid").get_to(guidO);
       DTensor const &output = g.transpose01(get_tensor_from_guid(guid));
       guid_mapping[output.guid] = guidO;
+      break;
+    }
+    case type::KNOperatorType::KN_P2P_EXCHANGE_OP: {
+      auto const &route = jop.at("source_by_destination");
+      if (!route.is_array() || route.size() != g.gpu_dim.x)
+        throw std::invalid_argument("P2P route must cover the graph mesh");
+      std::vector<int> sources;
+      for (auto const &rank : route) {
+        if (!rank.is_number_integer() || rank.get<uint64_t>() >= g.gpu_dim.x)
+          throw std::invalid_argument("Invalid P2P source rank");
+        sources.push_back(rank.get<int>());
+      }
+      auto guid = jop.at("input_tensors").at(0).at("guid").get<size_t>();
+      auto guid_out = jop.at("output_tensors").at(0).at("guid").get<size_t>();
+      auto output = g.p2p_exchange(get_tensor_from_guid(guid), sources);
+      guid_mapping[output.guid] = guid_out;
       break;
     }
     case type::KNOperatorType::KN_CONV2D_OP: {

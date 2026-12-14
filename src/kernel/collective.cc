@@ -22,10 +22,28 @@
 #include <cassert>
 #include <climits>
 #include <iostream>
+#include <stdexcept>
 
 namespace yirage {
 namespace kernel {
 namespace {
+bool valid_exchange(Graph const &graph, DTensor const &input,
+                    std::vector<int> const &sources) {
+  auto mesh = graph.gpu_dim;
+  if (!mesh.x || mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 ||
+      mesh.z != 1 || sources.size() != mesh.x || !input.owner_op ||
+      input.owner_op->kgraph != &graph)
+    return false;
+  bool seen[config::MAX_NUM_DEVICES]{};
+  for (int source : sources) {
+    if (source < 0 || static_cast<size_t>(source) >= sources.size() ||
+        seen[source])
+      return false;
+    seen[source] = true;
+  }
+  return true;
+}
+
 bool valid_collective(DTensor const &x, int ranks, int param,
                       type::KNOperatorType op) {
   if (ranks < 1 || ranks > config::MAX_NUM_DEVICES || param < 0 ||
@@ -44,7 +62,8 @@ bool valid_collective(DTensor const &x, int ranks, int param,
 }
 
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
-bool fingerprint_collective(KNOperator const &op, int ranks, int param) {
+bool fingerprint_collective(KNOperator const &op, int ranks, int param,
+                            std::vector<int> const *sources = nullptr) {
   auto mesh = op.kgraph->gpu_dim;
   if (op.kgraph->disable_fingerprint || mesh.x != ranks || mesh.y != 1 ||
       mesh.z != 1 || op.input_tensors.size() != 1 ||
@@ -52,8 +71,13 @@ bool fingerprint_collective(KNOperator const &op, int ranks, int param) {
     return false;
   auto const &x = op.input_tensors[0];
   auto const &y = op.output_tensors[0];
-  if (!valid_collective(x, ranks, param, op.op_type) ||
-      !separate_fingerprint_buffers(x, y) || x.layout != y.layout)
+  if (op.op_type == type::KN_P2P_EXCHANGE_OP) {
+    if (!sources || !valid_exchange(*op.kgraph, x, *sources))
+      return false;
+  } else if (sources || !valid_collective(x, ranks, param, op.op_type)) {
+    return false;
+  }
+  if (!separate_fingerprint_buffers(x, y) || x.layout != y.layout)
     return false;
 
   CollectiveFingerprint spec{};
@@ -69,15 +93,18 @@ bool fingerprint_collective(KNOperator const &op, int ranks, int param) {
       expected /= ranks;
     if (y.dim[d] != expected)
       return false;
-    if (d >= param && spec.op != type::KN_BROADCAST_OP)
+    if (d >= param && (spec.op == type::KN_ALLGATHER_OP ||
+                       spec.op == type::KN_REDUCE_SCATTER_OP))
       spec.width *= spec.op == type::KN_ALLGATHER_OP ? x.dim[d] : y.dim[d];
   }
   auto *manager = DeviceMemoryManager::get_instance();
   for (int r = 0; r < ranks; ++r) {
     char *base = manager->fp_base_ptr[r];
-    if (!base)
+    char *source = sources ? manager->fp_base_ptr[(*sources)[r]] : base;
+    if (!base || !source)
       return false;
-    spec.inputs[r] = reinterpret_cast<type::FPType const *>(base + x.fp_offset);
+    spec.inputs[r] =
+        reinterpret_cast<type::FPType const *>(source + x.fp_offset);
     spec.outputs[r] = reinterpret_cast<type::FPType *>(base + y.fp_offset);
   }
   size_t count = y.num_elements();
@@ -288,6 +315,59 @@ bool KNBroadcastOp::fingerprint(void) {
 #elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNBroadcastOp::fingerprint(void) { return true; }
 #endif
+
+DTensor Graph::p2p_exchange(DTensor const &input,
+                            std::vector<int> const &sources) {
+  auto *op = create_p2p_exchange_op(input, sources);
+  if (!op)
+    throw std::invalid_argument(
+        "P2P exchange requires a local tensor and a permutation of the mesh");
+  operators.push_back(op);
+  return op->output_tensors[0];
+}
+
+KNOperator *Graph::create_p2p_exchange_op(DTensor const &input,
+                                          std::vector<int> const &sources) {
+  if (!valid_exchange(*this, input, sources) || !can_allocate(input))
+    return nullptr;
+  return new KNP2PExchangeOp(this, input, sources);
+}
+
+KNP2PExchangeOp::KNP2PExchangeOp(Graph *graph, DTensor const &input,
+                                 std::vector<int> const &sources)
+    : KNOperator(graph, type::KN_P2P_EXCHANGE_OP, input),
+      source_by_destination(sources) {
+  DTensor output = input;
+  output.owner_op = this;
+  output.owner_ts_idx = 0;
+  output.guid = DTensor::next_guid++;
+  kgraph->allocate(output);
+  output_tensors.push_back(output);
+}
+
+KNP2PExchangeOp::~KNP2PExchangeOp() { kgraph->free(output_tensors[0]); }
+
+KNP2PExchangeOp::operator json() const {
+  return json{{"op_type", op_type},
+              {"input_tensors", input_tensors},
+              {"output_tensors", output_tensors},
+              {"source_by_destination", source_by_destination}};
+}
+
+size_t KNP2PExchangeOp::get_owner_independent_hash() const {
+  size_t seed = KNOperator::get_owner_independent_hash();
+  hash_combine(seed, source_by_destination);
+  return seed;
+}
+
+bool KNP2PExchangeOp::fingerprint() {
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+  return fingerprint_collective(*this, kgraph->gpu_dim.x, 0,
+                                &source_by_destination);
+#else
+  return false;
+#endif
+}
 
 // =============================================================================
 // P2P Send Implementation

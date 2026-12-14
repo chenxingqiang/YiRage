@@ -207,6 +207,43 @@ jobs:
             broadcast->output_tensors[0].fp_offset = local.fp_offset;
             assert(!broadcast->fingerprint());
             broadcast->output_tensors[0].fp_offset = copy.fp_offset;
+            // Destination order is intentionally different from its inverse.
+            assert(!mesh.create_p2p_exchange_op(local, {2, 0}));
+            assert(!mesh.create_p2p_exchange_op(local, {2, 0, 0}));
+            assert(!mesh.create_p2p_exchange_op(local, {2, 0, 3}));
+            assert(!mesh.create_p2p_exchange_op(local, {-1, 0, 1}));
+            assert(!mesh.create_p2p_exchange_op(x, {2, 0, 1}));
+            auto rotated = mesh.p2p_exchange(local, {2, 0, 1});
+            auto *exchange = mesh.operators.back();
+            auto restored = mesh.p2p_exchange(rotated, {1, 2, 0});
+            auto *inverse = mesh.operators.back();
+            assert(exchange->get_owner_independent_hash() !=
+                   inverse->get_owner_independent_hash());
+            auto encoded = json(*exchange);
+            assert(encoded.at("op_type") == "kn_p2p_exchange_op");
+            assert(encoded.at("source_by_destination") == json({2, 0, 1}));
+            for (int r = 0; r < 3; ++r) {
+              std::fill_n(ptr(rotated, r), 8, 65535);
+              std::fill_n(ptr(restored, r), 8, 65535);
+            }
+            assert(exchange->fingerprint() && inverse->fingerprint());
+            for (int r = 0; r < 3; ++r)
+              for (int i = 0; i < 8; ++i) {
+                assert(ptr(rotated, r)[i] == (r + 2) % 3 * 8 + i);
+                assert(ptr(restored, r)[i] == r * 8 + i);
+              }
+            // A complete residue period must not make all rank inputs identical.
+            auto period = mesh.new_input({167, 83}, {83, 1}, type::DT_FLOAT16,
+                                         layout::DmemRowMajor);
+            assert(mesh.operators.back()->fingerprint());
+            auto period_copy = mesh.p2p_exchange(period, {1, 0, 2});
+            assert(mesh.operators.back()->fingerprint());
+            assert(ptr(period, 0)[0] != ptr(period, 1)[0]);
+            for (int i = 0; i < 13861; ++i) {
+              assert(ptr(period_copy, 0)[i] == ptr(period, 1)[i]);
+              assert(ptr(period_copy, 1)[i] == ptr(period, 0)[i]);
+              assert(ptr(period_copy, 2)[i] == ptr(period, 2)[i]);
+            }
             mesh.p2p_send(local, 1);
             assert(!mesh.operators.back()->fingerprint());
             mesh.p2p_recv({2, 2, 2}, type::DT_FLOAT16, 1);

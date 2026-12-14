@@ -101,11 +101,12 @@ bool KNInputOp::fingerprint(void) {
       !dmm->ensure_fingerprint_ranks(kgraph->gpu_dim.x))
     return false;
 #endif
-  type::FPType value = 0;
+  size_t count = output_tensors[0].num_elements();
   for (int device_id = 0; device_id < kgraph->gpu_dim.x; ++device_id) {
+    auto value = fingerprint_rank_seed(count, device_id);
     type::FPType *fp_ptr = reinterpret_cast<type::FPType *>(
         dmm->fp_base_ptr[device_id] + output_tensors[0].fp_offset);
-    for (size_t i = 0; i < output_tensors[0].num_elements(); ++i) {
+    for (size_t i = 0; i < count; ++i) {
       fp_ptr[i] = value;
       value = (value + 1) % config::FP_PQ;
     }
