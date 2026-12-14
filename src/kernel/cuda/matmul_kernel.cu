@@ -71,55 +71,20 @@ __global__ void compute_matmul_fingerprint(yirage::type::FPType *A_ptr,
         yirage::type::FPType z = utils::compute_mul_fingerprint(x, y);
         result = utils::compute_add_fingerprint(result, z);
       }
-      if (threadIdx.x == 0 && blockIdx.x == 0 && blockIdx.y == 0) {
-        // printf("C[%d] = %d\n",
-        //        b * mn + threadIdx.x + blockIdx.x * blockDim.x,
-        //        result);
-      }
       C_ptr[b * mn + threadIdx.x + blockIdx.x * blockDim.x] = result;
     }
   }
 }
 
-bool KNMatmulOp::fingerprint(void) {
-  // Currently assert a single GPU
-  assert(kgraph->gpu_dim.y == 1);
-  assert(kgraph->gpu_dim.z == 1);
-
-  int num_dims = input_tensors[0].num_dims;
-  int row_A = input_tensors[0].dim[num_dims - 2];
-  int column_A = input_tensors[0].dim[num_dims - 1];
-  int row_B = input_tensors[1].dim[num_dims - 2];
-  int column_B = input_tensors[1].dim[num_dims - 1];
-  int row_C = output_tensors[0].dim[num_dims - 2];
-  int column_C = output_tensors[0].dim[num_dims - 1];
-  assert(column_A == row_B);
-  assert(row_C == row_A);
-  assert(column_C == column_B);
-  int num_batches = 1;
-  for (int i = 0; i < num_dims - 2; i++) {
-    num_batches *= input_tensors[0].dim[i];
-  }
-  int const num_threads_per_blk = 1024;
-  int num_blocks =
-      (row_C * column_C + num_threads_per_blk - 1) / num_threads_per_blk;
-  yirage::kernel::DeviceMemoryManager *dmm =
-      yirage::kernel::DeviceMemoryManager::get_instance();
-  // Use GPU dmm->gpu_id for computing fingerprint
-  checkCUDA(cudaSetDevice(dmm->gpu_id));
-
-  for (int gpu_id = 0; gpu_id < kgraph->gpu_dim.x; gpu_id++) {
-    yirage::type::FPType *A_fp_ptr = reinterpret_cast<yirage::type::FPType *>(
-        dmm->fp_base_ptr[gpu_id] + input_tensors[0].fp_offset);
-    yirage::type::FPType *B_fp_ptr = reinterpret_cast<yirage::type::FPType *>(
-        dmm->fp_base_ptr[gpu_id] + input_tensors[1].fp_offset);
-    yirage::type::FPType *C_fp_ptr = reinterpret_cast<yirage::type::FPType *>(
-        dmm->fp_base_ptr[gpu_id] + output_tensors[0].fp_offset);
-    compute_matmul_fingerprint<<<num_blocks, num_threads_per_blk>>>(
-        A_fp_ptr, B_fp_ptr, C_fp_ptr, num_batches, row_C, column_C, row_B);
-    checkCUDA(cudaDeviceSynchronize());
-  }
-  return true;
+bool launch_matmul_fingerprint(FPType *a, FPType *b, FPType *c, int batches,
+                               int m, int n, int k, int device) {
+  if (cudaSetDevice(device) != cudaSuccess)
+    return false;
+  constexpr int threads = 256;
+  int blocks = (m * n + threads - 1) / threads;
+  compute_matmul_fingerprint<<<blocks, threads>>>(a, b, c, batches, m, n, k);
+  return cudaGetLastError() == cudaSuccess &&
+         cudaDeviceSynchronize() == cudaSuccess;
 }
 #endif // YIRAGE_FINGERPRINT_USE_CUDA
 

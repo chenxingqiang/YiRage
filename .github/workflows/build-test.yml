@@ -96,6 +96,7 @@ jobs:
           cat > "$RUNNER_TEMP/regions.cc" <<'CPP'
           #include "kernel/device_memory_manager.h"
           #include "kernel/graph.h"
+          #include "search/verification/probabilistic_verifier.h"
           #include <algorithm>
           #include <cassert>
           using namespace yirage;
@@ -248,15 +249,85 @@ jobs:
             assert(!mesh.operators.back()->fingerprint());
             mesh.p2p_recv({2, 2, 2}, type::DT_FLOAT16, 1);
             assert(!mesh.operators.back()->fingerprint());
+
+            // One shared 2-D weight must serve both batches at every rank.
+            kernel::Graph batched({3, 1, 1});
+            auto lhs = batched.new_input({2, 3, 4}, {12, 4, 1}, type::DT_FLOAT16,
+                                         layout::DmemRowMajor);
+            auto rhs = batched.new_input({4, 2}, {2, 1}, type::DT_FLOAT16,
+                                         layout::DmemRowMajor);
+            auto product = batched.matmul(lhs, rhs);
+            assert(product.num_dims == 3 && product.dim[0] == 2 &&
+                   product.dim[1] == 3 && product.dim[2] == 2);
+            for (auto *op : batched.operators)
+              assert(op->fingerprint());
+            for (int r = 0; r < 3; ++r)
+              for (int i = 0; i < 12; ++i) {
+                int expected = 0;
+                for (int k = 0; k < 4; ++k)
+                  expected += (24 * r + 4 * (i / 2) + k) * (8 * r + 2 * k + i % 2);
+                assert(ptr(product, r)[i] == expected % 13861);
+              }
+            auto *mm = batched.operators.back();
+            mm->output_tensors[0].dim[1]--;
+            assert(!mm->fingerprint());
+            mm->output_tensors[0].dim[1]++;
+            mm->output_tensors[0].fp_offset = rhs.fp_offset;
+            assert(!mm->fingerprint());
+            mm->output_tensors[0].fp_offset = product.fp_offset;
+
+            // The outer prefix advances the weight, the inner batch reuses it.
+            kernel::Graph prefix;
+            auto x4 = prefix.new_input({2, 3, 2, 4}, {24, 8, 4, 1},
+                                       type::DT_FLOAT16, layout::DmemRowMajor);
+            auto w3 = prefix.new_input({2, 4, 2}, {8, 2, 1}, type::DT_FLOAT16,
+                                       layout::DmemRowMajor);
+            auto y4 = prefix.matmul(x4, w3);
+            for (auto *op : prefix.operators)
+              assert(op->fingerprint());
+            for (int i = 0; i < 24; ++i) {
+              int expected = 0;
+              for (int k = 0; k < 4; ++k)
+                expected += (4 * (i / 2) + k) * (8 * (i / 12) + 2 * k + i % 2);
+              assert(ptr(y4)[i] == expected);
+            }
+
+            // Only move communication along M with rank-invariant weights.
+            auto build = [](kernel::Graph &graph, bool gather, bool moved, bool shared) {
+              int rows = gather ? 2 : 6;
+              auto a = graph.new_input({2, rows, 4}, {size_t(rows * 4), 4, 1},
+                                       type::DT_FLOAT16, layout::DmemRowMajor);
+              auto w = graph.new_input({4, 5}, {5, 1}, type::DT_FLOAT16,
+                                       layout::DmemRowMajor);
+              if (shared)
+                w = graph.broadcast(w, 3, 2);
+              if (gather)
+                return moved ? graph.all_gather(graph.matmul(a, w), 3, 1)
+                             : graph.matmul(graph.all_gather(a, 3, 1), w);
+              return moved ? graph.matmul(graph.reduce_scatter(a, 3, 1), w)
+                           : graph.reduce_scatter(graph.matmul(a, w), 3, 1);
+            };
+            for (bool gather : {false, true})
+              for (bool shared : {false, true}) {
+                kernel::Graph reference({3, 1, 1}), candidate({3, 1, 1});
+                reference.mark_output(build(reference, gather, false, shared));
+                build(candidate, gather, true, shared);
+                search::ProbabilisticVerifier verifier(reference);
+                assert(verifier.verify(candidate).is_valid() == shared);
+              }
           }
           CPP
-          g++ -std=c++17 -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude \
-            -Ideps/cutlass/include -Ibuild/_deps/yirage_cutlass-src/include \
-            -Ideps/json/include -Ibuild/_deps/nlohmann_json-src/include \
-            -ffunction-sections -fdata-sections -Wl,--gc-sections \
-            src/kernel/{input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d,collective}.cc \
+          flags=(-std=c++17 -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude -I"$Z3_INCLUDE_PATH"
+                 -Ideps/cutlass/include -Ibuild/_deps/yirage_cutlass-src/include
+                 -Ideps/json/include -Ibuild/_deps/nlohmann_json-src/include
+                 -ffunction-sections -fdata-sections)
+          # Compile MatMul as in Release while keeping assertions in the test driver.
+          g++ "${flags[@]}" -DNDEBUG -c src/kernel/matmul.cc -o "$RUNNER_TEMP/matmul.o"
+          g++ "${flags[@]}" -Wl,--gc-sections "$RUNNER_TEMP/matmul.o" \
+            src/kernel/{input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d,collective,output}.cc \
+            src/search/verification/{probabilistic_verifier,output_match}.cc \
             src/base/{data_type,layout}.cc src/utils/json_utils.cc \
-            "$RUNNER_TEMP/regions.cc" -o "$RUNNER_TEMP/regions"
+            "$RUNNER_TEMP/regions.cc" "$Z3_LIB_PATH" -o "$RUNNER_TEMP/regions"
           "$RUNNER_TEMP/regions"
 
       - name: Test YiRage Import

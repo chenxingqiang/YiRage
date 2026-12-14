@@ -31,7 +31,8 @@ namespace {
 bool kn_matmul_output_shape(DTensor const &A, DTensor const &B, DTensor &C) {
   int const nd_a = A.num_dims;
   int const nd_b = B.num_dims;
-  if (nd_a < 2 || nd_b < 2) {
+  if (nd_a < 2 || nd_b < 2 || nd_a > config::MAX_TENSOR_DIMS ||
+      nd_b > config::MAX_TENSOR_DIMS) {
     return false;
   }
   if (A.dim[nd_a - 1] != B.dim[nd_b - 2]) {
@@ -111,7 +112,8 @@ KNOperator *Graph::create_matmul_op(DTensor const &A, DTensor const &B) {
 KNMatmulOp::KNMatmulOp(Graph *_kgraph, DTensor const &A, DTensor const &B)
     : KNOperator(_kgraph, yirage::type::KN_MATMUL_OP, A, B) {
   DTensor C;
-  assert(kn_matmul_output_shape(A, B, C));
+  if (!kn_matmul_output_shape(A, B, C))
+    throw std::invalid_argument("Invalid MatMul operand shapes");
   // Currently only support row-major output
   // to be consistent with cutlass
   C.layout = yirage::layout::DmemRowMajor;
@@ -143,41 +145,62 @@ void from_json(json const &j, KNMatmulOp &op) {
 }
 
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
+    defined(YIRAGE_FINGERPRINT_USE_CUDA) ||                                    \
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNMatmulOp::fingerprint(void) {
-  DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
-
-  // Safety check: ensure fp_offset is valid for all tensors
-  if (input_tensors[0].fp_offset < 0 || input_tensors[1].fp_offset < 0 ||
-      output_tensors[0].fp_offset < 0) {
-    std::cerr << "[ERROR] KNMatmulOp::fingerprint: Invalid fp_offset detected "
-              << "(A=" << input_tensors[0].fp_offset
-              << ", B=" << input_tensors[1].fp_offset
-              << ", C=" << output_tensors[0].fp_offset << ")" << std::endl;
+  auto mesh = kgraph->gpu_dim;
+  if (kgraph->disable_fingerprint || input_tensors.size() != 2 ||
+      output_tensors.size() != 1 || !mesh.x ||
+      mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 || mesh.z != 1)
     return false;
-  }
+  auto const &a = input_tensors[0];
+  auto const &b = input_tensors[1];
+  auto const &c = output_tensors[0];
+  DTensor expected;
+  if (!kn_matmul_output_shape(a, b, expected) ||
+      c.num_dims != expected.num_dims)
+    return false;
+  for (int d = 0; d < c.num_dims; ++d)
+    if (c.dim[d] != expected.dim[d])
+      return false;
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+  if (!disjoint_fingerprint_storage(a, c) ||
+      !disjoint_fingerprint_storage(b, c))
+    return false;
+#else
+  if (a.fp_offset < 0 || b.fp_offset < 0 || c.fp_offset < 0)
+    return false;
+#endif
 
-  int B = 1;
-  for (int i = 0; i < input_tensors[0].num_dims - 2; ++i) {
-    B *= input_tensors[0].dim[i];
+  // Only shared prefix dimensions advance the RHS. Fold an extra LHS
+  // dimension into M so all its rows use the same weight matrix.
+  int batches = 1;
+  for (int d = 0; d < b.num_dims - 2; ++d)
+    batches *= b.dim[d];
+  int m = a.dim[a.num_dims - 2];
+  if (a.num_dims == b.num_dims + 1)
+    m *= a.dim[a.num_dims - 3];
+  int n = b.dim[b.num_dims - 1];
+  int k = a.dim[a.num_dims - 1];
+  auto *manager = DeviceMemoryManager::get_instance();
+  for (unsigned rank = 0; rank < mesh.x; ++rank) {
+    char *base = manager->fp_base_ptr[rank];
+    if (!base)
+      return false;
+    auto *lhs = reinterpret_cast<type::FPType *>(base + a.fp_offset);
+    auto *rhs = reinterpret_cast<type::FPType *>(base + b.fp_offset);
+    auto *out = reinterpret_cast<type::FPType *>(base + c.fp_offset);
+#ifdef YIRAGE_FINGERPRINT_USE_CUDA
+    if (!launch_matmul_fingerprint(lhs, rhs, out, batches, m, n, k,
+                                   manager->gpu_id))
+      return false;
+#else
+    utils::compute_matmul_fingerprint(lhs, rhs, out, batches, m, n, k);
+#endif
   }
-  int M = input_tensors[0].dim[input_tensors[0].num_dims - 2];
-  int N = input_tensors[1].dim[input_tensors[1].num_dims - 1];
-  int K = input_tensors[0].dim[input_tensors[0].num_dims - 1];
-
-  for (int device_id = 0; device_id < kgraph->gpu_dim.x; ++device_id) {
-    type::FPType *A_ptr = reinterpret_cast<type::FPType *>(
-        dmm->fp_base_ptr[device_id] + input_tensors[0].fp_offset);
-    type::FPType *B_ptr = reinterpret_cast<type::FPType *>(
-        dmm->fp_base_ptr[device_id] + input_tensors[1].fp_offset);
-    type::FPType *C_ptr = reinterpret_cast<type::FPType *>(
-        dmm->fp_base_ptr[device_id] + output_tensors[0].fp_offset);
-    utils::compute_matmul_fingerprint(A_ptr, B_ptr, C_ptr, B, M, N, K);
-  }
-
   return true;
 }
-#endif // YIRAGE_FINGERPRINT_USE_CPU || YIRAGE_FINGERPRINT_USE_ASCEND
+#endif
 
 } // namespace kernel
 } // namespace yirage
