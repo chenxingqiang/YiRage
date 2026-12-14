@@ -21,10 +21,45 @@
 #pragma once
 
 #include "kernel/cpu/cpu_kernel_config.h"
+#include <optional>
 
 namespace yirage {
+namespace search {
+struct COMETSearchConfig;
+}
 namespace kernel {
+class Graph;
 namespace cpu {
+
+// Single-process FP32 execution for dense row collectives. Graph lowering
+// preserves the supplied order. Config lowering accepts selected CPU plans.
+// Neither overload retains pointers into the graph.
+class RowCollectiveProgram {
+public:
+  static std::optional<RowCollectiveProgram> lower(Graph const &graph);
+  static std::optional<RowCollectiveProgram> lower(KernelConfig const &config);
+
+  // Probe both orders on this CPU without retaining the input buffers.
+  // Return the original order when the candidate fails the search policy.
+  static std::optional<RowCollectiveProgram>
+  optimize(Graph const &graph, search::COMETSearchConfig const &policy,
+           std::vector<float> const &inputs, std::vector<float> const &weights);
+  bool reordered() const { return selected_rewrite; }
+
+  // Rank-major [R,B,M,K] and [R,K,N]. Only the broadcast root supplies W.
+  std::vector<float> execute(std::vector<float> const &inputs,
+                             std::vector<float> const &weights) const;
+
+private:
+  RowCollectiveProgram() = default;
+  int ranks, root, batches, rows, k, n;
+  bool gather, matmul_first;
+  bool selected_rewrite = false;
+  bool accepts(size_t input_count, size_t weight_count) const {
+    return input_count == size_t(ranks) * batches * rows * k &&
+           weight_count == size_t(ranks) * k * n;
+  }
+};
 
 // =============================================================================
 // GEMM Operations

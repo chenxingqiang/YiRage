@@ -97,6 +97,9 @@ jobs:
           #include "kernel/device_memory_manager.h"
           #include "kernel/graph.h"
           #include "kernel/collective.h"
+          #include "kernel/cpu/cpu_kernel.h"
+          #include <iostream>
+          #include <random>
           #include "search/comet/compound_search.h"
           #include "search/comet/backend_comet_config.h"
           #include <limits>
@@ -105,6 +108,77 @@ jobs:
           #include <algorithm>
           #include <cassert>
           using namespace yirage;
+          using Program = kernel::cpu::RowCollectiveProgram;
+
+          void check_cpu_rows() {
+            int cases = 0, changed = 0;
+            size_t elements = 0;
+            double largest = 0;
+            std::mt19937 rng(20261214);
+            std::uniform_real_distribution<float> dist(-1.0, 1.0);
+            auto check = [&](int r, int b, int root, bool gather, int k, int n) {
+              int m = gather ? 2 : 2 * r, o = gather ? 2 * r : 2;
+              std::vector<float> x(r * b * m * k), w(r * k * n);
+              for (auto &v : x)
+                v = dist(rng);
+              for (auto &v : w)
+                v = dist(rng);
+              auto program = [&] {
+                kernel::Graph g({unsigned(r), 1, 1});
+                auto a = b == 1 ? g.new_input({m, k}, {size_t(k), 1}, type::DT_FLOAT32,
+                                              layout::DmemRowMajor)
+                                : g.new_input({b, m, k}, {size_t(m * k), size_t(k), 1},
+                                              type::DT_FLOAT32, layout::DmemRowMajor);
+                auto weight =
+                    g.broadcast(g.new_input({k, n}, {size_t(n), 1}, type::DT_FLOAT32,
+                                            layout::DmemRowMajor),
+                                r, root);
+                g.mark_output(
+                    gather ? g.matmul(g.all_gather(a, r, b == 1 ? 0 : 1), weight)
+                           : g.reduce_scatter(g.matmul(a, weight), r, b == 1 ? 0 : 1));
+                search::COMETSearchConfig cfg;
+                cfg.num_devices = r;
+                cfg.allow_sum_reassociation = true;
+                cfg.reorder_atol = 2e-5;
+                return Program::optimize(g, cfg, x, w);
+              }();
+              assert(program);
+              cases++;
+              changed += program->reordered();
+              auto res = program->execute(x, w);
+              assert(res.size() == size_t(r * b * o * n));
+              assert(res == program->execute(x, w));
+              for (int dst = 0; dst < r; dst++)
+                for (int batch = 0; batch < b; batch++)
+                  for (int row = 0; row < o; row++)
+                    for (int col = 0; col < n; col++) {
+                      double gold = 0;
+                      for (int s = 0; s < (gather ? 1 : r); s++)
+                        for (int q = 0; q < k; q++) {
+                          int source = gather ? row / m : s;
+                          int local = gather ? row % m : dst * o + row;
+                          gold += double(x[((source * b + batch) * m + local) * k + q]) *
+                                  w[(root * k + q) * n + col];
+                        }
+                      double error =
+                          std::abs(gold - res[((dst * b + batch) * o + row) * n + col]);
+                      assert(error < 2e-5);
+                      largest = std::max(largest, error);
+                      elements++;
+                    }
+            };
+            for (int r : {2, 3, 4, 5})
+              for (int b : {1, 3})
+                for (int root : {0, r - 1})
+                  for (bool gather : {false, true})
+                    for (int k : {1, 7, 67})
+                      for (int n : {1, 5, 17, 65})
+                        check(r, b, root, gather, k, n);
+            assert(cases == 384 && elements == 287232 && changed && changed < cases);
+            std::cout << cases << " cases, " << changed << " changed, " << elements
+                      << " elements, max absolute error " << largest << std::endl;
+          }
+
           int main() {
             kernel::Graph g;
             auto x = g.new_input({2, 6, 3}, {18, 3, 1}, type::DT_FLOAT16,
@@ -400,32 +474,19 @@ jobs:
             assert(strategy.initialize(automatic));
             assert(!strategy.optimize(gather_ref));
             automatic.min_reorder_savings_ns = 0;
-            // Evaluate the two actual FP32 orders for this row-partitioned graph.
-            auto probe = [](kernel::Graph const &graph) {
-              bool sum_first = graph.operators[3]->op_type == type::KN_REDUCE_SCATTER_OP;
+            check_cpu_rows();
+            assert(!Program::lower(gather_ref)); // FP16 is unsupported.
+            assert(!Program::lower(*selected));
+            std::vector<float> inputs(3 * 2 * 6 * 4), weights(3 * 4 * 5, -99);
+            for (size_t i = 0; i < inputs.size(); ++i)
+              inputs[i] = (i + 1) / 13.0f;
+            for (int i = 0; i < 20; ++i)
+              weights[40 + i] = (i + 1) / 7.0f;
+            auto probe = [&](kernel::Graph const &graph) {
+              auto program = Program::lower(graph);
+              assert(program);
               search::ReorderSample sample;
-              for (int dst = 0; dst < 3; ++dst)
-                for (int b = 0; b < 2; ++b)
-                  for (int m = 0; m < 2; ++m)
-                    for (int n = 0; n < 5; ++n) {
-                      auto x = [&](int r, int k) {
-                        return (1 + 48 * r + 24 * b + 8 * dst + 4 * m + k) / 13.0f;
-                      };
-                      auto w = [&](int k) { return (5 * k + n + 1) / 7.0f; };
-                      float value = 0;
-                      if (sum_first) {
-                        for (int k = 0; k < 4; ++k)
-                          value += (x(0, k) + x(1, k) + x(2, k)) * w(k);
-                      } else {
-                        for (int r = 0; r < 3; ++r) {
-                          float partial = 0;
-                          for (int k = 0; k < 4; ++k)
-                            partial += x(r, k) * w(k);
-                          value += partial;
-                        }
-                      }
-                      sample.values.push_back(value);
-                    }
+              sample.values = program->execute(inputs, weights);
               return sample;
             };
             automatic.reorder_probe = probe;
@@ -443,6 +504,82 @@ jobs:
             assert(enhanced.initialize(automatic));
             auto wrapped = enhanced.optimize(sum_ref);
             assert(dynamic_cast<search::CollectivePlan *>(wrapped.get()));
+            auto executable = Program::lower(*wrapped);
+            assert(executable && executable->reordered());
+            dynamic_cast<search::CollectivePlan &>(*wrapped).probed = false;
+            assert(!Program::lower(*wrapped));
+            wrapped.reset();
+            auto values = executable->execute(inputs, weights);
+            assert(values.size() == 60);
+            for (int dst = 0; dst < 3; ++dst)
+              for (int b = 0; b < 2; ++b)
+                for (int m = 0; m < 2; ++m)
+                  for (int n = 0; n < 5; ++n) {
+                    double expected = 0;
+                    for (int r = 0; r < 3; ++r)
+                      for (int k = 0; k < 4; ++k)
+                        expected += double(inputs[r*48 + b*24 + dst*8 + m*4 + k]) *
+                                    weights[40 + 5*k + n];
+                    assert(std::abs(values[dst*20 + b*10 + 5*m + n] - expected) < 1e-4);
+                  }
+            bool rejected_size = false;
+            try { executable->execute(inputs, {}); }
+            catch (std::invalid_argument const &) { rejected_size = true; }
+            assert(rejected_size);
+
+            search::COMETSearchConfig policy;
+            policy.num_devices = 3;
+            auto pick = [&] { return Program::optimize(sum_ref, policy, inputs, weights); };
+            auto baseline = probe(sum_ref).values;
+            auto unchanged = pick();
+            assert(unchanged && !unchanged->reordered());
+            assert(unchanged->execute(inputs, weights) == baseline);
+            policy.allow_sum_reassociation = true;
+            assert(!pick().value().reordered()); // Exact comparison.
+            policy.reorder_rtol = 1e-5;
+            auto changed = pick();
+            assert(changed && changed->reordered());
+            assert(changed->execute(inputs, weights) == values);
+            policy.min_reorder_savings_ns = 1e6;
+            assert(!pick().value().reordered());
+            policy.min_reorder_savings_ns = 0;
+            assert(!Program::optimize(sum_ref, automatic, inputs, weights));
+            assert(!Program::optimize(sum_ref, policy, {}, weights));
+            assert(!Program::lower(*owned)); // Non-CPU plan.
+
+            kernel::Graph fp32_gather({3, 1, 1});
+            fp32_gather.mark_output(build(fp32_gather, true, false, true, 2,
+                                          type::DT_FLOAT32));
+            search::COMETSearchStrategy host(type::BT_CPU);
+            assert(host.initialize(policy));
+            auto choice = host.optimize(fp32_gather);
+            assert(choice);
+            auto original = Program::lower(fp32_gather);
+            auto lowered = Program::lower(*choice);
+            assert(original && lowered);
+            std::vector<float> gx(48), gw(24, -99);
+            for (int i = 0; i < 48; ++i)
+              gx[i] = i + 1;
+            std::fill(gw.begin() + 16, gw.end(), 1);
+            auto gathered_values = lowered->execute(gx, gw);
+            assert(gathered_values == original->execute(gx, gw));
+            assert(gathered_values.size() == 72);
+            for (int i = 0; i < 72; ++i) {
+              int row = (i / 2) % 6;
+              int offset = 16 * (row / 2) + 8 * ((i / 12) % 2) + 4 * (row % 2);
+              assert(gathered_values[i] == 4 * offset + 10);
+            }
+            auto gathered = Program::optimize(fp32_gather, policy, gx, gw);
+            assert(gathered && gathered->reordered());
+            assert(gathered->execute(gx, gw) == gathered_values);
+            auto &cpu_plan = dynamic_cast<search::CollectivePlan &>(*choice);
+            assert(!host.search_collective_reorder(*cpu_plan.order.graph).graph);
+            cpu_plan.order.status = Status::VerificationFailed;
+            assert(!Program::lower(cpu_plan));
+            auto *bc = dynamic_cast<kernel::KNBroadcastOp *>(fp32_gather.operators[2]);
+            bc->source_rank = 3;
+            assert(!Program::lower(fp32_gather));
+            bc->source_rank = 2;
             assert(enhanced.initialize(search::SearchConfig{}));
             assert(!enhanced.optimize(sum_ref));
             // Timing policy inputs only. These bounds are not measurements.
@@ -484,13 +621,15 @@ jobs:
             assert(!strategy.optimize(sum_ref));
           }
           CPP
-          flags=(-std=c++17 -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude -I"$Z3_INCLUDE_PATH"
+          flags=(-std=c++17 -DYIRAGE_BACKEND_CPU_ENABLED -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude -I"$Z3_INCLUDE_PATH"
                  -Ideps/cutlass/include -Ibuild/_deps/yirage_cutlass-src/include
                  -Ideps/json/include -Ibuild/_deps/nlohmann_json-src/include
                  -ffunction-sections -fdata-sections)
           # Compile MatMul as in Release while keeping assertions in the test driver.
           g++ "${flags[@]}" -DNDEBUG -c src/kernel/matmul.cc -o "$RUNNER_TEMP/matmul.o"
-          g++ "${flags[@]}" -Wl,--gc-sections "$RUNNER_TEMP/matmul.o" \
+          # Exercise native SIMD with partial tiles on the runner.
+          g++ "${flags[@]}" -O2 -march=native -c src/kernel/cpu/matmul_kernel.cc -o "$RUNNER_TEMP/cpu_gemm.o"
+          g++ "${flags[@]}" -Wl,--gc-sections "$RUNNER_TEMP/matmul.o" "$RUNNER_TEMP/cpu_gemm.o" src/kernel/cpu/cpu_optimizer.cc \
             src/kernel/{compound_graph,input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d,collective,output}.cc \
             src/search/comet/{compound_search,backend_comet_config}.cc \
             src/search/verification/{probabilistic_verifier,output_match}.cc \

@@ -15,6 +15,9 @@
 
 #include "search/comet/compound_search.h"
 #include "kernel/collective.h"
+#ifdef YIRAGE_BACKEND_CPU_ENABLED
+#include "kernel/cpu/cpu_kernel.h"
+#endif
 #include "kernel/matmul.h"
 #include "search/verification/probabilistic_verifier.h"
 #include <algorithm>
@@ -91,23 +94,22 @@ bool same_edge(DTensor const &a, DTensor const &b) {
   return a.guid == b.guid && a.fp_offset == b.fp_offset &&
          a.data_offset == b.data_offset && a == b;
 }
-} // namespace
-#endif
 
-CollectiveReorder COMETSearchStrategy::search_collective_reorder(
-    kernel::Graph const &graph) const {
-  CollectiveReorder result;
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
-  auto const &cfg = comet_config_;
+struct RowMatch {
+  kernel::KNInputOp const *lhs, *rhs;
+  kernel::KNBroadcastOp const *bc;
+  kernel::KNOutputOp const *out;
+  bool gather, matmul_first;
+};
+
+std::optional<RowMatch> match_row_graph(kernel::Graph const &graph) {
   auto const &ops = graph.operators;
   auto mesh = graph.gpu_dim;
-  if (!cfg.optimize_collectives || graph.disable_fingerprint ||
-      !graph.io_config.empty() || !graph.task_config.empty() ||
-      cfg.objective != COMETSearchConfig::Objective::MINIMIZE_LATENCY ||
-      mesh.x < 2 || mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 ||
-      mesh.z != 1 || cfg.num_devices != static_cast<int>(mesh.x) ||
+  if (graph.disable_fingerprint || !graph.io_config.empty() ||
+      !graph.task_config.empty() || mesh.x < 2 ||
+      mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 || mesh.z != 1 ||
       ops.size() != 6)
-    return result;
+    return std::nullopt;
 
   // Match a complete single-output graph, including tensor edges. No
   // inference of replication from matching shapes or fingerprint values.
@@ -115,7 +117,7 @@ CollectiveReorder COMETSearchStrategy::search_collective_reorder(
     auto *op = ops[i];
     if (!op || op->kgraph != &graph ||
         op->output_tensors.size() != (i == 5 ? 0u : 1u))
-      return result;
+      return std::nullopt;
     if (i == 5)
       continue;
     auto const &t = op->output_tensors[0];
@@ -123,30 +125,31 @@ CollectiveReorder COMETSearchStrategy::search_collective_reorder(
         !kernel::valid_fingerprint_buffer(t) ||
         t.layout != layout::DmemRowMajor ||
         t.data_type != ops[0]->output_tensors[0].data_type)
-      return result;
+      return std::nullopt;
     if (i && static_cast<size_t>(t.fp_offset) <
                  ops[i - 1]->output_tensors[0].fp_offset +
                      ops[i - 1]->output_tensors[0].fingerprint_size())
-      return result;
+      return std::nullopt;
   }
   auto *lhs = dynamic_cast<kernel::KNInputOp *>(ops[0]);
   auto *rhs = dynamic_cast<kernel::KNInputOp *>(ops[1]);
   auto *bc = dynamic_cast<kernel::KNBroadcastOp *>(ops[2]);
-  auto *ag = dynamic_cast<kernel::KNAllGatherOp *>(ops[3]);
-  auto *rs = dynamic_cast<kernel::KNReduceScatterOp *>(ops[4]);
-  auto *mm = dynamic_cast<kernel::KNMatmulOp *>(ops[ag ? 4 : 3]);
+  bool matmul_first = dynamic_cast<kernel::KNMatmulOp *>(ops[3]) != nullptr;
+  auto *collective = ops[matmul_first ? 4 : 3];
+  auto *ag = dynamic_cast<kernel::KNAllGatherOp *>(collective);
+  auto *rs = dynamic_cast<kernel::KNReduceScatterOp *>(collective);
+  auto *mm = dynamic_cast<kernel::KNMatmulOp *>(ops[matmul_first ? 3 : 4]);
   auto *out = dynamic_cast<kernel::KNOutputOp *>(ops[5]);
   if (!lhs || !rhs || !bc || !mm || !out || (!!ag == !!rs) ||
       !lhs->input_tensors.empty() || !rhs->input_tensors.empty() ||
       bc->input_tensors.size() != 1 || mm->input_tensors.size() != 2 ||
-      out->input_tensors.size() != 1 ||
-      ops[ag ? 3 : 4]->input_tensors.size() != 1)
-    return result;
+      out->input_tensors.size() != 1 || collective->input_tensors.size() != 1)
+    return std::nullopt;
   auto const &x = lhs->output_tensors[0];
   auto const &w = rhs->output_tensors[0];
   auto const &y = ops[4]->output_tensors[0];
   int axis = x.num_dims - 2;
-  int ranks = cfg.num_devices;
+  int ranks = mesh.x;
   if (axis < 0 || axis > 1 || w.num_dims != 2 || x.dim[axis + 1] != w.dim[0] ||
       (x.data_type != type::DT_FLOAT16 && x.data_type != type::DT_BFLOAT16 &&
        x.data_type != type::DT_FLOAT32) ||
@@ -159,35 +162,54 @@ CollectiveReorder COMETSearchStrategy::search_collective_reorder(
       !same_edge(x, ops[3]->input_tensors[0]) ||
       !same_edge(ops[3]->output_tensors[0], ops[4]->input_tensors[0]) ||
       !same_edge(y, out->input_tensors[0]))
-    return result;
+    return std::nullopt;
   auto const &mid = ops[3]->output_tensors[0];
-  if (mid.num_dims != x.num_dims || y.num_dims != x.num_dims)
-    return result;
+  auto const &shared = bc->output_tensors[0];
+  if (shared.num_dims != 2 || shared.dim[0] != w.dim[0] ||
+      shared.dim[1] != w.dim[1] || mid.num_dims != x.num_dims ||
+      y.num_dims != x.num_dims ||
+      (ag && (ag->gather_dim != axis || ag->num_participants != ranks)) ||
+      (rs && (rs->scatter_dim != axis || rs->num_participants != ranks ||
+              rs->reduce_op != type::REDUCE_SUM || x.dim[axis] % ranks)))
+    return std::nullopt;
   for (int d = 0; d < x.num_dims; ++d) {
     int64_t dim = x.dim[d];
-    if (d == axis && ag)
-      dim *= ranks;
-    if (d == axis + 1 && rs)
-      dim = w.dim[1];
-    if (mid.dim[d] != dim)
-      return result;
-    if (d == axis && rs)
-      dim /= ranks;
+    if (d == axis)
+      dim = ag ? dim * ranks : dim / ranks;
     if (d == axis + 1)
       dim = w.dim[1];
-    if (y.dim[d] != dim)
-      return result;
+    bool changed_first = d == (matmul_first ? axis + 1 : axis);
+    if (mid.dim[d] != (changed_first ? dim : x.dim[d]) || y.dim[d] != dim)
+      return std::nullopt;
   }
-  if (ag && (ag->gather_dim != axis || ag->num_participants != ranks))
+  return RowMatch{lhs, rhs, bc, out, ag != nullptr, matmul_first};
+}
+} // namespace
+#endif
+
+CollectiveReorder COMETSearchStrategy::search_collective_reorder(
+    kernel::Graph const &graph) const {
+  CollectiveReorder result;
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+  auto const &cfg = comet_config_;
+  auto mesh = graph.gpu_dim;
+  if (!cfg.optimize_collectives ||
+      cfg.objective != COMETSearchConfig::Objective::MINIMIZE_LATENCY ||
+      cfg.num_devices != static_cast<int>(mesh.x))
     return result;
-  if (rs) {
-    if (rs->scatter_dim != axis || rs->num_participants != ranks ||
-        rs->reduce_op != type::REDUCE_SUM || x.dim[axis] % ranks)
-      return result;
-    if (!cfg.allow_sum_reassociation) {
-      result.status = ReorderStatus::RequiresReassociation;
-      return result;
-    }
+  auto match = match_row_graph(graph);
+  // Lowering accepts both orders. Search moves work to local rows only.
+  if (!match || match->gather == match->matmul_first)
+    return result;
+  auto [lhs, rhs, bc, out, ag, matmul_first] = *match;
+  auto const &x = lhs->output_tensors[0];
+  auto const &w = rhs->output_tensors[0];
+  auto const &y = graph.operators[4]->output_tensors[0];
+  int axis = x.num_dims - 2;
+  int ranks = cfg.num_devices;
+  if (!ag && !cfg.allow_sum_reassociation) {
+    result.status = ReorderStatus::RequiresReassociation;
+    return result;
   }
 
   for (double rate :
@@ -1007,3 +1029,78 @@ double COMETCostModel::compute_score(double latency_ns, double energy_pj,
 
 } // namespace search
 } // namespace yirage
+
+#ifdef YIRAGE_BACKEND_CPU_ENABLED
+namespace yirage {
+namespace kernel {
+namespace cpu {
+
+std::optional<RowCollectiveProgram>
+RowCollectiveProgram::lower(Graph const &graph) {
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+  auto match = search::match_row_graph(graph);
+  if (!match)
+    return std::nullopt;
+  auto const &x = match->lhs->output_tensors[0];
+  auto const &w = match->rhs->output_tensors[0];
+  if (x.data_type != type::DT_FLOAT32)
+    return std::nullopt;
+  RowCollectiveProgram p;
+  p.ranks = graph.gpu_dim.x;
+  p.root = match->bc->source_rank;
+  p.batches = x.num_dims == 3 ? x.dim[0] : 1;
+  p.rows = x.dim[x.num_dims - 2];
+  p.k = w.dim[0];
+  p.n = w.dim[1];
+  p.gather = match->gather;
+  p.matmul_first = match->matmul_first;
+  return p;
+#else
+  return std::nullopt;
+#endif
+}
+
+std::optional<RowCollectiveProgram>
+RowCollectiveProgram::lower(KernelConfig const &config) {
+  auto *plan = dynamic_cast<search::CollectivePlan const *>(&config);
+  if (!plan || config.backend_type != type::BT_CPU ||
+      plan->order.status != search::ReorderStatus::Verified ||
+      !plan->order.graph)
+    return std::nullopt;
+  auto p = lower(*plan->order.graph);
+  if (!p || p->gather != p->matmul_first || (!p->gather && !plan->probed))
+    return std::nullopt;
+  p->selected_rewrite = true;
+  return p;
+}
+
+std::optional<RowCollectiveProgram> RowCollectiveProgram::optimize(
+    Graph const &graph, search::COMETSearchConfig const &policy,
+    std::vector<float> const &inputs, std::vector<float> const &weights) {
+  auto original = lower(graph);
+  if (!original || !original->accepts(inputs.size(), weights.size()) ||
+      policy.reorder_probe)
+    return std::nullopt;
+
+  auto cfg = policy;
+  cfg.reorder_probe = [&](Graph const &order) {
+    search::ReorderSample sample;
+    auto program = lower(order);
+    if (program && program->accepts(inputs.size(), weights.size()))
+      sample.values = program->execute(inputs, weights);
+    return sample;
+  };
+  search::COMETSearchStrategy strategy(type::BT_CPU);
+  if (!strategy.initialize(cfg))
+    return original;
+  auto config = strategy.optimize(graph);
+  if (config) {
+    if (auto selected = lower(*config))
+      return selected;
+  }
+  return original;
+}
+} // namespace cpu
+} // namespace kernel
+} // namespace yirage
+#endif
