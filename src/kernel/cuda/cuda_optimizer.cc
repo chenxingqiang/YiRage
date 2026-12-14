@@ -60,6 +60,11 @@ struct Rank {
   cudaEvent_t ready = nullptr;
   cudaEvent_t start = nullptr, stop = nullptr;
   cublasHandle_t blas = nullptr;
+  // Capture owns a separate handle and stable workspace. Switching the
+  // eager handle between streams may reset its cuBLAS workspace.
+  cublasHandle_t capture_blas = nullptr;
+  cudaGraphExec_t gemm = nullptr;
+  void *workspace = nullptr;
   float *x = nullptr, *w = nullptr, *tmp = nullptr, *y = nullptr;
   Rank() = default;
   Rank(Rank const &) = delete;
@@ -67,6 +72,12 @@ struct Rank {
   ~Rank() {
     if (device < 0 || cudaSetDevice(device) != cudaSuccess)
       return;
+    if (gemm)
+      cudaGraphExecDestroy(gemm);
+    if (capture_blas)
+      cublasDestroy(capture_blas);
+    if (workspace)
+      cudaFree(workspace);
     if (blas)
       cublasDestroy(blas);
     if (x)
@@ -151,6 +162,46 @@ struct RowCollectiveSession::Impl : RowCollectiveProgram {
     group.complete = true;
   }
 
+  cublasStatus_t multiply_local(Rank &s, cublasHandle_t handle, int first,
+                                int length) const {
+    int m = matmul_first ? rows : out_rows;
+    float alpha = 1, beta = 0;
+    size_t offset = size_t(first) * m;
+    auto *src = (matmul_first ? s.x : s.tmp) + offset * k;
+    auto *dst = (matmul_first ? s.tmp : s.y) + offset * n;
+    // Row-major XW is the column-major product W^T X^T.
+    return cublasGemmEx(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m * length, k,
+                        &alpha, s.w, CUDA_R_32F, n, src, CUDA_R_32F, k, &beta,
+                        dst, CUDA_R_32F, n, CUBLAS_COMPUTE_32F_PEDANTIC,
+                        CUBLAS_GEMM_DEFAULT);
+  }
+
+  void capture(Rank &s) const {
+    constexpr size_t bytes = 4 * 1024 * 1024;
+    check(cublasCreate(&s.capture_blas));
+    check(cublasSetStream(s.capture_blas, s.stream));
+    check(cudaMalloc(&s.workspace, bytes));
+    check(cublasSetWorkspace(s.capture_blas, s.workspace, bytes));
+    check(cudaStreamBeginCapture(s.stream, cudaStreamCaptureModeThreadLocal));
+    // End capture even if cuBLAS rejects submission. All device pointers
+    // live for the session and scalar factors are passed in host mode.
+    auto submitted = multiply_local(s, s.capture_blas, 0, batches);
+    cudaGraph_t graph = nullptr;
+    auto ended = cudaStreamEndCapture(s.stream, &graph);
+    if (submitted != CUBLAS_STATUS_SUCCESS || ended != cudaSuccess || !graph) {
+      if (graph)
+        cudaGraphDestroy(graph);
+      check(submitted);
+      check(ended);
+      throw std::runtime_error("Empty cuBLAS capture");
+    }
+    auto instantiated =
+        cudaGraphInstantiate(&s.gemm, graph, nullptr, nullptr, 0);
+    auto released = cudaGraphDestroy(graph);
+    check(instantiated);
+    check(released);
+  }
+
   search::ReorderSample execute_batch(std::vector<float> const &inputs,
                                       std::vector<float> const &weights,
                                       Schedule schedule, int warmup,
@@ -163,7 +214,12 @@ struct RowCollectiveSession::Impl : RowCollectiveProgram {
     for (int r = 0; r < ranks; ++r) {
       auto &s = state[r];
       check(cudaSetDevice(s.device));
-      check(cublasSetStream(s.blas, pipeline ? s.compute : s.stream));
+      if (schedule == Schedule::Graph) {
+        if (!s.gemm)
+          capture(s);
+      } else {
+        check(cublasSetStream(s.blas, pipeline ? s.compute : s.stream));
+      }
       check(cudaMemcpyAsync(s.x, inputs.data() + r * input_elements(),
                             input_elements() * sizeof(float),
                             cudaMemcpyHostToDevice, s.stream));
@@ -210,18 +266,12 @@ struct RowCollectiveSession::Impl : RowCollectiveProgram {
       }
     };
     auto multiply = [&](int first, int length) {
-      int m = matmul_first ? rows : out_rows;
       for (auto &s : state) {
         check(cudaSetDevice(s.device));
-        float alpha = 1, beta = 0;
-        size_t offset = size_t(first) * m;
-        auto *src = (matmul_first ? s.x : s.tmp) + offset * k;
-        auto *dst = (matmul_first ? s.tmp : s.y) + offset * n;
-        // Row-major XW is the column-major product W^T X^T.
-        check(cublasGemmEx(s.blas, CUBLAS_OP_N, CUBLAS_OP_N, n, m * length, k,
-                           &alpha, s.w, CUDA_R_32F, n, src, CUDA_R_32F, k,
-                           &beta, dst, CUDA_R_32F, n,
-                           CUBLAS_COMPUTE_32F_PEDANTIC, CUBLAS_GEMM_DEFAULT));
+        if (schedule == Schedule::Graph)
+          check(cudaGraphLaunch(s.gemm, s.stream));
+        else
+          check(multiply_local(s, s.blas, first, length));
       }
     };
     auto step = [&] {
@@ -338,7 +388,8 @@ RowCollectiveSession::run(std::vector<float> const &inputs,
   if (inputs.size() != impl->ranks * impl->input_elements() ||
       weights.size() != size_t(impl->ranks) * impl->k * impl->n || warmup < 0 ||
       repetitions <= 0 ||
-      (schedule != Schedule::Serial && schedule != Schedule::Pipeline))
+      (schedule != Schedule::Serial && schedule != Schedule::Pipeline &&
+       schedule != Schedule::Graph))
     throw std::invalid_argument(
         "Invalid buffers, schedule or iteration counts");
   DeviceGuard guard;
@@ -399,6 +450,41 @@ RowCollectiveSession::calibrate(std::vector<float> const &inputs,
   }
   return prefer_pipeline(serial, pipeline, min_savings_ns) ? Schedule::Pipeline
                                                            : Schedule::Serial;
+}
+
+search::ReorderSample
+RowCollectiveCache::run(RowCollectiveProgram const &program,
+                        std::vector<int> const &devices,
+                        std::vector<float> const &inputs,
+                        std::vector<float> const &weights, Schedule schedule) {
+  if (inputs.size() != program.ranks * program.input_elements() ||
+      weights.size() != size_t(program.ranks) * program.k * program.n ||
+      devices.size() != size_t(program.ranks) ||
+      std::set<int>(devices.begin(), devices.end()).size() != devices.size() ||
+      *std::min_element(devices.begin(), devices.end()) < 0 ||
+      (schedule != Schedule::Serial && schedule != Schedule::Pipeline &&
+       schedule != Schedule::Graph))
+    throw std::invalid_argument("Invalid CUDA row request");
+  bool hit = matches(program, devices);
+  if (!hit) {
+    // Evict first to bound peak device allocation to one session.
+    clear();
+    layout = program;
+    mapping = devices;
+    session = std::make_unique<RowCollectiveSession>(program, devices);
+  }
+  try {
+    // One execution per request. Calibration uses the separate session API.
+    auto sample = session->run(inputs, weights, schedule, 0, 1);
+    if (hit)
+      ++hit_count;
+    else
+      ++miss_count;
+    return sample;
+  } catch (...) {
+    clear();
+    throw;
+  }
 }
 
 } // namespace cuda

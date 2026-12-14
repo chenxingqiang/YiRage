@@ -455,6 +455,31 @@ savings meeting the specified nanosecond threshold. Single-batch inputs
 stay serial. This decision applies to the sampled inputs and fixed graph
 order. It does not authorize SUM reassociation or establish a speedup.
 
+For cross-request reuse, keep a single caller-owned cache alive across
+requests. Pass the already lowered program for each request. A hit reuses
+resources and conveys no rewrite approval or calibration decision.
+
+```cpp
+using Cache = yirage::kernel::cuda::RowCollectiveCache;
+Cache cache;  // Construct once outside the request loop.
+if (program) {
+  auto sample = cache.run(*program, {0, 1}, x, w, Cache::Schedule::Graph);
+}
+```
+
+The cache holds one session keyed by shape, ranks, broadcast root,
+collective, operation order and ordered CUDA device IDs. Schedule changes
+reuse the session. Each call refreshes inputs and weights and executes
+once without warmup. Buffer sizes and duplicate device IDs are checked before eviction.
+Execution failures discard the entry. Only successful requests count
+towards hits and misses, and `clear()` preserves these counters.
+
+Graph mode is opt-in. It lazily captures the flattened FP32 GEMM on
+each rank with a dedicated cuBLAS handle and 4 MiB workspace per rank.
+Broadcast and the row collective remain outside capture on the same
+stream. Calibration still compares only serial and pipeline schedules.
+Capture and instantiation are excluded from device timing.
+
 NCCL broadcasts the root weight and processes each batch separately along
 M. GEMM uses FP32 pedantic compute. The returned `latency_ns` is the largest
 per-rank mean event interval over the timed repetitions. It includes the
@@ -464,11 +489,19 @@ warmup and teardown. It does not measure request latency.
 Build Test links the real libraries and uses CPU fingerprints for the
 host checks. For the hardware campaign, run the same test driver's
 `"$RUNNER_TEMP/rows" --nccl` on two GPUs after compiling it with the
-CUDA row step in `.github/workflows/build-test.yml`. Check all four orders
-against the FP64 reference. Record GPU, driver, CUDA and NCCL versions,
-input shapes and repeat counts alongside timings. These small integer
-fixtures check indexing and parity. Use representative workloads and
-repeated paired measurements before claiming a speedup.
+CUDA row step in `.github/workflows/build-test.yml`.
+
+| Two-GPU acceptance matrix | Cases and checks |
+| --- | --- |
+| 24 layouts | B in {1, 2, 4} × root in {0, 1} × AllGather or SUM ReduceScatter × both GEMM orders |
+| Execution | Compare serial to FP64 and compare pipeline and graph replay to serial on both ranks |
+| Reuse | Change X and W, restore inputs, switch schedules, change order and clear the cache |
+
+The default host run checks lowering and rejection paths only. The
+integer fixtures check parity on hardware. For performance acceptance,
+record GPU, driver, CUDA and NCCL versions, shapes and repeat counts.
+Measure cold setup and warm request p50/p95, peak device memory and
+paired device intervals on representative workloads separately.
 
 MatMul fingerprints support equal batch prefixes and one additional left
 batch dimension immediately before M. For example, `[P,B,M,K] × [P,K,N]`
