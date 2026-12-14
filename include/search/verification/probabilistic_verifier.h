@@ -15,6 +15,7 @@ public:
   static std::mutex fp_mutex;
 
 private:
+  unsigned reference_ranks = 0;
   bool reference_valid = false;
   std::vector<cpu::CTensor> input_graph_fingerprints;
 };

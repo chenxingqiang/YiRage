@@ -285,8 +285,17 @@ stride, padding and dilation per axis. CPU and CUDA share the same modular
 cross-correlation. Build Test compares a depthwise example with integer-valued
 PyTorch FP64 outputs reduced modulo 13,861. It rejects inconsistent output
 shapes and oversized effective kernels before launch. CUDA device parity is
-pending. CUDA verification still rejects reference and candidate graphs
-containing AllGather, ReduceScatter, Broadcast, P2P send or P2P receive.
+pending.
+
+CPU and CUDA fingerprints model a one-dimensional mesh of logical ranks.
+AllGather concatenates in rank order, ReduceScatter sums modulo 13,861 before
+selecting each rank's slice, and Broadcast copies the specified root. Build Test
+checks three CPU ranks on a middle axis with distinct contributions and a
+nonzero root. Verification rejects mismatched meshes, non-SUM reductions and
+all P2P sends and receives. Each additional rank reserves one fingerprint buffer
+on demand (256 MiB on CPU or 2 GiB on the selected CUDA device). Buffers are
+reused until the memory manager is destroyed. This checks tensor values only.
+Distributed transport, GPU parity and throughput require separate measurements.
 
 On Linux, a missing versioned `libz3.so` can indicate a mismatch between
 the build and import environments. Install the build requirements and
@@ -995,6 +1004,7 @@ when evidence is missing.
 | Check | Evidence to retain |
 |---|---|
 | P1-C cancellation during overlapping reads | Correlate scheduler IDs, block generations, device streams and completion events. Verify no reuse before the final read. |
+| CUDA collective fingerprints | Compare all logical ranks with CPU for first, middle and last axes, nonzero roots, modular wrap and partial blocks. Record peak allocation separately from multi-GPU transport benchmarks. |
 | CUDA Conv2d fingerprints | Compare every residue with the CPU result for dense, grouped and depthwise filters. Cover unequal strides, dilation, padding and partial final blocks. |
 | CUDA tensor fingerprints | Compare every fingerprint element against the host graph for uneven splits, reversed concatenation, chunks and transpose. Include non-leading axes and multi-block launches. |
 | P8 policy recheck | Freeze the policy before replay on independent real prompts. Compare quality, peak memory, throughput and tail latency with the engine baseline. |

@@ -94,6 +94,13 @@ KNInputOp::operator json() const {
     defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNInputOp::fingerprint(void) {
   DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
+#ifdef YIRAGE_FINGERPRINT_USE_CPU
+  if (kgraph->disable_fingerprint || kgraph->gpu_dim.y != 1 ||
+      kgraph->gpu_dim.z != 1 || output_tensors.size() != 1 ||
+      !valid_fingerprint_buffer(output_tensors[0]) ||
+      !dmm->ensure_fingerprint_ranks(kgraph->gpu_dim.x))
+    return false;
+#endif
   type::FPType value = 0;
   for (int device_id = 0; device_id < kgraph->gpu_dim.x; ++device_id) {
     type::FPType *fp_ptr = reinterpret_cast<type::FPType *>(

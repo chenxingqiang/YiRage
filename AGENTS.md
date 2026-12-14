@@ -21,6 +21,12 @@ Split and chunk allocate separate outputs, so initialize and verify every
 destination. Release them in reverse allocation order. CUDA compilation and
 symbol resolution do not establish device parity.
 
+For collective fingerprints, compare every rank with independent expected
+values. Include non-leading axes, a nonzero root and unequal contributions
+that wrap modulo 13,861. Reject mismatched meshes and unsupported reductions.
+Keep P2P verification disabled on CPU and CUDA until sends and receives have
+explicit pairing semantics. Separate logical rank tests from transport tests.
+
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
 Preserve the oversized-kernel regression with stride greater than one.

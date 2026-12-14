@@ -7,6 +7,11 @@ namespace search {
 std::mutex ProbabilisticVerifier::fp_mutex;
 
 ProbabilisticVerifier::ProbabilisticVerifier(kernel::Graph const &input_graph) {
+  std::lock_guard<std::mutex> lock(fp_mutex);
+  reference_ranks = input_graph.gpu_dim.x;
+  if (!reference_ranks || reference_ranks > config::MAX_NUM_DEVICES ||
+      input_graph.gpu_dim.y != 1 || input_graph.gpu_dim.z != 1)
+    return;
   for (auto const &op : input_graph.operators) {
     // Unsupported operators must never leave a usable partial reference.
     if (!op->fingerprint()) {
@@ -25,7 +30,8 @@ ProbabilisticVerifier::ProbabilisticVerifier(kernel::Graph const &input_graph) {
 
 OutputMatch ProbabilisticVerifier::verify(kernel::Graph const &graph) {
 
-  if (!reference_valid) {
+  if (!reference_valid || graph.gpu_dim.x != reference_ranks ||
+      graph.gpu_dim.y != 1 || graph.gpu_dim.z != 1) {
     return OutputMatch::invalid_match();
   }
 

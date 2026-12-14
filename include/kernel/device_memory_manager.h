@@ -75,7 +75,11 @@ public:
   // to buffers on the 0-th GPU since we compute
   // fingerprint on a single device to avoid inter-GPU
   // communication
-  char *fp_base_ptr[yirage::config::MAX_NUM_DEVICES];
+  char *fp_base_ptr[yirage::config::MAX_NUM_DEVICES]{};
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+  // Logical ranks share the selected device. Call under the verifier lock.
+  bool ensure_fingerprint_ranks(unsigned ranks);
+#endif
   char *stensor_fp_base_ptr;
 
 #if defined(YIRAGE_FINGERPRINT_USE_ASCEND)

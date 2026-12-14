@@ -107,8 +107,8 @@ jobs:
             auto swapped = g.concat(halves[1], halves[0], 1);
             auto chunks = g.chunk(x, 3, 1);
             auto t = g.transpose01(x);
-            auto ptr = [](kernel::DTensor const &a) {
-              auto *base = kernel::DeviceMemoryManager::get_instance()->fp_base_ptr[0];
+            auto ptr = [](kernel::DTensor const &a, int rank = 0) {
+              auto *base = kernel::DeviceMemoryManager::get_instance()->fp_base_ptr[rank];
               return reinterpret_cast<type::FPType *>(base + a.fp_offset);
             };
             for (auto *op : g.operators) {
@@ -160,13 +160,64 @@ jobs:
             assert(!conv->fingerprint());
             conv->output_tensors[0].dim[3]--;
             assert(!g.create_conv2d_op(a, w, 3, 1, 0, 0, 3, 1, 2));
+
+            assert(!g.create_all_gather_op(x, 0, 1));
+            assert(!g.create_all_gather_op(x, 3, -1));
+            assert(!g.create_reduce_scatter_op(x, 4, 1, type::REDUCE_SUM));
+            assert(!g.create_broadcast_op(x, 3, 3));
+            g.broadcast(x, 3, 1);
+            assert(!g.operators.back()->fingerprint());
+
+            kernel::Graph mesh({3, 1, 1});
+            auto local = mesh.new_input({2, 2, 2}, {4, 2, 1}, type::DT_FLOAT16,
+                                        layout::DmemRowMajor);
+            assert(mesh.operators.front()->fingerprint());
+            auto full = mesh.all_gather(local, 3, 1);
+            auto *gather = mesh.operators.back();
+            auto part = mesh.reduce_scatter(full, 3, 1);
+            auto *scatter = mesh.operators.back();
+            auto copy = mesh.broadcast(local, 3, 2);
+            auto *broadcast = mesh.operators.back();
+            for (int r = 0; r < 3; ++r) {
+              std::fill_n(ptr(full, r), 24, 65535);
+              std::fill_n(ptr(part, r), 8, 65535);
+              std::fill_n(ptr(copy, r), 8, 65535);
+            }
+            assert(gather->fingerprint() && broadcast->fingerprint());
+            for (int r = 0; r < 3; ++r) {
+              for (int i = 0; i < 8; ++i)
+                assert(ptr(copy, r)[i] == 16 + i);
+              for (int i = 0; i < 24; ++i) {
+                assert(ptr(full, r)[i] == i / 12 * 4 + i / 4 % 3 * 8 + i % 4);
+                // Distinct contributions on each rank, including modular wrap.
+                ptr(full, r)[i] = 13860 - 100 * r - i;
+              }
+            }
+            assert(scatter->fingerprint());
+            for (int r = 0; r < 3; ++r)
+              for (int i = 0; i < 8; ++i) {
+                int j = i / 4 * 12 + 4 * r + i % 4;
+                assert(ptr(part, r)[i] == (3 * 13860 - 300 - 3 * j) % 13861);
+              }
+            mesh.reduce_scatter(full, 3, 1, type::REDUCE_MAX);
+            assert(!mesh.operators.back()->fingerprint());
+            gather->output_tensors[0].dim[1]--;
+            assert(!gather->fingerprint());
+            gather->output_tensors[0].dim[1]++;
+            broadcast->output_tensors[0].fp_offset = local.fp_offset;
+            assert(!broadcast->fingerprint());
+            broadcast->output_tensors[0].fp_offset = copy.fp_offset;
+            mesh.p2p_send(local, 1);
+            assert(!mesh.operators.back()->fingerprint());
+            mesh.p2p_recv({2, 2, 2}, type::DT_FLOAT16, 1);
+            assert(!mesh.operators.back()->fingerprint());
           }
           CPP
           g++ -std=c++17 -DYIRAGE_FINGERPRINT_USE_CPU -Iinclude \
             -Ideps/cutlass/include -Ibuild/_deps/yirage_cutlass-src/include \
             -Ideps/json/include -Ibuild/_deps/nlohmann_json-src/include \
             -ffunction-sections -fdata-sections -Wl,--gc-sections \
-            src/kernel/{input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d}.cc \
+            src/kernel/{input,device_memory_manager,operator,graph,device_tensor,chunk,concat,split,transpose,conv2d,collective}.cc \
             src/base/{data_type,layout}.cc src/utils/json_utils.cc \
             "$RUNNER_TEMP/regions.cc" -o "$RUNNER_TEMP/regions"
           "$RUNNER_TEMP/regions"

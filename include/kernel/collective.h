@@ -16,11 +16,40 @@
 
 #pragma once
 
+#include "cutlass/cutlass.h"
 #include "kernel/operator.h"
 #include "type.h"
 
 namespace yirage {
 namespace kernel {
+
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+struct CollectiveFingerprint {
+  type::KNOperatorType op;
+  int ranks, root;
+  size_t width; // Elements in a local slice, including all trailing dimensions.
+  type::FPType const *inputs[config::MAX_NUM_DEVICES];
+  type::FPType *outputs[config::MAX_NUM_DEVICES];
+
+  CUTLASS_HOST_DEVICE type::FPType evaluate(int dst, size_t i) const {
+    if (op == type::KN_BROADCAST_OP)
+      return inputs[root][i];
+    size_t slice = i / width;
+    size_t offset = i % width;
+    if (op == type::KN_ALLGATHER_OP)
+      return inputs[slice % ranks][slice / ranks * width + offset];
+    size_t index = (slice * ranks + dst) * width + offset;
+    uint32_t sum = 0;
+    for (int r = 0; r < ranks; ++r)
+      sum += inputs[r][index];
+    return sum % config::FP_PQ;
+  }
+};
+#ifdef YIRAGE_FINGERPRINT_USE_CUDA
+bool launch_collective_fingerprint(CollectiveFingerprint spec, size_t count,
+                                   int device);
+#endif
+#endif
 
 // =============================================================================
 // COMET Collective Operations
