@@ -14,6 +14,9 @@
  */
 
 #include "search/comet/compound_search.h"
+#include "kernel/collective.h"
+#include "kernel/matmul.h"
+#include "search/verification/probabilistic_verifier.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -62,6 +65,205 @@ bool COMETSearchStrategy::initialize(SearchConfig const &config) {
   tile_configs_evaluated_ = 0;
 
   return true;
+}
+
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+namespace {
+using kernel::DTensor;
+
+bool dense_unmapped(DTensor const &t, std::vector<size_t> const &strides,
+                    int3 map) {
+  if (map.x != -1 || map.y != -1 || map.z != -1 ||
+      strides.size() != static_cast<size_t>(t.num_dims))
+    return false;
+  size_t stride = 1;
+  for (int i = t.num_dims - 1; i >= 0; --i) {
+    if (strides[i] != stride)
+      return false;
+    stride *= t.dim[i];
+  }
+  return true;
+}
+
+bool same_edge(DTensor const &a, DTensor const &b) {
+  return a.guid == b.guid && a.fp_offset == b.fp_offset &&
+         a.data_offset == b.data_offset && a == b;
+}
+} // namespace
+#endif
+
+CollectiveReorder COMETSearchStrategy::search_collective_reorder(
+    kernel::Graph const &graph) const {
+  CollectiveReorder result;
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+  auto const &cfg = comet_config_;
+  auto const &ops = graph.operators;
+  auto mesh = graph.gpu_dim;
+  if (!cfg.optimize_collectives || graph.disable_fingerprint ||
+      !graph.io_config.empty() || !graph.task_config.empty() ||
+      cfg.objective != COMETSearchConfig::Objective::MINIMIZE_LATENCY ||
+      mesh.x < 2 || mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 ||
+      mesh.z != 1 || cfg.num_devices != static_cast<int>(mesh.x) ||
+      ops.size() != 6)
+    return result;
+
+  // Match a complete single-output graph, including tensor edges. No
+  // inference of replication from matching shapes or fingerprint values.
+  for (size_t i = 0; i < ops.size(); ++i) {
+    auto *op = ops[i];
+    if (!op || op->kgraph != &graph ||
+        op->output_tensors.size() != (i == 5 ? 0u : 1u))
+      return result;
+    if (i == 5)
+      continue;
+    auto const &t = op->output_tensors[0];
+    if (t.owner_op != op || t.owner_ts_idx != 0 ||
+        !kernel::valid_fingerprint_buffer(t) ||
+        t.layout != layout::DmemRowMajor ||
+        t.data_type != ops[0]->output_tensors[0].data_type)
+      return result;
+    if (i && static_cast<size_t>(t.fp_offset) <
+                 ops[i - 1]->output_tensors[0].fp_offset +
+                     ops[i - 1]->output_tensors[0].fingerprint_size())
+      return result;
+  }
+  auto *lhs = dynamic_cast<kernel::KNInputOp *>(ops[0]);
+  auto *rhs = dynamic_cast<kernel::KNInputOp *>(ops[1]);
+  auto *bc = dynamic_cast<kernel::KNBroadcastOp *>(ops[2]);
+  auto *ag = dynamic_cast<kernel::KNAllGatherOp *>(ops[3]);
+  auto *rs = dynamic_cast<kernel::KNReduceScatterOp *>(ops[4]);
+  auto *mm = dynamic_cast<kernel::KNMatmulOp *>(ops[ag ? 4 : 3]);
+  auto *out = dynamic_cast<kernel::KNOutputOp *>(ops[5]);
+  if (!lhs || !rhs || !bc || !mm || !out || (!!ag == !!rs) ||
+      !lhs->input_tensors.empty() || !rhs->input_tensors.empty() ||
+      bc->input_tensors.size() != 1 || mm->input_tensors.size() != 2 ||
+      out->input_tensors.size() != 1 ||
+      ops[ag ? 3 : 4]->input_tensors.size() != 1)
+    return result;
+  auto const &x = lhs->output_tensors[0];
+  auto const &w = rhs->output_tensors[0];
+  auto const &y = ops[4]->output_tensors[0];
+  int axis = x.num_dims - 2;
+  int ranks = cfg.num_devices;
+  if (axis < 0 || axis > 1 || w.num_dims != 2 || x.dim[axis + 1] != w.dim[0] ||
+      (x.data_type != type::DT_FLOAT16 && x.data_type != type::DT_BFLOAT16 &&
+       x.data_type != type::DT_FLOAT32) ||
+      !dense_unmapped(x, lhs->input_strides, lhs->input_map) ||
+      !dense_unmapped(w, rhs->input_strides, rhs->input_map) ||
+      !dense_unmapped(y, out->output_strides, out->output_map) ||
+      bc->num_participants != ranks || bc->source_rank < 0 ||
+      bc->source_rank >= ranks || !same_edge(w, bc->input_tensors[0]) ||
+      !same_edge(bc->output_tensors[0], mm->input_tensors[1]) ||
+      !same_edge(x, ops[3]->input_tensors[0]) ||
+      !same_edge(ops[3]->output_tensors[0], ops[4]->input_tensors[0]) ||
+      !same_edge(y, out->input_tensors[0]))
+    return result;
+  auto const &mid = ops[3]->output_tensors[0];
+  if (mid.num_dims != x.num_dims || y.num_dims != x.num_dims)
+    return result;
+  for (int d = 0; d < x.num_dims; ++d) {
+    int64_t dim = x.dim[d];
+    if (d == axis && ag)
+      dim *= ranks;
+    if (d == axis + 1 && rs)
+      dim = w.dim[1];
+    if (mid.dim[d] != dim)
+      return result;
+    if (d == axis && rs)
+      dim /= ranks;
+    if (d == axis + 1)
+      dim = w.dim[1];
+    if (y.dim[d] != dim)
+      return result;
+  }
+  if (ag && (ag->gather_dim != axis || ag->num_participants != ranks))
+    return result;
+  if (rs) {
+    if (rs->scatter_dim != axis || rs->num_participants != ranks ||
+        rs->reduce_op != type::REDUCE_SUM || x.dim[axis] % ranks)
+      return result;
+    if (!cfg.allow_sum_reassociation) {
+      result.status = ReorderStatus::RequiresReassociation;
+      return result;
+    }
+  }
+
+  for (double rate :
+       {cfg.peak_tflops, cfg.dram_bandwidth_gbps, cfg.noc_bandwidth_gbps})
+    if (!(rate > 0) || !std::isfinite(rate)) {
+      result.status = ReorderStatus::InvalidConfig;
+      return result;
+    }
+
+  // Per-rank differential cost. Input, output and weight broadcast are common.
+  COMETCostModel model(cfg);
+  size_t local_rows = x.num_elements() / w.dim[0] / (ag ? 1 : ranks);
+  auto estimate = [&](bool moved) {
+    ReorderCost cost;
+    size_t rows = local_rows * (moved ? 1 : ranks);
+    cost.flops = 2.0 * rows * w.dim[0] * w.dim[1];
+    // Gather moves K before the rewrite and N afterwards. Scatter is reversed.
+    bool communicates_output = ag ? moved : !moved;
+    size_t width = w.dim[communicates_output ? 1 : 0];
+    size_t shard = local_rows * width * type::get_datatype_size(x.data_type);
+    cost.network_bytes = shard * (ranks - 1);
+    cost.temporary_bytes = shard * (moved ? 1 : ranks);
+    cost.latency_ns =
+        cost.flops / (cfg.peak_tflops * 1000.0) +
+        2.0 * cost.temporary_bytes / cfg.dram_bandwidth_gbps +
+        model.estimate_collective_latency_ns(ag ? type::COLL_ALL_GATHER
+                                                : type::COLL_REDUCE_SCATTER,
+                                             ag ? shard : shard * ranks, ranks);
+    return cost;
+  };
+  result.original = estimate(false);
+  result.reordered = estimate(true);
+  if (!std::isfinite(result.original.latency_ns) ||
+      !std::isfinite(result.reordered.latency_ns)) {
+    result.status = ReorderStatus::InvalidConfig;
+    return result;
+  }
+  if (result.reordered.latency_ns >= result.original.latency_ns) {
+    result.status = ReorderStatus::NotCheaper;
+    return result;
+  }
+
+  // Include all separately allocated tensors, with the graph allocator's
+  // per-tensor alignment. A rejected candidate must not enter allocation.
+  auto align16 = [](size_t bytes) { return (bytes + 15) & ~size_t(15); };
+  size_t data = 0, fp = 0;
+  for (auto const *tensor : {&x, &w, &w, &y}) {
+    data += align16(tensor->data_size());
+    fp += align16(tensor->fingerprint_size());
+  }
+  auto tmp = result.reordered.temporary_bytes;
+  if (data + align16(tmp) > config::MAX_DMEM_SIZE ||
+      fp + align16(tmp / type::get_datatype_size(x.data_type) *
+                   sizeof(type::FPType)) >
+          config::MAX_DMEM_FP_SIZE)
+    return result;
+  auto candidate = std::make_unique<kernel::Graph>(mesh);
+  auto clone_input = [&](kernel::KNInputOp const &op) {
+    auto const &t = op.output_tensors[0];
+    return candidate->new_input(std::vector<int>(t.dim, t.dim + t.num_dims),
+                                op.input_strides, t.data_type, t.layout);
+  };
+  auto a = clone_input(*lhs);
+  auto weight = candidate->broadcast(clone_input(*rhs), ranks, bc->source_rank);
+  auto value =
+      ag ? candidate->all_gather(candidate->matmul(a, weight), ranks, axis)
+         : candidate->matmul(candidate->reduce_scatter(a, ranks, axis), weight);
+  // The verifier discovers candidate outputs by zero consumer count.
+  ProbabilisticVerifier verifier(graph);
+  if (!verifier.verify(*candidate).is_valid()) {
+    result.status = ReorderStatus::VerificationFailed;
+    return result;
+  }
+  candidate->mark_output(value, out->output_strides);
+  result.graph = std::move(candidate);
+  result.status = ReorderStatus::Verified;
+#endif
+  return result;
 }
 
 std::vector<CompoundPattern>
