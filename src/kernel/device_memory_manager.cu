@@ -135,6 +135,28 @@ DeviceMemoryManager::DeviceMemoryManager(int _num_gpus, int _gpu_id)
   }
 }
 
+bool DeviceMemoryManager::ensure_fingerprint_ranks(unsigned ranks) {
+  if (!ranks || ranks > config::MAX_NUM_DEVICES)
+    return false;
+  if (cudaSetDevice(gpu_id) != cudaSuccess)
+    return false;
+  unsigned first = 0;
+  while (first < ranks && fp_base_ptr[first])
+    ++first;
+  for (unsigned r = first; r < ranks; ++r) {
+    char *buffer = nullptr;
+    if (cudaMalloc(&buffer, config::MAX_DMEM_FP_SIZE) != cudaSuccess) {
+      for (unsigned k = first; k < r; ++k) {
+        cudaFree(fp_base_ptr[k]);
+        fp_base_ptr[k] = nullptr;
+      }
+      return false;
+    }
+    fp_base_ptr[r] = buffer;
+  }
+  return true;
+}
+
 DeviceMemoryManager::~DeviceMemoryManager() {
   for (int i = 0; i < num_gpus; i++) {
     if (i == 0) {
@@ -143,9 +165,9 @@ DeviceMemoryManager::~DeviceMemoryManager() {
       checkCUDA(cudaFree(div_q_lookup_table));
       checkCUDA(cudaFree(sqrt_p_lookup_table));
       checkCUDA(cudaFree(sqrt_q_lookup_table));
-      for (int k = 0; k < num_gpus; k++) {
-        checkCUDA(cudaFree(fp_base_ptr[i]));
-      }
+      for (auto *buffer : fp_base_ptr)
+        if (buffer)
+          checkCUDA(cudaFree(buffer));
       checkCUDA(cudaFree(stensor_fp_base_ptr));
     }
   }

@@ -41,22 +41,24 @@ __global__ void init_input_fingerprint(char *fp_base_ptr, DTensor const A,
 }
 
 bool KNInputOp::fingerprint(void) {
-  // assert a 1-D GPU mesh
-  assert(kgraph->gpu_dim.y == 1);
-  assert(kgraph->gpu_dim.z == 1);
   int const num_threads_per_blk = 1024;
   yirage::kernel::DeviceMemoryManager *dmm =
       yirage::kernel::DeviceMemoryManager::get_instance();
+  if (kgraph->disable_fingerprint || kgraph->gpu_dim.y != 1 ||
+      kgraph->gpu_dim.z != 1 || output_tensors.size() != 1 ||
+      !valid_fingerprint_buffer(output_tensors[0]) ||
+      !dmm->ensure_fingerprint_ranks(kgraph->gpu_dim.x))
+    return false;
   int num_blocks =
       (output_tensors[0].num_elements() + num_threads_per_blk - 1) /
       num_threads_per_blk;
-  // Use GPU dmm->gpu_id for computing fingerprint
-  checkCUDA(cudaSetDevice(dmm->gpu_id));
   for (int gpu_id = 0; gpu_id < kgraph->gpu_dim.x; gpu_id++) {
     init_input_fingerprint<<<num_blocks, num_threads_per_blk>>>(
         dmm->fp_base_ptr[gpu_id], output_tensors[0],
         output_tensors[0].num_elements(), gpu_id);
-    checkCUDA(cudaDeviceSynchronize());
+    if (cudaGetLastError() != cudaSuccess ||
+        cudaDeviceSynchronize() != cudaSuccess)
+      return false;
   }
   return true;
 }

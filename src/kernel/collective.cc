@@ -20,10 +20,78 @@
 #include "layout.h"
 #include "utils/hash_utils.h"
 #include <cassert>
+#include <climits>
 #include <iostream>
 
 namespace yirage {
 namespace kernel {
+namespace {
+bool valid_collective(DTensor const &x, int ranks, int param,
+                      type::KNOperatorType op) {
+  if (ranks < 1 || ranks > config::MAX_NUM_DEVICES || param < 0 ||
+      x.num_dims < 1 || x.num_dims > config::MAX_TENSOR_DIMS)
+    return false;
+  for (int d = 0; d < x.num_dims; ++d)
+    if (x.dim[d] <= 0)
+      return false;
+  if (op == type::KN_BROADCAST_OP)
+    return param < ranks;
+  if (param >= x.num_dims)
+    return false;
+  if (op == type::KN_ALLGATHER_OP)
+    return x.dim[param] <= INT_MAX / ranks;
+  return op == type::KN_REDUCE_SCATTER_OP && x.dim[param] % ranks == 0;
+}
+
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool fingerprint_collective(KNOperator const &op, int ranks, int param) {
+  auto mesh = op.kgraph->gpu_dim;
+  if (op.kgraph->disable_fingerprint || mesh.x != ranks || mesh.y != 1 ||
+      mesh.z != 1 || op.input_tensors.size() != 1 ||
+      op.output_tensors.size() != 1)
+    return false;
+  auto const &x = op.input_tensors[0];
+  auto const &y = op.output_tensors[0];
+  if (!valid_collective(x, ranks, param, op.op_type) ||
+      !separate_fingerprint_buffers(x, y) || x.layout != y.layout)
+    return false;
+
+  CollectiveFingerprint spec{};
+  spec.op = op.op_type;
+  spec.ranks = ranks;
+  spec.root = param;
+  spec.width = 1;
+  for (int d = 0; d < x.num_dims; ++d) {
+    int expected = x.dim[d];
+    if (d == param && spec.op == type::KN_ALLGATHER_OP)
+      expected *= ranks;
+    if (d == param && spec.op == type::KN_REDUCE_SCATTER_OP)
+      expected /= ranks;
+    if (y.dim[d] != expected)
+      return false;
+    if (d >= param && spec.op != type::KN_BROADCAST_OP)
+      spec.width *= spec.op == type::KN_ALLGATHER_OP ? x.dim[d] : y.dim[d];
+  }
+  auto *manager = DeviceMemoryManager::get_instance();
+  for (int r = 0; r < ranks; ++r) {
+    char *base = manager->fp_base_ptr[r];
+    if (!base)
+      return false;
+    spec.inputs[r] = reinterpret_cast<type::FPType const *>(base + x.fp_offset);
+    spec.outputs[r] = reinterpret_cast<type::FPType *>(base + y.fp_offset);
+  }
+  size_t count = y.num_elements();
+#ifdef YIRAGE_FINGERPRINT_USE_CUDA
+  return launch_collective_fingerprint(spec, count, manager->gpu_id);
+#else
+  for (int dst = 0; dst < ranks; ++dst)
+    for (size_t i = 0; i < count; ++i)
+      spec.outputs[dst][i] = spec.evaluate(dst, i);
+  return true;
+#endif
+}
+#endif
+} // namespace
 
 // =============================================================================
 // AllGather Implementation
@@ -39,6 +107,9 @@ DTensor Graph::all_gather(DTensor const &input, int num_participants,
 
 KNOperator *Graph::create_all_gather_op(DTensor const &input,
                                         int num_participants, int gather_dim) {
+  if (!valid_collective(input, num_participants, gather_dim,
+                        type::KN_ALLGATHER_OP))
+    return nullptr;
   KNAllGatherOp *op =
       new KNAllGatherOp(this, input, num_participants, gather_dim);
   return op;
@@ -80,11 +151,12 @@ KNAllGatherOp::operator json() const {
               {"gather_dim", gather_dim}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNAllGatherOp::fingerprint(void) {
+  return fingerprint_collective(*this, num_participants, gather_dim);
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNAllGatherOp::fingerprint(void) { return true; }
-#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
-bool KNAllGatherOp::fingerprint(void) { return false; }
 #endif
 
 // =============================================================================
@@ -105,6 +177,9 @@ KNOperator *
 Graph::create_reduce_scatter_op(DTensor const &input, int num_participants,
                                 int scatter_dim,
                                 yirage::type::CollectiveReduceOp reduce_op) {
+  if (!valid_collective(input, num_participants, scatter_dim,
+                        type::KN_REDUCE_SCATTER_OP))
+    return nullptr;
   KNReduceScatterOp *op = new KNReduceScatterOp(this, input, num_participants,
                                                 scatter_dim, reduce_op);
   return op;
@@ -149,11 +224,13 @@ KNReduceScatterOp::operator json() const {
               {"reduce_op", reduce_op}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNReduceScatterOp::fingerprint(void) {
+  return reduce_op == type::REDUCE_SUM &&
+         fingerprint_collective(*this, num_participants, scatter_dim);
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNReduceScatterOp::fingerprint(void) { return true; }
-#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
-bool KNReduceScatterOp::fingerprint(void) { return false; }
 #endif
 
 // =============================================================================
@@ -170,6 +247,9 @@ DTensor Graph::broadcast(DTensor const &input, int num_participants,
 
 KNOperator *Graph::create_broadcast_op(DTensor const &input,
                                        int num_participants, int source_rank) {
+  if (!valid_collective(input, num_participants, source_rank,
+                        type::KN_BROADCAST_OP))
+    return nullptr;
   KNBroadcastOp *op =
       new KNBroadcastOp(this, input, num_participants, source_rank);
   return op;
@@ -201,11 +281,12 @@ KNBroadcastOp::operator json() const {
               {"source_rank", source_rank}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+bool KNBroadcastOp::fingerprint(void) {
+  return fingerprint_collective(*this, num_participants, source_rank);
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
 bool KNBroadcastOp::fingerprint(void) { return true; }
-#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
-bool KNBroadcastOp::fingerprint(void) { return false; }
 #endif
 
 // =============================================================================
@@ -237,11 +318,10 @@ KNP2PSendOp::operator json() const {
               {"dest_rank", dest_rank}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNP2PSendOp::fingerprint(void) { return true; }
-#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
 bool KNP2PSendOp::fingerprint(void) { return false; }
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNP2PSendOp::fingerprint(void) { return true; }
 #endif
 
 // =============================================================================
@@ -290,11 +370,10 @@ KNP2PRecvOp::operator json() const {
               {"source_rank", source_rank}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
-bool KNP2PRecvOp::fingerprint(void) { return true; }
-#elif defined(YIRAGE_FINGERPRINT_USE_CUDA)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
 bool KNP2PRecvOp::fingerprint(void) { return false; }
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNP2PRecvOp::fingerprint(void) { return true; }
 #endif
 
 } // namespace kernel

@@ -16,6 +16,7 @@
 #include "config.h"
 #include "cutlass/fast_math.h"
 #include "kernel/all_reduce.h"
+#include "kernel/collective.h"
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "utils/cuda_helper.h"
@@ -31,6 +32,24 @@ using namespace yirage::config;
 using namespace yirage::utils;
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
+__global__ void collective_fingerprint_kernel(CollectiveFingerprint spec,
+                                              size_t count) {
+  size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  int dst = blockIdx.y;
+  if (i < count)
+    spec.outputs[dst][i] = spec.evaluate(dst, i);
+}
+
+bool launch_collective_fingerprint(CollectiveFingerprint spec, size_t count,
+                                   int device) {
+  if (cudaSetDevice(device) != cudaSuccess)
+    return false;
+  dim3 grid((count + 255) / 256, spec.ranks);
+  collective_fingerprint_kernel<<<grid, 256>>>(spec, count);
+  return cudaGetLastError() == cudaSuccess &&
+         cudaDeviceSynchronize() == cudaSuccess;
+}
+
 __global__ void
 compute_allreduce_fingerprint(yirage::utils::FpPointerList fp_ptr_list,
                               int num_gpus, int num_elements) {

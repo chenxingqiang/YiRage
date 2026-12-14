@@ -5,6 +5,7 @@
 
 #include "kernel/device_memory_manager.h"
 #include "utils/math_utils.h"
+#include <new>
 
 namespace yirage {
 namespace kernel {
@@ -57,6 +58,25 @@ DeviceMemoryManager::DeviceMemoryManager() {
       new char[MAX_SMEM_FP_SIZE * MAX_NUM_THREADBLOCKS_PER_KERNEL];
 }
 
+bool DeviceMemoryManager::ensure_fingerprint_ranks(unsigned ranks) {
+  if (!ranks || ranks > config::MAX_NUM_DEVICES)
+    return false;
+  unsigned first = 0;
+  while (first < ranks && fp_base_ptr[first])
+    ++first;
+  for (unsigned r = first; r < ranks; ++r) {
+    fp_base_ptr[r] = new (std::nothrow) char[config::MAX_DMEM_FP_SIZE];
+    if (!fp_base_ptr[r]) {
+      for (unsigned k = first; k < r; ++k) {
+        delete[] fp_base_ptr[k];
+        fp_base_ptr[k] = nullptr;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
 DeviceMemoryManager::~DeviceMemoryManager() {
   delete[] exp_lookup_table;
   delete[] div_p_lookup_table;
@@ -64,9 +84,8 @@ DeviceMemoryManager::~DeviceMemoryManager() {
   delete[] sqrt_p_lookup_table;
   delete[] sqrt_q_lookup_table;
 
-  for (int i = 0; i < num_gpus; ++i) {
-    delete[] fp_base_ptr[i];
-  }
+  for (auto *buffer : fp_base_ptr)
+    delete[] buffer;
   delete[] stensor_fp_base_ptr;
 }
 
