@@ -3,7 +3,8 @@
 ### CPU build and split G1 certification
 
 Run the two G1 reports in their separate engine environments at one revision.
-Keep all SGLang metadata rows aligned with the capped native batch. Require
+Reuse the complete SGLang ForwardBatch for the hybrid and native probes.
+Check three rows in quick mode and four in the default full run. Require
 partial Radix hits and actual RF MLP parity. Verify the Linux import in a new
 step using the Z3 wheel paths persisted by the build helper.
 
@@ -19,6 +20,11 @@ Keep the CPU region check in Build Test independent of CUDA device access.
 Split and chunk allocate separate outputs, so initialize and verify every
 destination. Release them in reverse allocation order. CUDA compilation and
 symbol resolution do not establish device parity.
+
+For Conv2d, check exact residues against integer-valued PyTorch FP64
+cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
+Preserve the oversized-kernel regression with stride greater than one.
+Collect real CUDA parity separately in the hardware campaign.
 
 ### KV lifetime validation v0.1
 

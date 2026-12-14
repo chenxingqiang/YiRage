@@ -136,6 +136,32 @@ public:
   static std::atomic<int64_t> next_guid;
 };
 
+#if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
+inline bool valid_fingerprint_buffer(DTensor const &t) {
+  if (t.num_dims < 1 || t.num_dims > config::MAX_TENSOR_DIMS ||
+      t.fp_offset < 0 || t.fp_offset % sizeof(type::FPType) != 0 ||
+      static_cast<size_t>(t.fp_offset) >= config::MAX_DMEM_FP_SIZE)
+    return false;
+  size_t remaining =
+      (config::MAX_DMEM_FP_SIZE - t.fp_offset) / sizeof(type::FPType);
+  for (int d = 0; d < t.num_dims; ++d) {
+    if (t.dim[d] <= 0)
+      return false;
+    remaining /= t.dim[d];
+  }
+  return remaining != 0;
+}
+
+inline bool separate_fingerprint_buffers(DTensor const &a, DTensor const &b) {
+  return valid_fingerprint_buffer(a) && valid_fingerprint_buffer(b) &&
+         a.num_dims == b.num_dims && a.data_type == b.data_type &&
+         (a.fp_offset + a.fingerprint_size() <=
+              static_cast<size_t>(b.fp_offset) ||
+          b.fp_offset + b.fingerprint_size() <=
+              static_cast<size_t>(a.fp_offset));
+}
+#endif
+
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(DTensor, data_type, layout, num_dims, dim,
                                    guid)
 

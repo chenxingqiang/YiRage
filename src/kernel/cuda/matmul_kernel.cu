@@ -13,6 +13,7 @@
  * limitations under the License.
  */
 
+#include "kernel/conv2d.h"
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "kernel/matmul.h"
@@ -29,6 +30,28 @@ using namespace yirage::config;
 using namespace yirage::utils;
 
 #ifdef YIRAGE_FINGERPRINT_USE_CUDA
+namespace {
+__global__ void conv2d_fingerprint_kernel(Conv2dFingerprint spec,
+                                          FPType const *x, FPType const *w,
+                                          FPType *out, size_t count) {
+  size_t i = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < count)
+    out[i] = spec.evaluate(x, w, i);
+}
+} // namespace
+
+bool launch_conv2d_fingerprint(Conv2dFingerprint spec, FPType const *x,
+                               FPType const *w, FPType *out, size_t count,
+                               int device) {
+  if (cudaSetDevice(device) != cudaSuccess)
+    return false;
+  constexpr unsigned threads = 256;
+  conv2d_fingerprint_kernel<<<(count + threads - 1) / threads, threads>>>(
+      spec, x, w, out, count);
+  return cudaGetLastError() == cudaSuccess &&
+         cudaDeviceSynchronize() == cudaSuccess;
+}
+
 __global__ void compute_matmul_fingerprint(yirage::type::FPType *A_ptr,
                                            yirage::type::FPType *B_ptr,
                                            yirage::type::FPType *C_ptr,
