@@ -66,6 +66,10 @@ for both graph orders. Change both X and root W between runs, then restore
 them to detect stale buffers. Keep the final compute-to-NCCL join inside
 the timed interval. Timing policy fixtures provide no hardware evidence.
 
+Check CUDA row cache capacity and byte eviction independently. Include
+the lazy workspace for every rank in admission accounting. Reuse a tuned
+schedule only within its resident layout and ordered device mapping.
+
 Keep CUDA row graph replay opt-in and NCCL outside GEMM capture. Verify
 cache invalidation and fresh inputs across requests. Run both broadcast
 roots and batch counts 1, 2 and 4 in the deferred two-device campaign.

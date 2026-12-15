@@ -54,6 +54,7 @@ struct DeviceGuard {
   ~DeviceGuard() { cudaSetDevice(previous); }
 };
 
+constexpr size_t graph_workspace_bytes = 4 * 1024 * 1024;
 struct Rank {
   int device = -1;
   cudaStream_t stream = nullptr, compute = nullptr;
@@ -177,7 +178,7 @@ struct RowCollectiveSession::Impl : RowCollectiveProgram {
   }
 
   void capture(Rank &s) const {
-    constexpr size_t bytes = 4 * 1024 * 1024;
+    constexpr size_t bytes = graph_workspace_bytes;
     check(cublasCreate(&s.capture_blas));
     check(cublasSetStream(s.capture_blas, s.stream));
     check(cudaMalloc(&s.workspace, bytes));
@@ -452,37 +453,90 @@ RowCollectiveSession::calibrate(std::vector<float> const &inputs,
                                                            : Schedule::Serial;
 }
 
+RowCollectiveCache::RowCollectiveCache(size_t capacity, size_t budget_bytes)
+    : limit(capacity), budget(budget_bytes) {
+  if (!limit || !budget)
+    throw std::invalid_argument(
+        "Expected a positive cache capacity and byte budget");
+}
+size_t RowCollectiveCache::reservation_bytes(RowCollectiveProgram const &p) {
+  size_t bytes = graph_workspace_bytes;
+  constexpr size_t max_bytes = std::numeric_limits<size_t>::max();
+  for (auto count : {p.input_elements(), p.output_elements(),
+                     p.temporary_elements(), size_t(p.k) * p.n}) {
+    if (count > (max_bytes - bytes) / sizeof(float))
+      throw std::overflow_error("CUDA row allocation overflow");
+    bytes += count * sizeof(float);
+  }
+  if (bytes > max_bytes / size_t(p.ranks))
+    throw std::overflow_error("CUDA row reservation overflow");
+  return bytes * p.ranks;
+}
+size_t RowCollectiveCache::reserved_bytes() const {
+  size_t total = 0;
+  for (auto const &e : entries)
+    total += e.bytes;
+  return total;
+}
+search::ReorderSample RowCollectiveCache::run_auto(
+    RowCollectiveProgram const &program, std::vector<int> const &devices,
+    std::vector<float> const &inputs, std::vector<float> const &weights) {
+  return dispatch(program, devices, inputs, weights, std::nullopt);
+}
 search::ReorderSample
 RowCollectiveCache::run(RowCollectiveProgram const &program,
                         std::vector<int> const &devices,
                         std::vector<float> const &inputs,
                         std::vector<float> const &weights, Schedule schedule) {
+  return dispatch(program, devices, inputs, weights, schedule);
+}
+search::ReorderSample RowCollectiveCache::dispatch(
+    RowCollectiveProgram const &program, std::vector<int> const &devices,
+    std::vector<float> const &inputs, std::vector<float> const &weights,
+    std::optional<Schedule> schedule) {
   if (inputs.size() != program.ranks * program.input_elements() ||
       weights.size() != size_t(program.ranks) * program.k * program.n ||
       devices.size() != size_t(program.ranks) ||
       std::set<int>(devices.begin(), devices.end()).size() != devices.size() ||
       *std::min_element(devices.begin(), devices.end()) < 0 ||
-      (schedule != Schedule::Serial && schedule != Schedule::Pipeline &&
-       schedule != Schedule::Graph))
+      (schedule && schedule != Schedule::Serial &&
+       schedule != Schedule::Pipeline && schedule != Schedule::Graph))
     throw std::invalid_argument("Invalid CUDA row request");
-  bool hit = matches(program, devices);
-  if (!hit) {
-    // Evict first to bound peak device allocation to one session.
-    clear();
-    layout = program;
-    mapping = devices;
-    session = std::make_unique<RowCollectiveSession>(program, devices);
+  auto it = std::find_if(entries.begin(), entries.end(), [&](Entry const &e) {
+    return e.matches(program, devices);
+  });
+  bool hit = it != entries.end();
+  if (hit) {
+    entries.splice(entries.begin(), entries, it);
+  } else {
+    auto bytes = reservation_bytes(program);
+    if (bytes > budget)
+      throw std::length_error("CUDA row request exceeds cache budget");
+    auto used = reserved_bytes();
+    while (entries.size() >= limit || used > budget - bytes) {
+      used -= entries.back().bytes;
+      entries.pop_back();
+    }
+    entries.push_front(
+        {program, devices, bytes,
+         std::make_unique<RowCollectiveSession>(program, devices),
+         std::nullopt});
   }
+  auto &entry = entries.front();
   try {
-    // One execution per request. Calibration uses the separate session API.
-    auto sample = session->run(inputs, weights, schedule, 0, 1);
+    if (!schedule) {
+      if (!entry.tuned)
+        entry.tuned = entry.session->calibrate(inputs, weights);
+      schedule = entry.tuned;
+    }
+    auto result = entry.session->run(inputs, weights, *schedule, 0, 1);
     if (hit)
       ++hit_count;
     else
       ++miss_count;
-    return sample;
+    return result;
   } catch (...) {
-    clear();
+    entries.pop_front();
     throw;
   }
 }
