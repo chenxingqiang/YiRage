@@ -66,6 +66,11 @@ for both graph orders. Change both X and root W between runs, then restore
 them to detect stale buffers. Keep the final compute-to-NCCL join inside
 the timed interval. Timing policy fixtures provide no hardware evidence.
 
+Keep CUDA row graph replay opt-in and NCCL outside GEMM capture. Verify
+cache invalidation and fresh inputs across requests. Run both broadcast
+roots and batch counts 1, 2 and 4 in the deferred two-device campaign.
+Report cold and warm request costs separately from CUDA event timings.
+
 For Conv2d, check exact residues against integer-valued PyTorch FP64
 cross-correlation modulo 13,861. Keep reference accumulations below 2^53.
 Preserve the oversized-kernel regression with stride greater than one.

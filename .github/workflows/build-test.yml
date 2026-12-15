@@ -655,25 +655,22 @@ jobs:
           using namespace yirage;
           using Program = kernel::cuda::RowCollectiveProgram;
 
-          int main(int argc, char **argv) {
-            bool hardware = argc == 2 && std::string(argv[1]) == "--nccl";
-            if (argc != 1 && !hardware)
-              return 2;
+          void verify(bool hardware, int batches, int root) {
             for (bool gather : {false, true}) {
               int rows = gather ? 3 : 6;
               int out = gather ? 6 : 3;
               int n = gather ? 5 : 17;
-              constexpr int k = 9, batches = 2;
+              constexpr int k = 9;
               std::vector<float> x(2 * batches * rows * k), w(2 * k * n, -99);
               for (size_t i = 0; i < x.size(); ++i)
                 x[i] = int(i % 19) - 9;
               for (int i = 0; i < k * n; ++i)
-                w[k * n + i] = i % 7 - 3;
+                w[root * k * n + i] = i % 7 - 3;
               auto build = [&](kernel::Graph &g, bool moved, type::DataType dt) {
                 auto a = g.new_input({batches, rows, k}, {size_t(rows * k), k, 1}, dt,
                                      layout::DmemRowMajor);
                 auto b = g.broadcast(
-                    g.new_input({k, n}, {size_t(n), 1}, dt, layout::DmemRowMajor), 2, 1);
+                    g.new_input({k, n}, {size_t(n), 1}, dt, layout::DmemRowMajor), 2, root);
                 auto comm = [&](kernel::DTensor v) {
                   return gather ? g.all_gather(v, 2, 1) : g.reduce_scatter(v, 2, 1);
                 };
@@ -729,6 +726,19 @@ jobs:
                   duplicate = true;
                 }
                 assert(duplicate);
+                using Cache = kernel::cuda::RowCollectiveCache;
+                Cache cache;
+                assert(!cache.matches(*p, {0, 1}));
+                auto other = Program::lower(moved ? original : candidate).value();
+                assert(!p->same_layout(other));
+                assert(p->same_layout(*p));
+                bool bad_input = false;
+                try {
+                  cache.run(*p, {0, 1}, {}, w);
+                } catch (std::invalid_argument const &) {
+                  bad_input = true;
+                }
+                assert(bad_input && !cache.matches(*p, {0, 1}));
                 if (!hardware)
                   continue;
                 Session session(*p, {0, 1});
@@ -743,10 +753,30 @@ jobs:
                 auto next_w = w;
                 for (float &v : next_w)
                   v *= 3;
+                auto replay = cache.run(*p, {0, 1}, x, w, Schedule::Graph);
+                assert(replay.values == result.values);
+                assert(cache.matches(*p, {0, 1}));
+                assert(!cache.matches(other, {0, 1}));
+                assert(!cache.matches(*p, {1, 0}));
+                auto changed = cache.run(*p, {0, 1}, next_x, next_w, Schedule::Graph);
+                assert(cache.misses() == 1 && cache.hits() == 1);
                 auto second = session.run(next_x, next_w, Schedule::Pipeline);
                 for (size_t i = 0; i < result.values.size(); ++i)
                   assert(second.values.at(i) == -6 * result.values[i]);
+                assert(changed.values == second.values);
+                assert(cache.run(*p, {0, 1}, x, w, Schedule::Graph).values == result.values);
+                assert(cache.run(*p, {0, 1}, x, w, Schedule::Pipeline).values == result.values);
+                assert(cache.run(*p, {0, 1}, x, w, Schedule::Graph).values == result.values);
+                assert(cache.run(other, {0, 1}, x, w).values == result.values);
+                assert(cache.misses() == 2 && cache.hits() == 4);
+                cache.clear();
+                assert(!cache.matches(other, {0, 1}));
                 assert(session.run(x, w).values == result.values);
+                auto graph = session.run(x, w, Schedule::Graph);
+                assert(graph.values == result.values);
+                for (auto const &ns : {graph.latency_ns, overlap.latency_ns})
+                  assert(ns && std::isfinite(*ns) && *ns > 0);
+                std::cout << "B=" << batches << " root=" << root << " graph_ns=" << *graph.latency_ns << " ";
                 std::cout << "pipeline_ns=" << *overlap.latency_ns
                           << " selected_pipeline=" << (tuned == Schedule::Pipeline) << " ";
                 assert(result.values.size() == 2 * p->output_elements());
@@ -763,7 +793,7 @@ jobs:
                                 row = gather ? i % rows : dst * out + i;
                             expected +=
                                 double(x[((src * batches + b) * rows + row) * k + q]) *
-                                w[(k + q) * n + j];
+                                w[(root * k + q) * n + j];
                           }
                         assert(result.values[((dst * batches + b) * out + i) * n + j] ==
                                expected);
@@ -796,6 +826,15 @@ jobs:
                 }
               }
             }
+          }
+
+          int main(int argc, char **argv) {
+            bool hardware = argc == 2 && std::string(argv[1]) == "--nccl";
+            if (argc != 1 && !hardware)
+              return 2;
+            for (int batches : {1, 2, 4})
+              for (int root : {0, 1})
+                verify(hardware, batches, root);
           }
           CPP
           # Use CPU fingerprints so hosted runners can exercise the search and

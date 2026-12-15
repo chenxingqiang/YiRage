@@ -44,6 +44,12 @@ public:
   static std::optional<RowCollectiveProgram> lower(Graph const &graph);
   static std::optional<RowCollectiveProgram> lower(KernelConfig const &config);
 
+  bool same_layout(RowCollectiveProgram const &other) const {
+    return ranks == other.ranks && root == other.root &&
+           batches == other.batches && rows == other.rows &&
+           out_rows == other.out_rows && k == other.k && n == other.n &&
+           gather == other.gather && matmul_first == other.matmul_first;
+  }
   size_t input_elements() const { return size_t(batches) * rows * k; }
   size_t output_elements() const { return size_t(batches) * out_rows * n; }
   size_t temporary_elements() const {
@@ -63,6 +69,7 @@ public:
 
 private:
   friend class RowCollectiveSession;
+  friend class RowCollectiveCache;
   RowCollectiveProgram() = default;
   int ranks, root, batches, rows, out_rows, k, n;
   bool gather, matmul_first;
@@ -72,7 +79,8 @@ private:
 // Reuses device buffers and communicators. Each run refreshes X and root W.
 class RowCollectiveSession {
 public:
-  enum class Schedule { Serial, Pipeline };
+  // Graph replays the local flattened GEMM. NCCL stays outside capture.
+  enum class Schedule { Serial, Pipeline, Graph };
   RowCollectiveSession(RowCollectiveProgram const &program,
                        std::vector<int> const &devices);
   ~RowCollectiveSession();
@@ -93,6 +101,35 @@ public:
 private:
   struct Impl;
   std::unique_ptr<Impl> impl;
+};
+
+// Single-owner, one-entry cache. Each request supplies an already admitted
+// program. No request buffers, output values or search decisions are cached.
+class RowCollectiveCache {
+public:
+  using Schedule = RowCollectiveSession::Schedule;
+  search::ReorderSample run(RowCollectiveProgram const &program,
+                            std::vector<int> const &devices,
+                            std::vector<float> const &inputs,
+                            std::vector<float> const &weights,
+                            Schedule schedule = Schedule::Serial);
+  bool matches(RowCollectiveProgram const &program,
+               std::vector<int> const &devices) const {
+    return session && program.same_layout(*layout) && devices == mapping;
+  }
+  void clear() {
+    session.reset();
+    layout.reset();
+    mapping.clear();
+  }
+  size_t hits() const { return hit_count; }
+  size_t misses() const { return miss_count; }
+
+private:
+  std::optional<RowCollectiveProgram> layout;
+  std::vector<int> mapping;
+  std::unique_ptr<RowCollectiveSession> session;
+  size_t hit_count = 0, miss_count = 0;
 };
 
 // =============================================================================
