@@ -56,9 +56,15 @@ struct DeviceGuard {
 
 struct Rank {
   int device = -1;
-  cudaStream_t stream = nullptr;
+  cudaStream_t stream = nullptr, compute = nullptr;
+  cudaEvent_t ready = nullptr;
   cudaEvent_t start = nullptr, stop = nullptr;
   cublasHandle_t blas = nullptr;
+  // Capture owns a separate handle and stable workspace. Switching the
+  // eager handle between streams may reset its cuBLAS workspace.
+  cublasHandle_t capture_blas = nullptr;
+  cudaGraphExec_t gemm = nullptr;
+  void *workspace = nullptr;
   float *x = nullptr, *w = nullptr, *tmp = nullptr, *y = nullptr;
   Rank() = default;
   Rank(Rank const &) = delete;
@@ -66,6 +72,12 @@ struct Rank {
   ~Rank() {
     if (device < 0 || cudaSetDevice(device) != cudaSuccess)
       return;
+    if (gemm)
+      cudaGraphExecDestroy(gemm);
+    if (capture_blas)
+      cublasDestroy(capture_blas);
+    if (workspace)
+      cudaFree(workspace);
     if (blas)
       cublasDestroy(blas);
     if (x)
@@ -76,6 +88,10 @@ struct Rank {
       cudaFree(tmp);
     if (y)
       cudaFree(y);
+    if (ready)
+      cudaEventDestroy(ready);
+    if (compute)
+      cudaStreamDestroy(compute);
     if (start)
       cudaEventDestroy(start);
     if (stop)
@@ -106,147 +122,369 @@ struct Clique {
 search::ReorderSample RowCollectiveProgram::execute(
     std::vector<float> const &inputs, std::vector<float> const &weights,
     std::vector<int> const &devices, int warmup, int repetitions) const {
-  size_t weight_count = size_t(k) * n;
+  // Reject malformed host requests before creating a CUDA context.
   if (inputs.size() != ranks * input_elements() ||
-      weights.size() != ranks * weight_count ||
-      devices.size() != size_t(ranks) || warmup < 0 || repetitions <= 0 ||
-      std::set<int>(devices.begin(), devices.end()).size() != devices.size() ||
-      *std::min_element(devices.begin(), devices.end()) < 0)
-    throw std::invalid_argument(
-        "Invalid rank buffers, devices or iteration counts");
+      weights.size() != size_t(ranks) * k * n || warmup < 0 || repetitions <= 0)
+    throw std::invalid_argument("Invalid buffers or iteration counts");
+  RowCollectiveSession session(*this, devices);
+  return session.run(inputs, weights, RowCollectiveSession::Schedule::Serial,
+                     warmup, repetitions);
+}
 
-  DeviceGuard guard;
-  int count = 0;
-  check(cudaGetDeviceCount(&count));
-  if (*std::max_element(devices.begin(), devices.end()) >= count)
-    throw std::invalid_argument("CUDA device is outside the visible set");
+struct RowCollectiveSession::Impl : RowCollectiveProgram {
+  std::vector<Rank> state;
+  Clique group;
+  Impl(RowCollectiveProgram const &p, std::vector<int> const &devices)
+      : RowCollectiveProgram(p), state(ranks), group(ranks) {
+    size_t weight_count = size_t(k) * n;
+    int count = 0;
+    check(cudaGetDeviceCount(&count));
+    if (*std::max_element(devices.begin(), devices.end()) >= count)
+      throw std::invalid_argument("CUDA device is outside the visible set");
 
-  search::ReorderSample result;
-  result.values.resize(ranks * output_elements());
-  std::vector<Rank> state(ranks);
-  for (int r = 0; r < ranks; ++r) {
-    auto &s = state[r];
-    check(cudaSetDevice(devices[r]));
-    s.device = devices[r];
-    check(cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking));
-    check(cudaEventCreate(&s.start));
-    check(cudaEventCreate(&s.stop));
-    check(cublasCreate(&s.blas));
-    check(cublasSetStream(s.blas, s.stream));
-    check(cudaMalloc(&s.x, input_elements() * sizeof(float)));
-    check(cudaMalloc(&s.w, weight_count * sizeof(float)));
-    check(cudaMalloc(&s.tmp, temporary_elements() * sizeof(float)));
-    check(cudaMalloc(&s.y, output_elements() * sizeof(float)));
-    check(cudaMemcpyAsync(s.x, inputs.data() + r * input_elements(),
-                          input_elements() * sizeof(float),
-                          cudaMemcpyHostToDevice, s.stream));
-    if (r == root)
-      check(cudaMemcpyAsync(s.w, weights.data() + r * weight_count,
-                            weight_count * sizeof(float),
-                            cudaMemcpyHostToDevice, s.stream));
-  }
-  Clique group(ranks);
-  check(ncclCommInitAll(group.comms.data(), ranks, devices.data()));
-
-  // All ranks issue the same operation in one group. Always close the group
-  // before throwing, even when a call fails during submission.
-  auto collective = [&](int batch) {
-    check(ncclGroupStart());
-    ncclResult_t error = ncclSuccess;
     for (int r = 0; r < ranks; ++r) {
       auto &s = state[r];
-      ncclResult_t rc;
-      if (batch < 0) {
-        rc = ncclBroadcast(s.w, s.w, weight_count, ncclFloat, root,
-                           group.comms[r], s.stream);
-      } else {
-        auto *src = (matmul_first ? s.tmp : s.x) + batch * send_count();
-        auto *dst = (matmul_first ? s.y : s.tmp) + batch * receive_count();
-        rc = gather ? ncclAllGather(src, dst, send_count(), ncclFloat,
-                                    group.comms[r], s.stream)
-                    : ncclReduceScatter(src, dst, receive_count(), ncclFloat,
-                                        ncclSum, group.comms[r], s.stream);
-      }
-      if (rc != ncclSuccess)
-        error = rc;
+      check(cudaSetDevice(devices[r]));
+      s.device = devices[r];
+      check(cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking));
+      check(cudaStreamCreateWithFlags(&s.compute, cudaStreamNonBlocking));
+      check(cudaEventCreateWithFlags(&s.ready, cudaEventDisableTiming));
+      check(cudaEventCreate(&s.start));
+      check(cudaEventCreate(&s.stop));
+      check(cublasCreate(&s.blas));
+      check(cublasSetStream(s.blas, s.stream));
+      check(cudaMalloc(&s.x, input_elements() * sizeof(float)));
+      check(cudaMalloc(&s.w, weight_count * sizeof(float)));
+      check(cudaMalloc(&s.tmp, temporary_elements() * sizeof(float)));
+      check(cudaMalloc(&s.y, output_elements() * sizeof(float)));
     }
-    auto end = ncclGroupEnd();
-    check(error);
-    check(end);
-  };
-  auto step = [&] {
-    collective(-1); // Root weight broadcast precedes both orders.
-    if (!matmul_first)
-      for (int b = 0; b < batches; ++b)
-        collective(b);
-    for (auto &s : state) {
+    check(ncclCommInitAll(group.comms.data(), ranks, devices.data()));
+    group.complete = true;
+  }
+
+  cublasStatus_t multiply_local(Rank &s, cublasHandle_t handle, int first,
+                                int length) const {
+    int m = matmul_first ? rows : out_rows;
+    float alpha = 1, beta = 0;
+    size_t offset = size_t(first) * m;
+    auto *src = (matmul_first ? s.x : s.tmp) + offset * k;
+    auto *dst = (matmul_first ? s.tmp : s.y) + offset * n;
+    // Row-major XW is the column-major product W^T X^T.
+    return cublasGemmEx(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m * length, k,
+                        &alpha, s.w, CUDA_R_32F, n, src, CUDA_R_32F, k, &beta,
+                        dst, CUDA_R_32F, n, CUBLAS_COMPUTE_32F_PEDANTIC,
+                        CUBLAS_GEMM_DEFAULT);
+  }
+
+  void capture(Rank &s) const {
+    constexpr size_t bytes = 4 * 1024 * 1024;
+    check(cublasCreate(&s.capture_blas));
+    check(cublasSetStream(s.capture_blas, s.stream));
+    check(cudaMalloc(&s.workspace, bytes));
+    check(cublasSetWorkspace(s.capture_blas, s.workspace, bytes));
+    check(cudaStreamBeginCapture(s.stream, cudaStreamCaptureModeThreadLocal));
+    // End capture even if cuBLAS rejects submission. All device pointers
+    // live for the session and scalar factors are passed in host mode.
+    auto submitted = multiply_local(s, s.capture_blas, 0, batches);
+    cudaGraph_t graph = nullptr;
+    auto ended = cudaStreamEndCapture(s.stream, &graph);
+    if (submitted != CUBLAS_STATUS_SUCCESS || ended != cudaSuccess || !graph) {
+      if (graph)
+        cudaGraphDestroy(graph);
+      check(submitted);
+      check(ended);
+      throw std::runtime_error("Empty cuBLAS capture");
+    }
+    auto instantiated =
+        cudaGraphInstantiate(&s.gemm, graph, nullptr, nullptr, 0);
+    auto released = cudaGraphDestroy(graph);
+    check(instantiated);
+    check(released);
+  }
+
+  search::ReorderSample execute_batch(std::vector<float> const &inputs,
+                                      std::vector<float> const &weights,
+                                      Schedule schedule, int warmup,
+                                      int repetitions) {
+    group.complete = false;
+    bool pipeline = schedule == Schedule::Pipeline && batches > 1;
+    search::ReorderSample result;
+    result.values.resize(ranks * output_elements());
+    size_t weight_count = size_t(k) * n;
+    for (int r = 0; r < ranks; ++r) {
+      auto &s = state[r];
       check(cudaSetDevice(s.device));
-      float alpha = 1, beta = 0;
-      int m = batches * (matmul_first ? rows : out_rows);
-      // Row-major XW is the column-major product W^T X^T. Flatten B and M
-      // because the broadcast weight is shared across all batches.
-      check(cublasGemmEx(s.blas, CUBLAS_OP_N, CUBLAS_OP_N, n, m, k, &alpha, s.w,
-                         CUDA_R_32F, n, matmul_first ? s.x : s.tmp, CUDA_R_32F,
-                         k, &beta, matmul_first ? s.tmp : s.y, CUDA_R_32F, n,
-                         CUBLAS_COMPUTE_32F_PEDANTIC, CUBLAS_GEMM_DEFAULT));
+      if (schedule == Schedule::Graph) {
+        if (!s.gemm)
+          capture(s);
+      } else {
+        check(cublasSetStream(s.blas, pipeline ? s.compute : s.stream));
+      }
+      check(cudaMemcpyAsync(s.x, inputs.data() + r * input_elements(),
+                            input_elements() * sizeof(float),
+                            cudaMemcpyHostToDevice, s.stream));
+      if (r == root)
+        check(cudaMemcpyAsync(s.w, weights.data() + r * weight_count,
+                              weight_count * sizeof(float),
+                              cudaMemcpyHostToDevice, s.stream));
     }
-    if (matmul_first)
-      for (int b = 0; b < batches; ++b)
-        collective(b);
-  };
-  auto wait = [&] {
-    // Poll every communicator while streams are busy so a peer error can
-    // abort the clique instead of blocking in a single stream synchronize.
-    bool busy;
-    do {
-      busy = false;
+
+    // All ranks issue the same operation in one group. Always close the group
+    // before throwing, even when a call fails during submission.
+    auto collective = [&](int batch) {
+      check(ncclGroupStart());
+      ncclResult_t error = ncclSuccess;
       for (int r = 0; r < ranks; ++r) {
         auto &s = state[r];
-        check(cudaSetDevice(s.device));
-        auto status = cudaStreamQuery(s.stream);
-        if (status == cudaErrorNotReady)
-          busy = true;
-        else
-          check(status);
-        ncclResult_t async_status;
-        check(ncclCommGetAsyncError(group.comms[r], &async_status));
-        check(async_status);
+        ncclResult_t rc;
+        if (batch < 0) {
+          rc = ncclBroadcast(s.w, s.w, weight_count, ncclFloat, root,
+                             group.comms[r], s.stream);
+        } else {
+          auto *src = (matmul_first ? s.tmp : s.x) + batch * send_count();
+          auto *dst = (matmul_first ? s.y : s.tmp) + batch * receive_count();
+          rc = gather ? ncclAllGather(src, dst, send_count(), ncclFloat,
+                                      group.comms[r], s.stream)
+                      : ncclReduceScatter(src, dst, receive_count(), ncclFloat,
+                                          ncclSum, group.comms[r], s.stream);
+        }
+        if (rc != ncclSuccess)
+          error = rc;
       }
-      if (busy)
-        std::this_thread::yield();
-    } while (busy);
-  };
+      auto end = ncclGroupEnd();
+      check(error);
+      check(end);
+    };
+    // A wait captures the current recording. Re-record only after the
+    // consumer has enqueued its wait. No event crosses device boundaries.
+    auto handoff = [&](bool from_compute) {
+      for (auto &s : state) {
+        check(cudaSetDevice(s.device));
+        check(cudaEventRecord(s.ready, from_compute ? s.compute : s.stream));
+        check(cudaStreamWaitEvent(from_compute ? s.stream : s.compute, s.ready,
+                                  0));
+      }
+    };
+    auto multiply = [&](int first, int length) {
+      for (auto &s : state) {
+        check(cudaSetDevice(s.device));
+        if (schedule == Schedule::Graph)
+          check(cudaGraphLaunch(s.gemm, s.stream));
+        else
+          check(multiply_local(s, s.blas, first, length));
+      }
+    };
+    auto step = [&] {
+      collective(-1);
+      if (!pipeline) {
+        if (matmul_first)
+          multiply(0, batches);
+        for (int b = 0; b < batches; ++b)
+          collective(b);
+        if (!matmul_first)
+          multiply(0, batches);
+        return;
+      }
+      // Batches use disjoint slices. Only a producer and its own consumer
+      // need an edge. Join on the NCCL stream before reusing W or timing.
+      if (matmul_first)
+        handoff(false); // Broadcast -> first GEMM.
+      for (int b = 0; b < batches; ++b) {
+        if (matmul_first) {
+          multiply(b, 1);
+          handoff(true);
+          collective(b);
+        } else {
+          collective(b);
+          handoff(false);
+          multiply(b, 1);
+        }
+      }
+      if (!matmul_first)
+        handoff(true);
+    };
+    auto wait = [&] {
+      // Poll every communicator while streams are busy so a peer error can
+      // abort the clique instead of blocking in a single stream synchronize.
+      bool busy;
+      do {
+        busy = false;
+        for (int r = 0; r < ranks; ++r) {
+          auto &s = state[r];
+          check(cudaSetDevice(s.device));
+          auto status = cudaStreamQuery(s.stream);
+          if (status == cudaErrorNotReady)
+            busy = true;
+          else
+            check(status);
+          ncclResult_t async_status;
+          check(ncclCommGetAsyncError(group.comms[r], &async_status));
+          check(async_status);
+        }
+        if (busy)
+          std::this_thread::yield();
+      } while (busy);
+    };
 
-  for (int i = 0; i < warmup; ++i)
-    step();
-  wait();
-  for (auto &s : state) {
-    check(cudaSetDevice(s.device));
-    check(cudaEventRecord(s.start, s.stream));
+    for (int i = 0; i < warmup; ++i)
+      step();
+    wait();
+    for (auto &s : state) {
+      check(cudaSetDevice(s.device));
+      check(cudaEventRecord(s.start, s.stream));
+    }
+    for (int i = 0; i < repetitions; ++i)
+      step();
+    for (auto &s : state) {
+      check(cudaSetDevice(s.device));
+      check(cudaEventRecord(s.stop, s.stream));
+    }
+    wait();
+    double slowest = 0;
+    for (int r = 0; r < ranks; ++r) {
+      auto &s = state[r];
+      check(cudaSetDevice(s.device));
+      float ms = 0;
+      check(cudaEventElapsedTime(&ms, s.start, s.stop));
+      if (!std::isfinite(ms) || ms <= 0)
+        throw std::runtime_error("Invalid CUDA event duration");
+      slowest = std::max(slowest, double(ms) * 1e6 / repetitions);
+      check(cudaMemcpy(result.values.data() + r * output_elements(), s.y,
+                       output_elements() * sizeof(float),
+                       cudaMemcpyDeviceToHost));
+    }
+    result.latency_ns = slowest;
+    group.complete = true;
+    return result;
   }
-  for (int i = 0; i < repetitions; ++i)
-    step();
-  for (auto &s : state) {
-    check(cudaSetDevice(s.device));
-    check(cudaEventRecord(s.stop, s.stream));
+};
+
+RowCollectiveSession::RowCollectiveSession(RowCollectiveProgram const &program,
+                                           std::vector<int> const &devices) {
+  if (devices.size() != size_t(program.ranks) ||
+      std::set<int>(devices.begin(), devices.end()).size() != devices.size() ||
+      *std::min_element(devices.begin(), devices.end()) < 0)
+    throw std::invalid_argument("Expected one distinct CUDA device per rank");
+  DeviceGuard guard;
+  impl = std::make_unique<Impl>(program, devices);
+}
+
+RowCollectiveSession::~RowCollectiveSession() {
+  if (!impl)
+    return;
+  int previous = 0;
+  bool restore = cudaGetDevice(&previous) == cudaSuccess;
+  impl.reset();
+  if (restore)
+    cudaSetDevice(previous);
+}
+
+search::ReorderSample
+RowCollectiveSession::run(std::vector<float> const &inputs,
+                          std::vector<float> const &weights, Schedule schedule,
+                          int warmup, int repetitions) {
+  if (!impl)
+    throw std::runtime_error("CUDA row session failed and must be recreated");
+  if (inputs.size() != impl->ranks * impl->input_elements() ||
+      weights.size() != size_t(impl->ranks) * impl->k * impl->n || warmup < 0 ||
+      repetitions <= 0 ||
+      (schedule != Schedule::Serial && schedule != Schedule::Pipeline &&
+       schedule != Schedule::Graph))
+    throw std::invalid_argument(
+        "Invalid buffers, schedule or iteration counts");
+  DeviceGuard guard;
+  try {
+    return impl->execute_batch(inputs, weights, schedule, warmup, repetitions);
+  } catch (...) {
+    // Abort all ranks before their buffers are released. Never reuse a
+    // communicator after a partial submission or asynchronous error.
+    impl.reset();
+    throw;
   }
-  wait();
-  double slowest = 0;
-  for (int r = 0; r < ranks; ++r) {
-    auto &s = state[r];
-    check(cudaSetDevice(s.device));
-    float ms = 0;
-    check(cudaEventElapsedTime(&ms, s.start, s.stop));
-    if (!std::isfinite(ms) || ms <= 0)
-      throw std::runtime_error("Invalid CUDA event duration");
-    slowest = std::max(slowest, double(ms) * 1e6 / repetitions);
-    check(cudaMemcpy(result.values.data() + r * output_elements(), s.y,
-                     output_elements() * sizeof(float),
-                     cudaMemcpyDeviceToHost));
+}
+
+bool RowCollectiveSession::prefer_pipeline(
+    std::array<double, 3> const &serial, std::array<double, 3> const &pipeline,
+    double min_savings_ns) {
+  if (!std::isfinite(min_savings_ns) || min_savings_ns < 0)
+    return false;
+  int wins = 0;
+  for (size_t i = 0; i < serial.size(); ++i) {
+    if (!std::isfinite(serial[i]) || !std::isfinite(pipeline[i]) ||
+        serial[i] <= 0 || pipeline[i] <= 0)
+      return false;
+    double delta = serial[i] - pipeline[i];
+    if (delta > 0 && delta >= min_savings_ns)
+      ++wins;
   }
-  result.latency_ns = slowest;
-  group.complete = true;
-  return result;
+  return wins >= 2;
+}
+
+RowCollectiveSession::Schedule
+RowCollectiveSession::calibrate(std::vector<float> const &inputs,
+                                std::vector<float> const &weights,
+                                double min_savings_ns) {
+  if (!impl)
+    throw std::runtime_error("CUDA row session failed and must be recreated");
+  if (!std::isfinite(min_savings_ns) || min_savings_ns < 0)
+    throw std::invalid_argument("Invalid CUDA savings threshold");
+  if (inputs.size() != impl->ranks * impl->input_elements() ||
+      weights.size() != size_t(impl->ranks) * impl->k * impl->n)
+    throw std::invalid_argument("Invalid calibration buffers");
+  if (impl->batches == 1)
+    return Schedule::Serial;
+  std::array<double, 3> serial{}, pipeline{};
+  for (size_t i = 0; i < serial.size(); ++i) {
+    auto a =
+        run(inputs, weights, i % 2 ? Schedule::Pipeline : Schedule::Serial);
+    auto b =
+        run(inputs, weights, i % 2 ? Schedule::Serial : Schedule::Pipeline);
+    if (i % 2)
+      std::swap(a, b);
+    if (a.values != b.values ||
+        !std::all_of(a.values.begin(), a.values.end(),
+                     [](float v) { return std::isfinite(v); }))
+      return Schedule::Serial;
+    serial[i] = a.latency_ns.value_or(0);
+    pipeline[i] = b.latency_ns.value_or(0);
+  }
+  return prefer_pipeline(serial, pipeline, min_savings_ns) ? Schedule::Pipeline
+                                                           : Schedule::Serial;
+}
+
+search::ReorderSample
+RowCollectiveCache::run(RowCollectiveProgram const &program,
+                        std::vector<int> const &devices,
+                        std::vector<float> const &inputs,
+                        std::vector<float> const &weights, Schedule schedule) {
+  if (inputs.size() != program.ranks * program.input_elements() ||
+      weights.size() != size_t(program.ranks) * program.k * program.n ||
+      devices.size() != size_t(program.ranks) ||
+      std::set<int>(devices.begin(), devices.end()).size() != devices.size() ||
+      *std::min_element(devices.begin(), devices.end()) < 0 ||
+      (schedule != Schedule::Serial && schedule != Schedule::Pipeline &&
+       schedule != Schedule::Graph))
+    throw std::invalid_argument("Invalid CUDA row request");
+  bool hit = matches(program, devices);
+  if (!hit) {
+    // Evict first to bound peak device allocation to one session.
+    clear();
+    layout = program;
+    mapping = devices;
+    session = std::make_unique<RowCollectiveSession>(program, devices);
+  }
+  try {
+    // One execution per request. Calibration uses the separate session API.
+    auto sample = session->run(inputs, weights, schedule, 0, 1);
+    if (hit)
+      ++hit_count;
+    else
+      ++miss_count;
+    return sample;
+  } catch (...) {
+    clear();
+    throw;
+  }
 }
 
 } // namespace cuda
