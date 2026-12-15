@@ -63,3 +63,69 @@ def test_torch_forward_bench_runs(serving, torch):
     assert eng.mean_ms > 0
     assert hyb.mean_ms > 0
     assert eng.device == model.device
+
+
+def test_row_projection_mapping(serving, torch):
+    import pytest
+    from yirage.serving.torch_engine import RowProjection
+
+    for ids in ((0,), (1, 1), (-1, 0), (0, True)):
+        with pytest.raises(ValueError):
+            RowProjection(ids)
+    with pytest.raises(ValueError):
+        RowProjection((3, 1), root=2)
+    projection = RowProjection((3, 1, 0), root=1)
+    x = torch.arange(35, dtype=torch.float32).view(7, 5)
+    w = torch.arange(20, dtype=torch.float32).view(5, 4)
+    shards = projection.shard(x)
+    assert shards.shape == (3, 3, 5)
+    assert torch.equal(shards[1], x[3:6])
+    assert torch.equal(shards[2, 0], x[6])
+    assert not shards[2, 1:].count_nonzero()
+    assert torch.equal(projection(x, w), x @ w)
+    with pytest.raises(ValueError):
+        projection(x.double(), w)
+    with pytest.raises(ValueError):
+        projection(x, w.T)
+
+
+def test_row_projection_engine(serving, torch):
+    from yirage.serving.torch_engine import RowProjection
+
+    projection = RowProjection((2, 0), root=1)
+    kwargs = dict(hidden_size=9, intermediate_size=17, device="cpu")
+    ref = serving.TorchEngineModel(2, **kwargs)
+    model = serving.TorchEngineModel(2, **kwargs, row_projection=projection)
+    for rows in (1, 2, 3, 7):
+        x = torch.randn(rows, 9)
+        torch.testing.assert_close(model.forward_engine_full(x), ref.forward_engine_full(x))
+    assert projection.calls == 6
+    assert model.inspect()["row_backend"] == "torch_reference"
+
+
+def test_native_row_projection(serving, torch):
+    import os
+    import pytest
+    from yirage.serving.torch_engine import RowProjection
+
+    path = os.environ.get("YIRAGE_TEST_ROW_LIBRARY")
+    if not path:
+        pytest.skip("Optional NCCL row library unavailable")
+    kwargs = dict(hidden_size=9, intermediate_size=17, device="cpu")
+    x = torch.randn(5, 9)
+    with RowProjection((1, 0), root=1, library=path, budget_bytes=1) as projection:
+        model = serving.TorchEngineModel(2, **kwargs, row_projection=projection)
+        with pytest.raises(RuntimeError, match="budget"):
+            model.forward_engine_full(x)
+        assert projection.calls == 0
+    with pytest.raises(RuntimeError, match="closed"):
+        model.forward_engine_full(x)
+    if os.environ.get("YIRAGE_TEST_ROW_HARDWARE") == "1":
+        ref = serving.TorchEngineModel(2, **kwargs)
+        for root in (0, 1):
+            with RowProjection((1, 0), root=root, library=path) as projection:
+                model = serving.TorchEngineModel(2, **kwargs, row_projection=projection)
+                for hidden in (x, -x, x[:2], x):
+                    torch.testing.assert_close(model.forward_engine_full(hidden),
+                                               ref.forward_engine_full(hidden))
+                assert projection.calls == 8

@@ -66,6 +66,11 @@ for both graph orders. Change both X and root W between runs, then restore
 them to detect stale buffers. Keep the final compute-to-NCCL join inside
 the timed interval. Timing policy fixtures provide no hardware evidence.
 
+Keep serving row projection explicit and host-staged. Check the root
+as a rank in the ordered device map, trim padded rows before the residual,
+and propagate native failures. A pre-allocation rejection tests the ABI
+only. Run the two-device parity test separately from host CI.
+
 Check CUDA row cache capacity and byte eviction independently. Include
 the lazy workspace for every rank in admission accounting. Reuse a tuned
 schedule only within its resident layout and ordered device mapping.

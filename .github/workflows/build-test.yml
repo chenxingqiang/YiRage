@@ -889,6 +889,16 @@ jobs:
             -lcublas -lcudart -l:libnccl.so.2 -o "$RUNNER_TEMP/rows"
           "$RUNNER_TEMP/rows"
 
+          # Exercise the Python ABI with a budget rejection before CUDA initialization.
+          export YIRAGE_TEST_ROW_LIBRARY="$RUNNER_TEMP/libyirage_serving_rows.so"
+          g++ "${flags[@]}" -DYIRAGE_BUILD_NCCL_ROWS -fPIC -shared -Wl,-z,defs \
+            src/kernel/cuda/cuda_optimizer.cc -L"$CUDA_HOME/lib64" -L"$NCCL_HOME/lib" \
+            -Wl,-rpath,"$CUDA_HOME/lib64:$NCCL_HOME/lib" -lcublas -lcudart \
+            -l:libnccl.so.2 -o "$YIRAGE_TEST_ROW_LIBRARY"
+          python3 -m pip install pytest
+          PYTHONPATH=python:tests/python YIRAGE_BACKEND=cpu python3 -m pytest -q \
+            tests/python/test_runtime_fusion_torch.py -k row_projection
+
       - name: Test YiRage Import
         run: |
           # Report all missing operator fingerprints before the loader stops at the first.

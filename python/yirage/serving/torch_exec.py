@@ -79,6 +79,7 @@ def mlp_torch(
     w_gate,
     w_up,
     w_down,
+    row_projection=None,
     eps: float = 1e-6,
 ):
     """Qwen-style fused MLP: rmsnorm + silu(gate)*up + down + residual."""
@@ -91,7 +92,8 @@ def mlp_torch(
     gate = h @ w_gate
     up = h @ w_up
     mid = F.silu(gate) * up
-    return hidden + mid @ w_down
+    down = mid @ w_down if row_projection is None else row_projection(mid, w_down)
+    return hidden + down
 
 
 @dataclass
