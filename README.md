@@ -481,6 +481,50 @@ timings. Explicit `run` bypasses tuning. Both refresh inputs and weights.
 Execution errors discard the affected entry. Only successful requests
 count toward hits and misses. Clearing the cache preserves the counters.
 
+**Tensor-parallel SwiGLU on existing process groups**
+
+Use `TorchEngineModel(..., tp_group=group, tile_rows=128)` on every
+rank with the same seed and replicated token rows. This mode partitions
+the intermediate dimension and is mutually exclusive with RowProjection.
+Gate and up own matching output columns. Down owns the corresponding
+input rows. Only the partial down results need SUM. The decoder adds
+one residual after reduction. Dense weights can split unevenly as long
+as each rank gets at least one intermediate channel.
+
+For existing bias-free, unquantized Qwen2 layers, bind inside each worker
+after engine initialization and weight loading. The adapter borrows the
+TP device group and local parameters. It does not initialize or destroy
+distributed state. Rebind after replacing parameters or changing groups.
+
+```python
+from yirage.serving.torch_engine import TensorParallelMLP
+
+import torch
+# Use "sglang" inside SGLang workers.
+project = TensorParallelMLP.from_engine(layer.mlp, "vllm", tile_rows=128)
+with torch.inference_mode():
+    down = project(normalized_hidden)
+```
+
+Call this in place of the MLP only. The engine retains normalization,
+attention and residual ownership. Do not reduce the result a second time.
+Inputs must be identical [tokens, hidden] matrices across ranks, with
+matching dtype, token order, tile size and invocation order. Do not use
+this path for sequence sharding, quantized weights, deferred reductions,
+or CUDA graph capture. No engine method is patched automatically.
+
+`compile_tp_mlp` builds a static list of compute, SUM and wait steps.
+Zero tile size selects one synchronous reduction. With multiple tiles
+the next local MLP is submitted before waiting for the previous SUM.
+A final wait precedes consumption. This ordering permits overlap. Compare
+traces and latency against the synchronous path before choosing a tile
+size for deployment.
+
+Run `python -m pytest tests/python/test_runtime_fusion_torch.py -k tensor_parallel`
+with `PYTHONPATH=python:tests/python` on a host permitting loopback Gloo.
+Run separately with `YIRAGE_TEST_TP_ENGINE=vllm` and
+`YIRAGE_TEST_TP_ENGINE=sglang` in their respective CPU environments.
+
 **Opt-in serving down projection**
 
 With the same CMake flags, build the shared target

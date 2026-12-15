@@ -55,6 +55,13 @@ jobs:
       - name: Install vLLM CPU wheel + transformers
         run: bash scripts/setup_serving_vllm_cpu.sh
 
+      - name: vLLM two-rank native TP group
+        env:
+          YIRAGE_TEST_TP_ENGINE: vllm
+          YIRAGE_BACKEND: cpu
+          PYTHONPATH: python:tests/python
+        run: timeout 240 python3 -m pytest -q -o addopts="" tests/python/test_runtime_fusion_torch.py -k tensor_parallel
+
       - name: Serving CPU cert pytest gate (incl. version pin drift guard)
         env:
           YIRAGE_BACKEND: cpu
@@ -87,6 +94,8 @@ jobs:
           python3 -m pip install pytest numpy
           python3 -m pip install "sglang==1.0.0"
           python3 -c "import sglang, torch; print('sglang', sglang.__version__, 'torch', torch.__version__)"
+          YIRAGE_TEST_TP_ENGINE=sglang timeout 240 python3 -m pytest -q -o addopts="" \
+            tests/python/test_runtime_fusion_torch.py -k tensor_parallel
           python3 -m pytest -q --tb=short --junitxml=/tmp/sglang-native.xml \
             tests/python/test_runtime_fusion_s12_sglang_e2e.py::test_sglang_qwen2_mlp_rf_e2e \
             tests/python/test_runtime_fusion_s48_sglang_native_generation.py::test_sglang_native_mlp_generation_when_installed \

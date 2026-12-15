@@ -747,3 +747,32 @@ def search_kv_cpu(
     if metrics[2] > max_relative_l2:
         return KvSearchResult("identity", shortlist, "held-out error exceeds limit", *metrics)
     return KvSearchResult(winner, shortlist, None, *metrics)
+
+
+@dataclass(frozen=True)
+class TPMLPPlan:
+    """Ordered token intervals with at most one outstanding SUM."""
+
+    tiles: Tuple[Tuple[int, int], ...]
+    steps: Tuple[Tuple[str, int], ...]
+
+    @property
+    def overlap(self) -> bool:
+        return len(self.tiles) > 1
+
+
+def compile_tp_mlp(rows: int, tile_rows: int = 0) -> TPMLPPlan:
+    """Lower a shared token tile size to compute and SUM boundaries."""
+    if any(type(i) is not int or i < 0 for i in (rows, tile_rows)):
+        raise ValueError("Expected nonnegative integer token and tile counts")
+    step = tile_rows or max(rows, 1)
+    tiles = tuple((i, min(rows, i + step)) for i in range(0, rows, step))
+    steps = []
+    for i in range(len(tiles)):
+        steps.append(("compute", i))
+        if i:
+            steps.append(("wait", i - 1))
+        steps.append(("sum", i))
+    if len(tiles) > 1:
+        steps.append(("wait", len(tiles) - 1))
+    return TPMLPPlan(tiles, tuple(steps))

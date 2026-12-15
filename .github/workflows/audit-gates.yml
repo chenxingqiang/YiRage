@@ -31,6 +31,7 @@ jobs:
           PYTHONPATH: python:tests/python
         run: |
           python scripts/check_backend_matrix.py
+          timeout 120 python -m pytest -q -o addopts="" tests/python/test_runtime_fusion_torch.py -k tensor_parallel
           python -m pytest -q \
             tests/python/test_audit_release_gates.py \
             tests/python/test_runtime_fusion_s32_engine_g1_regression.py \
@@ -52,6 +53,7 @@ jobs:
           python -m pip install -U pip pytest numpy
           python -m pip install torch
           python scripts/check_backend_matrix.py
+          timeout 120 python -m pytest -q -o addopts="" tests/python/test_runtime_fusion_torch.py -k tensor_parallel
           python -m pytest -q tests/python/test_audit_release_gates.py
           python - <<'PY'
           import os
