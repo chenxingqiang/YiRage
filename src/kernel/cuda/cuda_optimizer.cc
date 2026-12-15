@@ -24,6 +24,7 @@
 #include "search/comet/compound_search.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cublas_v2.h>
 #include <nccl.h>
 #include <set>
@@ -539,6 +540,71 @@ search::ReorderSample RowCollectiveCache::dispatch(
     entries.pop_front();
     throw;
   }
+}
+
+// Fixed serving operation: local X @ broadcast(W), then AllGather on M.
+// No algebraic rewrite or SUM reassociation is requested by this entry point.
+RowCollectiveProgram RowCollectiveProgram::projection(int ranks, int root,
+                                                      int rows, int k, int n) {
+  if (ranks < 2 || root < 0 || root >= ranks || rows <= 0 || k <= 0 || n <= 0 ||
+      rows > std::numeric_limits<int>::max() / ranks)
+    throw std::invalid_argument("Invalid serving projection layout");
+  RowCollectiveProgram p;
+  p.ranks = ranks;
+  p.root = root;
+  p.batches = 1;
+  p.rows = rows;
+  p.out_rows = rows * ranks;
+  p.k = k;
+  p.n = n;
+  p.gather = true;
+  p.matmul_first = true;
+  return p;
+}
+
+extern "C" void *yirage_rows_create_v1(size_t capacity,
+                                       size_t budget) noexcept {
+  try {
+    return new RowCollectiveCache(capacity, budget);
+  } catch (...) {
+    return nullptr;
+  }
+}
+extern "C" void yirage_rows_destroy_v1(void *handle) noexcept {
+  delete static_cast<RowCollectiveCache *>(handle);
+}
+
+// The caller owns contiguous host buffers. Return one complete rank replica.
+extern "C" int yirage_rows_project_v1(void *handle, int const *ids, int ranks,
+                                      int root, int rows, int k, int n,
+                                      float const *x, size_t nx, float const *w,
+                                      size_t nw, float *out, size_t ny,
+                                      char *error, size_t length) noexcept {
+  try {
+    auto p = RowCollectiveProgram::projection(ranks, root, rows, k, n);
+    if (!handle || !ids || !x || !w || !out ||
+        nx != size_t(ranks) * p.input_elements() || nw != size_t(k) * n ||
+        ny != p.output_elements())
+      throw std::invalid_argument("Invalid serving projection buffers");
+    auto *cache = static_cast<RowCollectiveCache *>(handle);
+    if (RowCollectiveCache::reservation_bytes(p) > cache->budget_bytes())
+      throw std::length_error("Projection exceeds cache budget");
+    std::vector<float> weights(nw * ranks, 0);
+    std::copy_n(w, nw, weights.data() + nw * root);
+    auto result = cache->run(p, std::vector<int>(ids, ids + ranks),
+                             std::vector<float>(x, x + nx), weights);
+    if (result.values.size() != ny * ranks)
+      throw std::runtime_error("Incomplete row gather");
+    std::copy_n(result.values.data(), ny, out);
+    return 0;
+  } catch (std::exception const &e) {
+    if (error && length)
+      std::snprintf(error, length, "%s", e.what());
+  } catch (...) {
+    if (error && length)
+      std::snprintf(error, length, "Unknown CUDA projection error");
+  }
+  return 1;
 }
 
 } // namespace cuda

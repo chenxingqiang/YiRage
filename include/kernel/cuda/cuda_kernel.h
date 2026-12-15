@@ -43,6 +43,8 @@ namespace cuda {
 // a verified CUDA selection with a complete numerical and timing probe.
 class RowCollectiveProgram {
 public:
+  static RowCollectiveProgram projection(int ranks, int root, int rows, int k,
+                                         int n);
   static std::optional<RowCollectiveProgram> lower(Graph const &graph);
   static std::optional<RowCollectiveProgram> lower(KernelConfig const &config);
 
@@ -113,6 +115,7 @@ public:
   RowCollectiveCache() = default;
   RowCollectiveCache(size_t capacity, size_t budget_bytes);
   static size_t reservation_bytes(RowCollectiveProgram const &program);
+  size_t budget_bytes() const { return budget; }
   size_t reserved_bytes() const;
   size_t size() const { return entries.size(); }
   search::ReorderSample run_auto(RowCollectiveProgram const &program,

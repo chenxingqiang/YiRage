@@ -481,8 +481,44 @@ timings. Explicit `run` bypasses tuning. Both refresh inputs and weights.
 Execution errors discard the affected entry. Only successful requests
 count toward hits and misses. Clearing the cache preserves the counters.
 
-This C++ interface expects rank-major host buffers and an explicit
-device map. The single-device Python serving MLP does not dispatch to it.
+**Opt-in serving down projection**
+
+With the same CMake flags, build the shared target
+`cmake --build build --target yirage_serving_rows`. Pass the absolute
+library path to select native execution. Omitting the library selects a
+sharded PyTorch reference. Omitting the projection keeps normal execution.
+
+```python
+import torch
+from yirage.serving.torch_engine import RowProjection, TorchEngineModel
+
+with RowProjection((1, 0), root=1, library="/absolute/path/libyirage_serving_rows.so") as rows:
+    model = TorchEngineModel(2, device="cpu", row_projection=rows)
+    with torch.inference_mode():
+        output = model.forward_engine_full(torch.randn(5, 32))
+```
+
+The built-in Torch engine stages rank-2 FP32 inference tensors on the
+host. Attention, normalization, gate/up and residual stay on CPU. A local
+matmul handles fewer tokens than ranks. For larger requests, pad the
+intermediate matrix at the end, split contiguous token rows in rank
+order, and broadcast the full current [K,N] weight from the root rank.
+In the example rank 1 owns CUDA device 0. Each device computes its
+own rows before AllGather. Return one replica and trim padding before
+adding the residual. This is row parallelism over tokens. There is no
+split along K, reduction of partial products or checkpoint conversion.
+
+One projection serializes access to the session cache across layers.
+Each call refreshes weights. Native failures propagate to the caller.
+The fixed layout uses one flattened batch and the serial schedule.
+Host copies, replicated outputs and per-call broadcasts can dominate
+latency. This path does not enable multi-process vLLM or SGLang execution.
+
+Set `YIRAGE_TEST_ROW_LIBRARY` to the built library and run
+`python -m pytest tests/python/test_runtime_fusion_torch.py -k row_projection`.
+The host checks cover reference parity and native rejection before
+device allocation. Add `YIRAGE_TEST_ROW_HARDWARE=1` only for two-GPU
+acceptance with reversed device order, both roots and changing inputs.
 
 Graph mode is opt-in. It lazily captures the flattened FP32 GEMM on
 each rank with a dedicated cuBLAS handle and 4 MiB workspace per rank.
