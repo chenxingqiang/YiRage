@@ -16,6 +16,123 @@ from .engine_stub import QWEN2_MLP_HF_ATTACH
 from .torch_exec import default_device, mlp_torch, require_torch, to_torch
 
 
+@dataclass(frozen=True)
+class MLPShard:
+    """One contiguous intermediate interval, in YiRage [input, output] order."""
+
+    gate: Any
+    up: Any
+    down: Any
+
+    def __post_init__(self):
+        import torch
+
+        g, u, d = self.gate, self.up, self.down
+        if (g.ndim != 2 or min(g.shape) <= 0 or g.shape != u.shape
+                or d.shape != g.shape[::-1] or g.dtype not in
+                (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+                or any(w.device != g.device or w.dtype != g.dtype
+                       or w.layout != torch.strided for w in (g, u, d))):
+            raise ValueError("Expected matching dense floating gate/up and down weights")
+
+    @classmethod
+    def split(cls, gate, up, down, rank, world):
+        cls(gate, up, down)
+        width = gate.size(1)
+        if not 0 <= rank < world <= width:
+            raise ValueError("Invalid rank or empty intermediate shard")
+        start, end = width * rank // world, width * (rank + 1) // world
+        # Clone even contiguous views so a shard never pins the full checkpoint.
+        return cls(*(w.detach().clone() for w in
+                     (gate[:, start:end], up[:, start:end], down[start:end])))
+
+    def partial(self, x):
+        import torch.nn.functional as F
+
+        # Column parallel gate/up feed a row parallel down without a gather.
+        return (F.silu(x @ self.gate) * (x @ self.up)) @ self.down
+
+
+class TensorParallelMLP:
+    """Bias-free SwiGLU on replicated tokens. The caller owns norm and residual."""
+
+    def __init__(self, shard, group, *, tile_rows=0):
+        import torch.distributed as dist
+        from .plan import compile_tp_mlp
+
+        if group is None or not dist.is_initialized() or dist.get_world_size(group) < 1:
+            raise ValueError("Expected a live explicit TP process group")
+        compile_tp_mlp(1, tile_rows)
+        self.shard = shard
+        self.group = group
+        self.tile_rows = tile_rows
+        self.last_plan = None
+
+    @classmethod
+    def from_dense(cls, gate, up, down, group, *, tile_rows=0):
+        import torch.distributed as dist
+
+        if group is None or not dist.is_initialized():
+            raise ValueError("Initialize the TP group before splitting weights")
+        shard = MLPShard.split(gate, up, down, dist.get_rank(group), dist.get_world_size(group))
+        return cls(shard, group, tile_rows=tile_rows)
+
+    @classmethod
+    def from_engine(cls, mlp, engine, *, tile_rows=0):
+        """Borrow the existing TP group and already-local Qwen2 weights."""
+        import torch.distributed as dist
+
+        if engine == "vllm":
+            from vllm.distributed.parallel_state import get_tp_group
+        elif engine == "sglang":
+            from sglang.srt.distributed.parallel_state import get_tp_group
+        else:
+            raise ValueError("Expected vllm or sglang")
+        tp = get_tp_group()
+        group = tp.device_group
+        if (group is None or dist.get_world_size(group) != tp.world_size
+                or dist.get_rank(group) != tp.rank_in_group):
+            raise ValueError("Mismatched engine TP topology")
+        gu, down = mlp.gate_up_proj, mlp.down_proj
+        if (gu.bias is not None or down.bias is not None
+                or not getattr(down, "reduce_results", True)
+                or gu.weight.ndim != 2 or gu.weight.size(0) % 2):
+            raise ValueError("Expected bias-free local fused gate/up and reduced down")
+        gate, up = gu.weight.detach().chunk(2, dim=0)
+        return cls(MLPShard(gate.T, up.T, down.weight.detach().T), group,
+                   tile_rows=tile_rows)
+
+    def __call__(self, x):
+        import torch
+        import torch.distributed as dist
+        from .plan import compile_tp_mlp
+
+        w = self.shard.gate
+        if (x.ndim != 2 or x.size(1) != w.size(0) or x.device != w.device
+                or x.dtype != w.dtype or x.requires_grad):
+            raise ValueError("Expected replicated inference tokens matching TP weights")
+        plan = self.last_plan = compile_tp_mlp(x.size(0), self.tile_rows)
+        if not plan.tiles:
+            return x.new_empty(x.shape)
+        outputs = []
+        pending = {}
+        try:
+            for op, i in plan.steps:
+                if op == "compute":
+                    start, end = plan.tiles[i]
+                    outputs.append(self.shard.partial(x[start:end]))
+                elif op == "sum":
+                    work = dist.all_reduce(outputs[i], group=self.group, async_op=plan.overlap)
+                    if plan.overlap:
+                        pending[i] = work
+                else:
+                    pending.pop(i).wait()
+        finally:
+            for work in pending.values():
+                work.wait()
+        return torch.cat(outputs) if plan.overlap else outputs[0]
+
+
 class RowProjection:
     """Single-process FP32 down projection with rank-major CPU or root CUDA buffers."""
 
@@ -185,6 +302,8 @@ class TorchDecoderLayer:
         seed: int = 0,
         device: Optional[str] = None,
         row_projection: Optional[RowProjection] = None,
+        tp_group=None,
+        tile_rows: int = 0,
     ):
         require_torch()
         import torch
@@ -193,6 +312,8 @@ class TorchDecoderLayer:
         self.hidden_size = int(hidden_size)
         self.intermediate_size = int(intermediate_size)
         self.device = device or default_device()
+        if tp_group is not None and row_projection is not None:
+            raise ValueError("Choose either TP or token row projection")
         self.row_projection = row_projection
         if row_projection is not None:
             row_projection.validate_device(self.device)
@@ -205,9 +326,19 @@ class TorchDecoderLayer:
 
         self.attn_w = _w((hidden_size, hidden_size)).to(self.device)
         self.rms_weight = torch.ones((hidden_size,), device=self.device, dtype=torch.float32)
-        self.w_gate = _w((hidden_size, intermediate_size)).to(self.device)
-        self.w_up = _w((hidden_size, intermediate_size)).to(self.device)
-        self.w_down = _w((intermediate_size, hidden_size)).to(self.device)
+        gate, up = _w((hidden_size, intermediate_size)), _w((hidden_size, intermediate_size))
+        down = _w((intermediate_size, hidden_size))
+        self.tp_mlp = None
+        if tp_group is not None:
+            import torch.distributed as dist
+
+            local = MLPShard.split(gate, up, down, dist.get_rank(tp_group),
+                                   dist.get_world_size(tp_group))
+            gate, up, down = local.gate, local.up, local.down
+        self.w_gate, self.w_up, self.w_down = (w.to(self.device) for w in (gate, up, down))
+        if tp_group is not None:
+            self.tp_mlp = TensorParallelMLP(MLPShard(self.w_gate, self.w_up, self.w_down),
+                                            tp_group, tile_rows=tile_rows)
         self.hf_attach = {
             k: f"layers.{layer_id}.{v}" for k, v in QWEN2_MLP_HF_ATTACH.items()
         }
@@ -217,6 +348,10 @@ class TorchDecoderLayer:
         return hidden + hidden @ self.attn_w
 
     def mlp_forward(self, hidden):
+        if self.tp_mlp is not None:
+            from .torch_exec import rms_norm_torch
+
+            return hidden + self.tp_mlp(rms_norm_torch(hidden, self.rms_weight))
         return mlp_torch(
             hidden,
             rms_weight=self.rms_weight,
@@ -243,8 +378,12 @@ class TorchEngineModel:
         seed: int = 0,
         device: Optional[str] = None,
         row_projection: Optional[RowProjection] = None,
+        tp_group=None,
+        tile_rows: int = 0,
     ):
         self.device = device or default_device()
+        if tp_group is not None and row_projection is not None:
+            raise ValueError("Choose either TP or token row projection")
         self.row_projection = row_projection
         if row_projection is not None:
             row_projection.validate_device(self.device)
@@ -256,6 +395,8 @@ class TorchEngineModel:
                 seed=seed,
                 device=self.device,
                 row_projection=row_projection,
+                tp_group=tp_group,
+                tile_rows=tile_rows,
             )
             for i in range(num_layers)
         ]

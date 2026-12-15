@@ -66,6 +66,11 @@ for both graph orders. Change both X and root W between runs, then restore
 them to detect stale buffers. Keep the final compute-to-NCCL join inside
 the timed interval. Timing policy fixtures provide no hardware evidence.
 
+For tensor-parallel SwiGLU, preserve the same intermediate slice across
+gate, up and down. Borrow the engine TP device group. Never repartition
+engine-local weights. Validate dense parity on both ranks and distinguish
+asynchronous submission from measured communication overlap.
+
 Keep serving row projection explicit. Validate CPU staging and CUDA
 root buffers separately. Never reuse a weight based on shape or pointer
 alone. Exercise version changes, eviction, non-default streams and

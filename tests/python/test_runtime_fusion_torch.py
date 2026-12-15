@@ -196,3 +196,112 @@ def test_row_device_resident(serving, torch):
                 torch.testing.assert_close(model.forward_engine_full(t),
                                            ref.forward_engine_full(t))
             assert rows.weight_broadcasts == 9
+
+
+def _tp_worker(rank, rendezvous, engine):
+    if engine == "vllm":
+        from vllm.config import ParallelConfig, VllmConfig, set_current_vllm_config
+
+        parallel = ParallelConfig(tensor_parallel_size=2, distributed_executor_backend="mp")
+        with set_current_vllm_config(VllmConfig(parallel_config=parallel)):
+            return _run_tp(rank, rendezvous, engine)
+    _run_tp(rank, rendezvous, engine)
+
+
+def _run_tp(rank, rendezvous, engine):
+    import os
+    from datetime import timedelta
+    import torch
+    import torch.distributed as dist
+    from serving_test_utils import import_serving
+
+    torch.set_num_threads(1)
+    os.environ.update(RANK=str(rank), LOCAL_RANK=str(rank), WORLD_SIZE="2")
+    if engine == "sglang":
+        from sglang.srt.runtime_context import SpawnRanks, publish
+        from sglang.srt.server_args import ServerArgs
+        from sglang.srt.distributed import parallel_state as state
+        publish(ServerArgs(model_path="dummy", device="cpu", tp_size=2),
+                role="test", ranks=SpawnRanks(world_rank=rank))
+    elif engine == "vllm":
+        from vllm.distributed import parallel_state as state
+    if engine:
+        state.init_distributed_environment(world_size=2, rank=rank, local_rank=rank,
+                                           distributed_init_method=rendezvous, backend="gloo",
+                                           timeout=90 if engine == "sglang" else timedelta(seconds=90))
+        if engine == "sglang":
+            state.initialize_model_parallel(backend="gloo")
+        else:
+            state.initialize_model_parallel(tensor_model_parallel_size=2, backend="gloo")
+    else:
+        dist.init_process_group("gloo", init_method=rendezvous, rank=rank, world_size=2,
+                                timeout=timedelta(seconds=45))
+    try:
+        serving = import_serving()
+        from yirage.serving.torch_engine import TensorParallelMLP
+        torch.manual_seed(12)
+        x = torch.randn(7, 8)
+        gate, up, down = torch.randn(8, 12), torch.randn(8, 12), torch.randn(12, 8)
+        if engine:
+            if engine == "vllm":
+                from vllm.model_executor.models.qwen2 import Qwen2MLP
+            else:
+                from sglang.srt.models.qwen2 import Qwen2MLP
+            module = Qwen2MLP(8, 12, "silu")
+            local = slice(rank * 6, (rank + 1) * 6)
+            with torch.no_grad():
+                module.gate_up_proj.weight.copy_(torch.cat([gate[:, local].T, up[:, local].T]))
+                module.down_proj.weight.copy_(down[local].T)
+            tp = TensorParallelMLP.from_engine(module, engine, tile_rows=3)
+            assert tp.group is state.get_tp_group().device_group
+        else:
+            tp = TensorParallelMLP.from_dense(gate, up, down, dist.group.WORLD, tile_rows=3)
+        expected = (torch.nn.functional.silu(x @ gate) * (x @ up)) @ down
+        torch.testing.assert_close(tp(x), expected)
+        assert tp.last_plan.tiles == ((0, 3), (3, 6), (6, 7))
+        torch.testing.assert_close(tp(x[:1]), expected[:1])
+        assert not tp.last_plan.overlap
+        if not engine:
+            kwargs = dict(hidden_size=8, intermediate_size=13, device="cpu")
+            ref = serving.TorchEngineModel(2, **kwargs)
+            model = serving.TorchEngineModel(2, **kwargs, tp_group=dist.group.WORLD, tile_rows=2)
+            torch.testing.assert_close(model.forward_engine_full(x), ref.forward_engine_full(x))
+    finally:
+        if engine:
+            state.destroy_model_parallel()
+            state.destroy_distributed_environment()
+        else:
+            dist.destroy_process_group()
+
+
+def test_tensor_parallel_process_group(tmp_path, torch):
+    import os
+    engine = os.environ.get("YIRAGE_TEST_TP_ENGINE", "")
+    assert engine in ("", "vllm", "sglang")
+    torch.multiprocessing.spawn(_tp_worker, args=((tmp_path / "store").as_uri(), engine),
+                                nprocs=2, join=True)
+
+
+def test_tensor_parallel_shards(serving, torch):
+    import pytest
+    from yirage.serving.plan import compile_tp_mlp
+    from yirage.serving.torch_engine import MLPShard
+
+    x = torch.randn(7, 8, dtype=torch.float64)
+    gate, up = torch.randn(2, 8, 13, dtype=x.dtype)
+    down = torch.randn(13, 8, dtype=x.dtype)
+    expected = (torch.nn.functional.silu(x @ gate) * (x @ up)) @ down
+    for world in (1, 2, 3, 5):
+        shards = [MLPShard.split(gate, up, down, r, world) for r in range(world)]
+        assert sum(s.down.size(0) for s in shards) == 13
+        torch.testing.assert_close(sum(s.partial(x) for s in shards), expected)
+    plan = compile_tp_mlp(7, 3)
+    assert plan.overlap and plan.tiles[-1] == (6, 7)
+    assert plan.steps == (("compute", 0), ("sum", 0), ("compute", 1), ("wait", 0),
+                          ("sum", 1), ("compute", 2), ("wait", 1), ("sum", 2), ("wait", 2))
+    assert not compile_tp_mlp(7, 0).overlap
+    assert compile_tp_mlp(0, 0).steps == ()
+    with pytest.raises(ValueError):
+        compile_tp_mlp(7, -1)
+    with pytest.raises(ValueError):
+        MLPShard.split(gate, up, down, 0, 14)
