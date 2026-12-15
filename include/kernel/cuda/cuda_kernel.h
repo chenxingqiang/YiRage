@@ -22,14 +22,48 @@
 
 #include "kernel/cuda/cuda_kernel_config.h"
 #include "kernel/graph.h"
+#include <optional>
 #include <string>
 #include <vector>
 
 #ifdef YIRAGE_BACKEND_CUDA_ENABLED
 
+#include "search/comet/compound_search.h"
+
 namespace yirage {
 namespace kernel {
 namespace cuda {
+
+// FP32 row-major program. All counts are elements on one device.
+// Graph lowering preserves the order for probes. Plan lowering requires
+// a verified CUDA selection with a complete numerical and timing probe.
+class RowCollectiveProgram {
+public:
+  static std::optional<RowCollectiveProgram> lower(Graph const &graph);
+  static std::optional<RowCollectiveProgram> lower(KernelConfig const &config);
+
+  size_t input_elements() const { return size_t(batches) * rows * k; }
+  size_t output_elements() const { return size_t(batches) * out_rows * n; }
+  size_t temporary_elements() const {
+    return size_t(batches) * (matmul_first ? send_count() : receive_count());
+  }
+  // NCCL processes each batch separately to preserve rank order on M.
+  size_t send_count() const { return size_t(rows) * (matmul_first ? n : k); }
+  size_t receive_count() const {
+    return size_t(out_rows) * (matmul_first ? n : k);
+  }
+
+  // Link yirage_nccl_rows for execution. devices[rank] names a local GPU.
+  search::ReorderSample execute(std::vector<float> const &inputs,
+                                std::vector<float> const &weights,
+                                std::vector<int> const &devices, int warmup = 2,
+                                int repetitions = 10) const;
+
+private:
+  RowCollectiveProgram() = default;
+  int ranks, root, batches, rows, out_rows, k, n;
+  bool gather, matmul_first;
+};
 
 // =============================================================================
 // CUDA Kernel Generator

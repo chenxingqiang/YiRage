@@ -395,6 +395,64 @@ per-batch copies or sums in one process. Build Test checks 384 seeded cases
 against FP64 across 2–5 logical ranks. Multi-device transport, accelerator
 parity and speedups require separate measurements.
 
+#### Probe FP32 row collectives with cuBLAS and NCCL
+
+The optional C++ target `yirage_nccl_rows` runs one process with one visible
+CUDA device per rank. It uses the same X and W packing as the CPU path.
+Build with `-DUSE_CUDA=ON -DYIRAGE_ENABLE_NCCL_ROWS=ON` and set `NCCL_HOME`
+to the installation containing `include/nccl.h` and `lib` or `lib64`.
+Link the application to `yirage_nccl_rows`. The default build leaves NCCL
+out of the runtime archive.
+
+For a two-rank graph, keep the input buffers alive throughout search and
+run both orders with the same device list and measurement settings.
+
+```cpp
+#include "kernel/cuda/cuda_kernel.h"
+#include <stdexcept>
+
+using Program = yirage::kernel::cuda::RowCollectiveProgram;
+yirage::search::COMETSearchConfig cfg;
+cfg.num_devices = 2;
+cfg.reorder_probe = [&](yirage::kernel::Graph const &order) {
+  auto p = Program::lower(order);
+  if (!p)
+    throw std::runtime_error("Unsupported CUDA row graph");
+  return p->execute(x, w, {0, 1}, 2, 10);
+};
+yirage::search::COMETSearchStrategy strategy(yirage::type::BT_CUDA);
+strategy.initialize(cfg);
+auto selected = strategy.optimize(graph);
+auto program = selected ? Program::lower(*selected) : std::nullopt;
+if (!program)
+  program = Program::lower(graph);
+if (program) {
+  auto sample = program->execute(x, w, {0, 1});
+}
+```
+
+SUM reassociation stays disabled unless the caller explicitly permits it
+and supplies appropriate tolerances. Plan lowering requires a verified
+CUDA rewrite and a positive measured saving. Use the real CUDA probe for
+that decision. Search relies on the caller to supply comparable samples.
+
+Each call creates a communicator group and per-device streams, buffers,
+events and cuBLAS handles. Device IDs must be distinct and ordered by rank.
+NCCL broadcasts the root weight and processes each batch separately along
+M. GEMM uses FP32 pedantic compute. The returned `latency_ns` is the largest
+per-rank mean event interval over the timed repetitions. It includes the
+broadcast, row collective and GEMM. It excludes setup, host transfers,
+warmup and teardown. It does not measure request latency.
+
+Build Test links the real libraries and uses CPU fingerprints for the
+host checks. For the hardware campaign, run the same test driver's
+`"$RUNNER_TEMP/rows" --nccl` on two GPUs after compiling it with the
+CUDA row step in `.github/workflows/build-test.yml`. Check all four orders
+against the FP64 reference. Record GPU, driver, CUDA and NCCL versions,
+input shapes and repeat counts alongside timings. These small integer
+fixtures check indexing and parity. Use representative workloads and
+repeated paired measurements before claiming a speedup.
+
 MatMul fingerprints support equal batch prefixes and one additional left
 batch dimension immediately before M. For example, `[P,B,M,K] × [P,K,N]`
 reuses the same weight across B and advances it across P. Build Test compiles
