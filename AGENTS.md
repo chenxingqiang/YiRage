@@ -66,7 +66,10 @@ for both graph orders. Change both X and root W between runs, then restore
 them to detect stale buffers. Keep the final compute-to-NCCL join inside
 the timed interval. Timing policy fixtures provide no hardware evidence.
 
-Keep serving row projection explicit and host-staged. Check the root
+Keep serving row projection explicit. Validate CPU staging and CUDA
+root buffers separately. Never reuse a weight based on shape or pointer
+alone. Exercise version changes, eviction, non-default streams and
+explicit invalidation in two-device tests. Check the root
 as a rank in the ordered device map, trim padded rows before the residual,
 and propagate native failures. A pre-allocation rejection tests the ABI
 only. Run the two-device parity test separately from host CI.

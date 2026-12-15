@@ -207,11 +207,13 @@ struct RowCollectiveSession::Impl : RowCollectiveProgram {
   search::ReorderSample execute_batch(std::vector<float> const &inputs,
                                       std::vector<float> const &weights,
                                       Schedule schedule, int warmup,
-                                      int repetitions) {
+                                      int repetitions,
+                                      DeviceProjection *device = nullptr) {
     group.complete = false;
     bool pipeline = schedule == Schedule::Pipeline && batches > 1;
     search::ReorderSample result;
-    result.values.resize(ranks * output_elements());
+    if (!device)
+      result.values.resize(ranks * output_elements());
     size_t weight_count = size_t(k) * n;
     for (int r = 0; r < ranks; ++r) {
       auto &s = state[r];
@@ -221,6 +223,22 @@ struct RowCollectiveSession::Impl : RowCollectiveProgram {
           capture(s);
       } else {
         check(cublasSetStream(s.blas, pipeline ? s.compute : s.stream));
+      }
+      if (device) {
+        auto src = device->x + r * input_elements();
+        size_t bytes = input_elements() * sizeof(float);
+        if (r == root) {
+          check(cudaMemcpyAsync(s.x, src, bytes, cudaMemcpyDeviceToDevice,
+                                s.stream));
+          if (device->refreshed)
+            check(cudaMemcpyAsync(s.w, device->weight,
+                                  weight_count * sizeof(float),
+                                  cudaMemcpyDeviceToDevice, s.stream));
+        } else {
+          check(cudaMemcpyPeerAsync(s.x, s.device, src, state[root].device,
+                                    bytes, s.stream));
+        }
+        continue;
       }
       check(cudaMemcpyAsync(s.x, inputs.data() + r * input_elements(),
                             input_elements() * sizeof(float),
@@ -277,7 +295,8 @@ struct RowCollectiveSession::Impl : RowCollectiveProgram {
       }
     };
     auto step = [&] {
-      collective(-1);
+      if (!device || device->refreshed)
+        collective(-1);
       if (!pipeline) {
         if (matmul_first)
           multiply(0, batches);
@@ -342,6 +361,17 @@ struct RowCollectiveSession::Impl : RowCollectiveProgram {
       check(cudaEventRecord(s.stop, s.stream));
     }
     wait();
+    if (device) {
+      // The gather produced identical replicas. Only the root consumes Y.
+      auto &owner = state[root];
+      check(cudaSetDevice(owner.device));
+      check(cudaMemcpyAsync(device->out, owner.y,
+                            output_elements() * sizeof(float),
+                            cudaMemcpyDeviceToDevice, owner.stream));
+      check(cudaStreamSynchronize(owner.stream));
+      group.complete = true;
+      return result;
+    }
     double slowest = 0;
     for (int r = 0; r < ranks; ++r) {
       auto &s = state[r];
@@ -494,9 +524,10 @@ RowCollectiveCache::run(RowCollectiveProgram const &program,
 search::ReorderSample RowCollectiveCache::dispatch(
     RowCollectiveProgram const &program, std::vector<int> const &devices,
     std::vector<float> const &inputs, std::vector<float> const &weights,
-    std::optional<Schedule> schedule) {
-  if (inputs.size() != program.ranks * program.input_elements() ||
-      weights.size() != size_t(program.ranks) * program.k * program.n ||
+    std::optional<Schedule> schedule, DeviceProjection *device) {
+  if ((!device &&
+       (inputs.size() != program.ranks * program.input_elements() ||
+        weights.size() != size_t(program.ranks) * program.k * program.n)) ||
       devices.size() != size_t(program.ranks) ||
       std::set<int>(devices.begin(), devices.end()).size() != devices.size() ||
       *std::min_element(devices.begin(), devices.end()) < 0 ||
@@ -504,7 +535,7 @@ search::ReorderSample RowCollectiveCache::dispatch(
        schedule != Schedule::Pipeline && schedule != Schedule::Graph))
     throw std::invalid_argument("Invalid CUDA row request");
   auto it = std::find_if(entries.begin(), entries.end(), [&](Entry const &e) {
-    return e.matches(program, devices);
+    return e.slot == (device ? device->slot : 0) && e.matches(program, devices);
   });
   bool hit = it != entries.end();
   if (hit) {
@@ -520,11 +551,24 @@ search::ReorderSample RowCollectiveCache::dispatch(
     }
     entries.push_front(
         {program, devices, bytes,
-         std::make_unique<RowCollectiveSession>(program, devices),
-         std::nullopt});
+         std::make_unique<RowCollectiveSession>(program, devices), std::nullopt,
+         device ? device->slot : 0, 0});
   }
   auto &entry = entries.front();
   try {
+    if (device) {
+      DeviceGuard guard;
+      device->refreshed =
+          !hit || !device->slot || entry.version != device->version;
+      entry.session->impl->execute_batch({}, {}, Schedule::Serial, 0, 1,
+                                         device);
+      entry.version = device->version;
+      if (hit)
+        ++hit_count;
+      else
+        ++miss_count;
+      return {};
+    }
     if (!schedule) {
       if (!entry.tuned)
         entry.tuned = entry.session->calibrate(inputs, weights);
@@ -540,6 +584,34 @@ search::ReorderSample RowCollectiveCache::dispatch(
     entries.pop_front();
     throw;
   }
+}
+
+void RowCollectiveCache::project(RowCollectiveProgram const &p,
+                                 std::vector<int> const &ids,
+                                 DeviceProjection &request) {
+  if (!p.gather || !p.matmul_first || p.batches != 1 ||
+      ids.size() != size_t(p.ranks) || !request.x || !request.weight ||
+      !request.out)
+    throw std::invalid_argument("Invalid device projection");
+  if (reservation_bytes(p) > budget)
+    throw std::length_error("Projection exceeds cache budget");
+  DeviceGuard guard;
+  int owner = ids[p.root];
+  for (auto ptr :
+       {request.x, request.weight, static_cast<float const *>(request.out)}) {
+    cudaPointerAttributes attr{};
+    check(cudaPointerGetAttributes(&attr, ptr));
+    if (attr.type != cudaMemoryTypeDevice || attr.device != owner)
+      throw std::invalid_argument("Projection requires root CUDA buffers");
+  }
+  for (int id : ids)
+    if (id != owner) {
+      int peer = 0;
+      check(cudaDeviceCanAccessPeer(&peer, id, owner));
+      if (!peer)
+        throw std::runtime_error("CUDA peer access unavailable");
+    }
+  dispatch(p, ids, {}, {}, Schedule::Serial, &request);
 }
 
 // Fixed serving operation: local X @ broadcast(W), then AllGather on M.
@@ -605,6 +677,31 @@ extern "C" int yirage_rows_project_v1(void *handle, int const *ids, int ranks,
       std::snprintf(error, length, "Unknown CUDA projection error");
   }
   return 1;
+}
+
+extern "C" int yirage_rows_device_v1(void *handle, int const *ids, int ranks,
+                                     int root, int rows, int k, int n,
+                                     float const *x, size_t nx, float const *w,
+                                     size_t nw, float *out, size_t ny,
+                                     uint64_t slot, uint64_t version,
+                                     char *error, size_t length) noexcept {
+  try {
+    auto p = RowCollectiveProgram::projection(ranks, root, rows, k, n);
+    if (!handle || !ids || nx != size_t(ranks) * p.input_elements() ||
+        nw != size_t(k) * n || ny != p.output_elements())
+      throw std::invalid_argument("Invalid device projection buffers");
+    DeviceProjection req{x, w, out, slot, version};
+    static_cast<RowCollectiveCache *>(handle)->project(
+        p, std::vector<int>(ids, ids + ranks), req);
+    return req.refreshed ? 1 : 0;
+  } catch (std::exception const &e) {
+    if (error && length)
+      std::snprintf(error, length, "%s", e.what());
+  } catch (...) {
+    if (error && length)
+      std::snprintf(error, length, "Unknown CUDA projection error");
+  }
+  return -1;
 }
 
 } // namespace cuda

@@ -23,6 +23,7 @@
 #include "kernel/cuda/cuda_kernel_config.h"
 #include "kernel/graph.h"
 #include <array>
+#include <cstdint>
 #include <limits>
 #include <list>
 #include <memory>
@@ -103,8 +104,19 @@ public:
                               double min_savings_ns);
 
 private:
+  friend class RowCollectiveCache;
   struct Impl;
   std::unique_ptr<Impl> impl;
+};
+
+// Contiguous FP32 buffers on the broadcast root. The caller synchronizes
+// the producer stream and retains the buffers until execution returns.
+struct DeviceProjection {
+  float const *x;
+  float const *weight;
+  float *out;
+  uint64_t slot, version;
+  bool refreshed = false;
 };
 
 // Single-caller LRU for admitted programs. The budget covers explicit
@@ -115,6 +127,8 @@ public:
   RowCollectiveCache() = default;
   RowCollectiveCache(size_t capacity, size_t budget_bytes);
   static size_t reservation_bytes(RowCollectiveProgram const &program);
+  void project(RowCollectiveProgram const &program,
+               std::vector<int> const &devices, DeviceProjection &request);
   size_t budget_bytes() const { return budget; }
   size_t reserved_bytes() const;
   size_t size() const { return entries.size(); }
@@ -145,6 +159,7 @@ private:
     size_t bytes;
     std::unique_ptr<RowCollectiveSession> session;
     std::optional<Schedule> tuned;
+    uint64_t slot = 0, version = 0;
     bool matches(RowCollectiveProgram const &p,
                  std::vector<int> const &ids) const {
       return layout.same_layout(p) && mapping == ids;
@@ -154,7 +169,8 @@ private:
                                  std::vector<int> const &devices,
                                  std::vector<float> const &inputs,
                                  std::vector<float> const &weights,
-                                 std::optional<Schedule> schedule);
+                                 std::optional<Schedule> schedule,
+                                 DeviceProjection *device = nullptr);
   std::list<Entry> entries;
   size_t limit = 1, budget = std::numeric_limits<size_t>::max();
   size_t hit_count = 0, miss_count = 0;

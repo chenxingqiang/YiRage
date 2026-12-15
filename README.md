@@ -498,8 +498,8 @@ with RowProjection((1, 0), root=1, library="/absolute/path/libyirage_serving_row
         output = model.forward_engine_full(torch.randn(5, 32))
 ```
 
-The built-in Torch engine stages rank-2 FP32 inference tensors on the
-host. Attention, normalization, gate/up and residual stay on CPU. A local
+With `device="cpu"`, the built-in Torch engine stages rank-2 FP32 inference
+tensors on the host. Attention, normalization, gate/up and residual stay on CPU. A local
 matmul handles fewer tokens than ranks. For larger requests, pad the
 intermediate matrix at the end, split contiguous token rows in rank
 order, and broadcast the full current [K,N] weight from the root rank.
@@ -509,13 +509,45 @@ adding the residual. This is row parallelism over tokens. There is no
 split along K, reduction of partial products or checkpoint conversion.
 
 One projection serializes access to the session cache across layers.
-Each call refreshes weights. Native failures propagate to the caller.
+CPU staging refreshes weights on each call. Native failures propagate to the caller.
 The fixed layout uses one flattened batch and the serial schedule.
 Host copies, replicated outputs and per-call broadcasts can dominate
 latency. This path does not enable multi-process vLLM or SGLang execution.
 
+**Device-resident projection and weight reuse**
+
+Use the native shared library and set the engine device to the CUDA ID
+at the root rank. In this example both the input and result live on CUDA 0.
+
+```python
+with RowProjection((1, 0), root=1, cache_weights=True, capacity=4,
+                   library="/absolute/path/libyirage_serving_rows.so") as rows:
+    model = TorchEngineModel(2, device="cuda:0", row_projection=rows)
+    with torch.inference_mode():
+        for _ in range(2):
+            output = model.forward_engine_full(torch.randn(5, 32, device="cuda:0"))
+    print(rows.weight_broadcasts)
+```
+
+The caller must make inputs and weights ready on the current PyTorch
+stream and keep them immutable during the call. The bridge synchronizes
+that stream, copies row shards from the root using CUDA peer copies,
+and returns one gathered replica to a root device tensor before returning
+control. It requires peer-capable devices. No application-level CPU tensor
+staging is used. Driver transport and synchronization costs need profiling.
+
+Weight reuse is opt-in. Each live weight gets a distinct slot per
+projection. A session hit skips both the weight copy and broadcast only
+for the same slot and PyTorch mutation version. Changing layout, replacing
+a weight or evicting the session requires another broadcast. Inference
+tensors without version counters always refresh. Construct model weights
+outside inference mode to enable tracking. Call `rows.invalidate_weights()`
+after external writes or updates through `.data`. Old slots age out by LRU.
+Size the cache for the active layer and shape set. Round-robin requests
+can miss on every layer when capacity is too small.
+
 Set `YIRAGE_TEST_ROW_LIBRARY` to the built library and run
-`python -m pytest tests/python/test_runtime_fusion_torch.py -k row_projection`.
+`python -m pytest tests/python/test_runtime_fusion_torch.py -k "row_projection or row_device_resident"`.
 The host checks cover reference parity and native rejection before
 device allocation. Add `YIRAGE_TEST_ROW_HARDWARE=1` only for two-GPU
 acceptance with reversed device order, both roots and changing inputs.
