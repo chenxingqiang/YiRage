@@ -23,6 +23,8 @@
 #include "kernel/cuda/cuda_kernel_config.h"
 #include "kernel/graph.h"
 #include <array>
+#include <limits>
+#include <list>
 #include <memory>
 #include <optional>
 #include <string>
@@ -103,11 +105,20 @@ private:
   std::unique_ptr<Impl> impl;
 };
 
-// Single-owner, one-entry cache. Each request supplies an already admitted
-// program. No request buffers, output values or search decisions are cached.
+// Single-caller LRU for admitted programs. The budget covers explicit
+// device buffers across ranks, including space for lazy graph capture.
 class RowCollectiveCache {
 public:
   using Schedule = RowCollectiveSession::Schedule;
+  RowCollectiveCache() = default;
+  RowCollectiveCache(size_t capacity, size_t budget_bytes);
+  static size_t reservation_bytes(RowCollectiveProgram const &program);
+  size_t reserved_bytes() const;
+  size_t size() const { return entries.size(); }
+  search::ReorderSample run_auto(RowCollectiveProgram const &program,
+                                 std::vector<int> const &devices,
+                                 std::vector<float> const &inputs,
+                                 std::vector<float> const &weights);
   search::ReorderSample run(RowCollectiveProgram const &program,
                             std::vector<int> const &devices,
                             std::vector<float> const &inputs,
@@ -115,20 +126,34 @@ public:
                             Schedule schedule = Schedule::Serial);
   bool matches(RowCollectiveProgram const &program,
                std::vector<int> const &devices) const {
-    return session && program.same_layout(*layout) && devices == mapping;
+    for (auto const &e : entries)
+      if (e.matches(program, devices))
+        return true;
+    return false;
   }
-  void clear() {
-    session.reset();
-    layout.reset();
-    mapping.clear();
-  }
+  void clear() { entries.clear(); }
   size_t hits() const { return hit_count; }
   size_t misses() const { return miss_count; }
 
 private:
-  std::optional<RowCollectiveProgram> layout;
-  std::vector<int> mapping;
-  std::unique_ptr<RowCollectiveSession> session;
+  struct Entry {
+    RowCollectiveProgram layout;
+    std::vector<int> mapping;
+    size_t bytes;
+    std::unique_ptr<RowCollectiveSession> session;
+    std::optional<Schedule> tuned;
+    bool matches(RowCollectiveProgram const &p,
+                 std::vector<int> const &ids) const {
+      return layout.same_layout(p) && mapping == ids;
+    }
+  };
+  search::ReorderSample dispatch(RowCollectiveProgram const &program,
+                                 std::vector<int> const &devices,
+                                 std::vector<float> const &inputs,
+                                 std::vector<float> const &weights,
+                                 std::optional<Schedule> schedule);
+  std::list<Entry> entries;
+  size_t limit = 1, budget = std::numeric_limits<size_t>::max();
   size_t hit_count = 0, miss_count = 0;
 };
 

@@ -457,22 +457,32 @@ order. It does not authorize SUM reassociation or establish a speedup.
 
 For cross-request reuse, keep a single caller-owned cache alive across
 requests. Pass the already lowered program for each request. A hit reuses
-resources and conveys no rewrite approval or calibration decision.
+resources for that layout. Search admission remains the caller’s responsibility.
 
 ```cpp
 using Cache = yirage::kernel::cuda::RowCollectiveCache;
-Cache cache;  // Construct once outside the request loop.
+Cache cache(4, 512ULL << 20);  // Up to four sessions and 512 MiB total.
 if (program) {
-  auto sample = cache.run(*program, {0, 1}, x, w, Cache::Schedule::Graph);
+  auto sample = cache.run_auto(*program, {0, 1}, x, w);
 }
 ```
 
-The cache holds one session keyed by shape, ranks, broadcast root,
-collective, operation order and ordered CUDA device IDs. Schedule changes
-reuse the session. Each call refreshes inputs and weights and executes
-once without warmup. Buffer sizes and duplicate device IDs are checked before eviction.
-Execution failures discard the entry. Only successful requests count
-towards hits and misses, and `clear()` preserves these counters.
+The default constructor retains one session. With explicit limits the
+cache evicts least recently used sessions until both limits hold. Keys
+include shape, ranks, broadcast root, collective, operation order and
+ordered device IDs. A request too large for the budget fails before
+eviction. The reservation counts X, W, temporary and output buffers
+plus 4 MiB per rank for possible graph capture. Leave additional headroom
+for CUDA contexts, library allocations, graph objects and communicators.
+
+The first `run_auto` per resident entry calibrates serial versus pipeline
+and saves the choice until eviction. Include calibration in cold request
+timings. Explicit `run` bypasses tuning. Both refresh inputs and weights.
+Execution errors discard the affected entry. Only successful requests
+count toward hits and misses. Clearing the cache preserves the counters.
+
+This C++ interface expects rank-major host buffers and an explicit
+device map. The single-device Python serving MLP does not dispatch to it.
 
 Graph mode is opt-in. It lazily captures the flattened FP32 GEMM on
 each rank with a dedicated cuBLAS handle and 4 MiB workspace per rank.

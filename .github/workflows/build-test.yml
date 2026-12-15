@@ -739,6 +739,27 @@ jobs:
                   bad_input = true;
                 }
                 assert(bad_input && !cache.matches(*p, {0, 1}));
+                auto bytes = Cache::reservation_bytes(*p);
+                assert(bytes == 2 * (sizeof(float) * (p->input_elements() +
+                    p->temporary_elements() + p->output_elements() + k * n) +
+                    4 * 1024 * 1024));
+                Cache small(2, bytes - 1);
+                bool limited = false;
+                try {
+                  small.run_auto(*p, {0, 1}, x, w);
+                } catch (std::length_error const &) {
+                  limited = true;
+                }
+                assert(limited && !small.size() && !small.reserved_bytes());
+                auto largest = std::max(bytes, Cache::reservation_bytes(other));
+                Cache multi(2, 2 * largest);
+                bool invalid_capacity = false;
+                try {
+                  Cache invalid(0, bytes);
+                } catch (std::invalid_argument const &) {
+                  invalid_capacity = true;
+                }
+                assert(invalid_capacity);
                 if (!hardware)
                   continue;
                 Session session(*p, {0, 1});
@@ -758,6 +779,21 @@ jobs:
                 assert(cache.matches(*p, {0, 1}));
                 assert(!cache.matches(other, {0, 1}));
                 assert(!cache.matches(*p, {1, 0}));
+                assert(multi.run_auto(*p, {0, 1}, x, w).values == result.values);
+                assert(multi.run(other, {0, 1}, x, w).values == result.values);
+                assert(multi.size() == 2 && multi.matches(*p, {0, 1}));
+                assert(multi.run_auto(*p, {0, 1}, next_x, next_w).values == session.run(next_x, next_w).values);
+                assert(multi.hits() == 1 && multi.misses() == 2);
+                assert(multi.run(*p, {1, 0}, x, w).values == result.values);
+                assert(multi.matches(*p, {0, 1}) && !multi.matches(other, {0, 1}));
+                multi.clear();
+                assert(!multi.size() && !multi.reserved_bytes());
+                Cache bounded(3, largest);
+                assert(bounded.run(*p, {0, 1}, x, w).values == result.values);
+                assert(bounded.run(other, {0, 1}, x, w).values == result.values);
+                assert(bounded.size() == 1 && !bounded.matches(*p, {0, 1}));
+                assert(bounded.reserved_bytes() == Cache::reservation_bytes(other));
+                bounded.clear();
                 auto changed = cache.run(*p, {0, 1}, next_x, next_w, Schedule::Graph);
                 assert(cache.misses() == 1 && cache.hits() == 1);
                 auto second = session.run(next_x, next_w, Schedule::Pipeline);
