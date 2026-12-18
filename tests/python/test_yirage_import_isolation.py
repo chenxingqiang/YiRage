@@ -42,3 +42,54 @@ def test_restore_noop_without_shim():
   except ImportError:
     pytest.skip("yirage not installed")
   assert restore_real_yirage_if_shimmed() is False
+
+
+def test_rl_package_import_does_not_load_optional_training():
+    """Hardware inspection must stay importable when RLlib is absent (#243)."""
+    purge_yirage_modules()
+    try:
+        _install_yirage_shim()
+        import yirage.rl as rl
+
+        blocked = (
+            "yirage.rl.env",
+            "yirage.rl.training",
+            "yirage.rl.verifier",
+            "yirage.rl.models",
+            "yirage.rl.hardware",
+        )
+        assert all(name not in sys.modules for name in blocked)
+        assert set(rl.__all__) <= set(rl._EXPORTS)
+        assert rl._EXPORTS["ActionMaskingModel"] == ".models"
+        assert rl.is_available() in (True, False)
+        assert "yirage.rl.training" not in sys.modules
+        with pytest.raises(AttributeError, match="yirage.rl"):
+            getattr(rl, "NotAnExport")
+    finally:
+        purge_yirage_modules()
+
+
+def test_rl_import_error_is_swallowed_only_for_action_masking(monkeypatch):
+    purge_yirage_modules()
+    try:
+        _install_yirage_shim()
+        import yirage.rl as rl
+
+        calls = []
+
+        def explode(module, package=None):
+            calls.append(module)
+            raise ImportError(module)
+
+        for name in ("ActionMaskingModel", "HardwareProfile"):
+            rl.__dict__.pop(name, None)
+        monkeypatch.setattr(rl, "import_module", explode)
+
+        assert rl.ActionMaskingModel is None
+        assert rl.ActionMaskingModel is None
+        assert calls == [".models"]
+        with pytest.raises(ImportError, match="hardware"):
+            rl.HardwareProfile
+        assert calls == [".models", ".hardware"]
+    finally:
+        purge_yirage_modules()
