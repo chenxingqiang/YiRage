@@ -43,6 +43,15 @@ def test_backend_matrix_has_no_full_support_claim():
     assert checker.full_support_errors() == []
 
 
+def test_macos_tp_has_portable_timeout_before_mps_probe():
+    workflow = (ROOT / ".github/workflows/audit-gates.yml").read_text()
+    macos = workflow.split("  macos-contract:", 1)[1]
+    tp_step = next(step for step in macos.split("      - ") if "-k tensor_parallel" in step)
+    assert "timeout-minutes: 2" in tp_step
+    assert "timeout 120" not in tp_step
+    assert macos.index(tp_step) < macos.index("torch.backends.mps.is_available()")
+
+
 def test_release_bench_rejects_skipped_search():
     checker = _load(
         "check_release_bench_search",
