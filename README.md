@@ -273,6 +273,10 @@ pytest tests/python -v
 
 #### 8. Troubleshooting
 
+For FP16 gated MLPs on `[batch, tokens, hidden]` inputs, the CPU graph
+interpreter keeps SiLU or GELU and both projection stages in FP32, then
+rounds the output to FP16. This applies to shared 2D and batched 3D weights.
+
 Split, Concat, Chunk and Transpose01 now route dense logical fingerprints on
 CPU and CUDA using the same index mapping. The host graph check in
 [Build Test](.github/workflows/build-test.yml) poisons output buffers before
@@ -524,6 +528,9 @@ Run `python -m pytest tests/python/test_runtime_fusion_torch.py -k tensor_parall
 with `PYTHONPATH=python:tests/python` on a host permitting loopback Gloo.
 Run separately with `YIRAGE_TEST_TP_ENGINE=vllm` and
 `YIRAGE_TEST_TP_ENGINE=sglang` in their respective CPU environments.
+The SGLang 1.0 test creates a two-rank Gloo TP group with PyNCCL and
+custom all-reduce disabled. This checks CPU group and weight reuse,
+not GPU transport or communication overlap.
 
 **Opt-in serving down projection**
 
