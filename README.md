@@ -273,6 +273,11 @@ pytest tests/python -v
 
 #### 8. Troubleshooting
 
+For FP16 gated MLPs, the CPU graph interpreter keeps SiLU or GELU and both
+projection stages in FP32, then rounds the output to FP16. This applies to
+2D `[tokens, hidden]` inputs and to 3D `[batch, tokens, hidden]` inputs with
+either shared 2D or batched 3D weights.
+
 Split, Concat, Chunk and Transpose01 now route dense logical fingerprints on
 CPU and CUDA using the same index mapping. The host graph check in
 [Build Test](.github/workflows/build-test.yml) poisons output buffers before

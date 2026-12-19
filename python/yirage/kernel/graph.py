@@ -1340,8 +1340,12 @@ def _interpret_mugraph_on_cpu_impl(cygraph, input_tensors):
 
     # Keep FP32 intermediates across the activation and both projections.
     # Reuse the graph interpreter, with one rounding at the public output.
+    # 2D sequences, batched 3D weights, and 3D activations with shared 2D
+    # weights all hit the same gated-MLP edge pattern.
+    ndims = tuple(t.ndim for t in input_tensors)
     if (len(input_tensors) == 4
-            and all(t.ndim == 3 and t.dtype == torch.float16 for t in input_tensors)
+            and ndims in ((2, 2, 2, 2), (3, 3, 3, 3), (3, 2, 2, 2))
+            and all(t.dtype == torch.float16 for t in input_tensors)
             and _is_batched_gated_mlp(ops)):
         outputs = _interpret_mugraph_on_cpu_impl(cygraph, [t.float() for t in input_tensors])
         return [t.to(torch.float16) for t in outputs]
