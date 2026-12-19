@@ -210,6 +210,7 @@ def _tp_worker(rank, rendezvous, engine):
 
 def _run_tp(rank, rendezvous, engine):
     import os
+    from contextlib import ExitStack
     from datetime import timedelta
     import torch
     import torch.distributed as dist
@@ -225,18 +226,30 @@ def _run_tp(rank, rendezvous, engine):
                 role="test", ranks=SpawnRanks(world_rank=rank))
     elif engine == "vllm":
         from vllm.distributed import parallel_state as state
-    if engine:
-        state.init_distributed_environment(world_size=2, rank=rank, local_rank=rank,
-                                           distributed_init_method=rendezvous, backend="gloo",
-                                           timeout=90 if engine == "sglang" else timedelta(seconds=90))
-        if engine == "sglang":
-            state.initialize_model_parallel(backend="gloo")
+    with ExitStack() as groups:
+        if engine:
+            state.init_distributed_environment(
+                world_size=2, rank=rank, local_rank=rank,
+                distributed_init_method=rendezvous, backend="gloo",
+                timeout=90 if engine == "sglang" else timedelta(seconds=90),
+            )
+            groups.callback(state.destroy_distributed_environment)
+            if engine == "sglang":
+                # SGLang 1.0 enables PyNCCL by default even for multi-rank Gloo.
+                tp_group = state.init_model_parallel_group(
+                    [[0, 1]], local_rank=rank, backend="gloo", use_pynccl=False,
+                    use_custom_allreduce=False, group_name="tp",
+                )
+                groups.callback(tp_group.destroy)
+                groups.enter_context(state.patch_tensor_parallel_group(tp_group, owns_attention=False))
+            else:
+                state.initialize_model_parallel(tensor_model_parallel_size=2, backend="gloo")
+                groups.callback(state.destroy_model_parallel)
         else:
-            state.initialize_model_parallel(tensor_model_parallel_size=2, backend="gloo")
-    else:
-        dist.init_process_group("gloo", init_method=rendezvous, rank=rank, world_size=2,
-                                timeout=timedelta(seconds=45))
-    try:
+            dist.init_process_group("gloo", init_method=rendezvous, rank=rank, world_size=2,
+                                    timeout=timedelta(seconds=45))
+            groups.callback(dist.destroy_process_group)
+
         serving = import_serving()
         from yirage.serving.torch_engine import TensorParallelMLP
         torch.manual_seed(12)
@@ -254,6 +267,12 @@ def _run_tp(rank, rendezvous, engine):
                 module.down_proj.weight.copy_(down[local].T)
             tp = TensorParallelMLP.from_engine(module, engine, tile_rows=3)
             assert tp.group is state.get_tp_group().device_group
+            assert dist.get_backend(tp.group) == "gloo"
+            assert dist.get_world_size(tp.group) == 2 and dist.get_rank(tp.group) == rank
+            assert tp.shard.gate.shape == (8, 6)
+            assert tp.shard.down.data_ptr() == module.down_proj.weight.data_ptr()
+            if engine == "sglang":
+                assert state.get_tp_group().pynccl_comm is None
         else:
             tp = TensorParallelMLP.from_dense(gate, up, down, dist.group.WORLD, tile_rows=3)
         expected = (torch.nn.functional.silu(x @ gate) * (x @ up)) @ down
@@ -266,12 +285,6 @@ def _run_tp(rank, rendezvous, engine):
             ref = serving.TorchEngineModel(2, **kwargs)
             model = serving.TorchEngineModel(2, **kwargs, tp_group=dist.group.WORLD, tile_rows=2)
             torch.testing.assert_close(model.forward_engine_full(x), ref.forward_engine_full(x))
-    finally:
-        if engine:
-            state.destroy_model_parallel()
-            state.destroy_distributed_environment()
-        else:
-            dist.destroy_process_group()
 
 
 def test_tensor_parallel_process_group(tmp_path, torch):
