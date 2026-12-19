@@ -69,6 +69,26 @@ def test_customized_op_interpreter_matches_torch(pattern_name: str):
     assert ok, f"{pattern_name} max_err={max_err}"
 
 
+@pytest.mark.parametrize("pattern", ["gated_mlp", "gated_mlp_batch1", "gated_mlp_gelu"])
+def test_2d_gated_mlp_rounds_only_at_output(pattern):
+    graph, inputs, _ = CUSTOMIZED_OP_BUILDERS[pattern]()
+    x, gate, up, down = inputs
+    assert x.ndim == gate.ndim == up.ndim == down.ndim == 2
+    x.fill_(1)
+    gate.zero_()
+    up.zero_()
+    down.zero_()
+    gate[0, :2] = 16
+    # The two up channels produce 2049 and 2048. Rounding to FP16 before
+    # subtraction erases the difference and incorrectly returns zero.
+    up[0, :2] = 2048
+    up[1, 0] = 1
+    down[0, 0], down[1, 0] = 1, -1
+    expected = torch.zeros_like(x)
+    expected[..., 0] = 16
+    torch.testing.assert_close(graph(inputs=inputs)[0], expected, rtol=0, atol=0)
+
+
 def test_plain_matmul_fast_path_when_enabled():
     from yirage.kernel.graph import KNGraph, _is_plain_matmul_mugraph
 
