@@ -427,6 +427,25 @@ def test_kv_policy_llama_greedy_cpu(serving, torch, policy):
                 assert error < (0.01 if policy == "int8" else 0.10)
 
 
+def test_kv_policy_rejects_missing_budget_and_cross_policy_params(serving):
+    batch = serving.block_tables_to_paged_kv([[1, 2]], [6], page_size=4)
+    opts = dict(generations={1: 1, 2: 1}, layout="HND", dtype="float32")
+    compile_kv_policy = serving.compile_kv_policy
+
+    for policy in ("snapkv", "quest"):
+        missing = compile_kv_policy(policy, batch, **opts)
+        assert missing.plan is None and "budget" in missing.fallback_reason
+    for policy, extra in (
+        ("identity", {"budget": 1}),
+        ("int8", {"window": 2}),
+        ("int4", {"quant_bits": 4}),
+        ("quest", {"budget": 2, "window": 2}),
+        ("quest", {"budget": 2, "pool_kernel": 3}),
+    ):
+        rejected = compile_kv_policy(policy, batch, **extra, **opts)
+        assert rejected.plan is None and rejected.fallback_reason
+
+
 def test_kv_policy_rejects_block_key_alias_and_reordered_batch(serving):
     batch = serving.block_tables_to_paged_kv([[1, 2]], [8], page_size=4)
     opts = dict(layout="NHD", dtype="float32")

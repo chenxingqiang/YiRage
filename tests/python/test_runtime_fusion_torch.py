@@ -144,6 +144,21 @@ def test_native_row_projection(serving, torch):
                 assert projection.calls == 8
 
 
+def test_row_projection_short_batch_matches_dense(serving, torch):
+    import pytest
+    from yirage.serving.torch_engine import RowProjection
+
+    rows = RowProjection((0, 1, 2), root=2)
+    weight = torch.arange(20, dtype=torch.float32).view(5, 4)
+    # Fewer tokens than ranks skip padding and stay a dense product.
+    short = torch.arange(10, dtype=torch.float32).view(2, 5)
+    torch.testing.assert_close(rows(short, weight), short @ weight)
+    with pytest.raises(ValueError, match="dimensions"):
+        rows(torch.ones(4, 5), torch.ones(4, 3))
+    with pytest.raises(ValueError):
+        rows(torch.ones(2, 3, 5), weight)
+
+
 def test_row_projection_weight_epochs(serving, torch):
     from yirage.serving.torch_engine import RowProjection
 
@@ -280,6 +295,47 @@ def test_tensor_parallel_process_group(tmp_path, torch):
     assert engine in ("", "vllm", "sglang")
     torch.multiprocessing.spawn(_tp_worker, args=((tmp_path / "store").as_uri(), engine),
                                 nprocs=2, join=True)
+
+
+def test_tensor_parallel_single_rank_guards(tmp_path, torch):
+    import pytest
+    import torch.distributed as dist
+    import torch.nn.functional as F
+    from serving_test_utils import import_serving
+
+    import_serving()
+    from yirage.serving.torch_engine import TensorParallelMLP
+
+    gate, up, down = torch.randn(4, 6), torch.randn(4, 6), torch.randn(6, 4)
+    with pytest.raises(ValueError, match="Initialize the TP group"):
+        TensorParallelMLP.from_dense(gate, up, down, None)
+    with pytest.raises(ValueError, match="vllm or sglang"):
+        TensorParallelMLP.from_engine(object(), "cuda")
+
+    rendezvous = (tmp_path / "single").as_uri()
+    dist.init_process_group("gloo", init_method=rendezvous, rank=0, world_size=1)
+    try:
+        tp = TensorParallelMLP.from_dense(
+            gate, up, down, dist.group.WORLD, tile_rows=2
+        )
+        x = torch.randn(3, 4)
+        expected = (F.silu(x @ gate) * (x @ up)) @ down
+        torch.testing.assert_close(tp(x), expected)
+        assert tp.last_plan.tiles == ((0, 2), (2, 3))
+        empty = tp(x[:0])
+        assert empty.shape == (0, 4) and empty.dtype == x.dtype
+        frozen = tp.shard.gate.clone()
+        gate.add_(1)
+        assert torch.equal(tp.shard.gate, frozen)
+        for bad in (x[0], x.double(), x[:, :3], x.detach().requires_grad_(True)):
+            with pytest.raises(ValueError, match="replicated inference"):
+                tp(bad)
+        with pytest.raises(ValueError, match="nonnegative integer"):
+            TensorParallelMLP.from_dense(
+                gate, up, down, dist.group.WORLD, tile_rows=True
+            )
+    finally:
+        dist.destroy_process_group()
 
 
 def test_tensor_parallel_shards(serving, torch):
