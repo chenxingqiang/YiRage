@@ -297,6 +297,8 @@ def test_kv_policy_shared_prefix_and_stale_binding(serving):
     assert plan.bind(batch, **options).plan is plan
     for change in ({"dtype": "float32"}, {"layout": "HND"}, {"generations": {}}):
         assert plan.bind(batch, **{**options, **change}).plan is None
+    wider = serving.block_tables_to_paged_kv([[7, 2, 99], [7, 8, -1]], [6, 7], page_size=8)
+    assert plan.bind(wider, **options).plan is None
     options["generations"][7] += 1
     stale = plan.bind(batch, **options)
     assert stale.plan is None and stale.fallback_reason
@@ -522,6 +524,46 @@ def test_kv_quant_fp16_page_footprint(serving, torch, policy, storage):
     assert actual == storage == sum(v.nbytes for v in encoded)
     error = torch.stack([v.dequantize() for v in encoded]) - torch.stack(pair).float()
     assert error.square().mean().sqrt() < (0.007 if policy == "int8" else 0.12)
+
+
+def test_kv_execution_rejects_wrong_policy_and_page_layout(serving, torch):
+    batch = serving.block_tables_to_paged_kv([[1, 2]], [6], page_size=4)
+    opts = dict(generations={1: 1, 2: 1}, layout="HND", dtype="float32")
+    identity = serving.compile_kv_policy("identity", batch, **opts).plan
+    quantized = serving.compile_kv_policy("int8", batch, **opts).plan
+    selected = serving.compile_kv_policy("snapkv", batch, budget=1, **opts).plan
+    pages = {
+        (1, 1): (torch.ones(2, 4, 3), torch.ones(2, 4, 3)),
+        (2, 1): (torch.ones(2, 4, 3), torch.ones(2, 4, 3)),
+    }
+    query = torch.ones(2, 1, 3)
+    with pytest.raises(ValueError, match="quantization"):
+        identity.quantize_cpu(batch, pages, **opts)
+    with pytest.raises(ValueError, match="quantization"):
+        selected.quantize_cpu(batch, pages, **opts)
+    with pytest.raises(ValueError, match="selection"):
+        identity.select_cpu(batch, pages, [query], **opts)
+    with pytest.raises(ValueError, match="selection"):
+        quantized.select_cpu(batch, pages, [query], **opts)
+
+    wide = dict(pages)
+    wide[(2, 1)] = (torch.ones(3, 4, 3), torch.ones(3, 4, 3))
+    with pytest.raises(ValueError, match="inconsistent"):
+        selected.select_cpu(batch, wide, [query], **opts)
+    mismatched = dict(pages)
+    mismatched[(1, 1)] = (torch.ones(2, 4, 3), torch.ones(3, 4, 3))
+    with pytest.raises(ValueError, match="head"):
+        quantized.quantize_cpu(batch, mismatched, **opts)
+    too_long = dict(pages)
+    too_long[(1, 1)] = (torch.ones(2, 5, 3), torch.ones(2, 5, 3))
+    with pytest.raises(ValueError, match="invalid CPU KV"):
+        quantized.quantize_cpu(batch, too_long, **opts)
+    poisoned = dict(pages)
+    bad = torch.ones(2, 4, 3)
+    bad[0, 0, 0] = float("nan")
+    poisoned[(1, 1)] = (bad, torch.ones(2, 4, 3))
+    with pytest.raises(ValueError, match="non-finite"):
+        selected.select_cpu(batch, poisoned, [query], **opts)
 
 
 def test_kv_quant_ir_rejects_writes_and_invalid_widths(serving):
@@ -934,6 +976,8 @@ def test_kv_search_rejects_invalid_feedback(serving, torch):
     for held in ({}, {"a": other}, {"b": case}):
         with pytest.raises(ValueError):
             search({"a": case}, held, max_relative_l2=0.1)
+    with pytest.raises(ValueError):
+        search({}, {"b": other}, max_relative_l2=0.1)
     for limit in (-1, float("nan"), float("inf"), True):
         with pytest.raises(ValueError):
             search({"a": case}, {"b": other}, max_relative_l2=limit)
