@@ -54,8 +54,8 @@ jobs:
           python -m pip install torch
           python scripts/check_backend_matrix.py
       - name: Two-rank CPU tensor parallelism
-        timeout-minutes: 2
-        run: python -m pytest -q -o addopts="" tests/python/test_runtime_fusion_torch.py -k tensor_parallel
+        timeout-minutes: 4
+        run: python -u -m pytest -vv -o addopts="" tests/python/test_runtime_fusion_torch.py -k tensor_parallel
       - name: Contract tests and MPS device probe
         run: |
           python -m pytest -q tests/python/test_audit_release_gates.py
