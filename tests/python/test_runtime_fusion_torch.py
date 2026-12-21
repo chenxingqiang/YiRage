@@ -404,23 +404,24 @@ def test_tensor_parallel_process_group(tmp_path, torch):
                                 nprocs=2, join=True)
 
 
-def test_tensor_parallel_single_rank_guards(tmp_path, torch):
+def _single_rank_worker(rank, rendezvous):
+    from datetime import timedelta
     import pytest
+    import torch
     import torch.distributed as dist
     import torch.nn.functional as F
     from serving_test_utils import import_serving
 
+    assert rank == 0
+    torch.set_num_threads(1)
     import_serving()
     from yirage.serving.torch_engine import TensorParallelMLP
 
     gate, up, down = torch.randn(4, 6), torch.randn(4, 6), torch.randn(6, 4)
-    with pytest.raises(ValueError, match="Initialize the TP group"):
-        TensorParallelMLP.from_dense(gate, up, down, None)
-    with pytest.raises(ValueError, match="vllm or sglang"):
-        TensorParallelMLP.from_engine(object(), "cuda")
-
-    rendezvous = (tmp_path / "single").as_uri()
-    dist.init_process_group("gloo", init_method=rendezvous, rank=0, world_size=1)
+    dist.init_process_group(
+        "gloo", init_method=rendezvous, rank=rank, world_size=1,
+        timeout=timedelta(seconds=45),
+    )
     try:
         tp = TensorParallelMLP.from_dense(
             gate, up, down, dist.group.WORLD, tile_rows=2
@@ -443,6 +444,30 @@ def test_tensor_parallel_single_rank_guards(tmp_path, torch):
             )
     finally:
         dist.destroy_process_group()
+
+
+def test_tensor_parallel_single_rank_guards(tmp_path, torch):
+    import pytest
+    from serving_test_utils import import_serving
+
+    import_serving()
+    from yirage.serving.torch_engine import TensorParallelMLP
+
+    gate, up, down = torch.randn(4, 6), torch.randn(4, 6), torch.randn(6, 4)
+    with pytest.raises(ValueError, match="Initialize the TP group"):
+        TensorParallelMLP.from_dense(gate, up, down, None)
+    with pytest.raises(ValueError, match="vllm or sglang"):
+        TensorParallelMLP.from_engine(object(), "cuda")
+
+    # The hosted macOS contract already creates the two-rank Gloo group in
+    # spawned workers. Keep this single-rank group off the pytest parent so
+    # the two-minute tensor-parallel step can finish.
+    torch.multiprocessing.spawn(
+        _single_rank_worker,
+        args=((tmp_path / "single").as_uri(),),
+        nprocs=1,
+        join=True,
+    )
 
 
 def test_tensor_parallel_shards(serving, torch):
