@@ -47,8 +47,13 @@ def test_macos_tp_has_portable_timeout_before_mps_probe():
     workflow = (ROOT / ".github/workflows/audit-gates.yml").read_text()
     macos = workflow.split("  macos-contract:", 1)[1]
     tp_step = next(step for step in macos.split("      - ") if "-k tensor_parallel" in step)
-    assert "timeout-minutes: 2" in tp_step
+    # main already spends about 73s on the two-rank case. A third distributed
+    # check needs more than the old two-minute budget, and unbuffered verbose
+    # output so a stall names the test that stopped.
+    assert "timeout-minutes: 4" in tp_step
+    assert "python -u -m pytest -vv" in tp_step
     assert "timeout 120" not in tp_step
+    assert "timeout-minutes: 2" not in tp_step
     assert macos.index(tp_step) < macos.index("torch.backends.mps.is_available()")
 
 

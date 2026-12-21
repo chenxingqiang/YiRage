@@ -238,6 +238,21 @@ def test_row_weight_cache_rejects_stale_layout(serving, torch):
     assert all(entry[0]() is not None for entry in rows._weights.values())
 
 
+def test_row_projection_short_batch_matches_dense(serving, torch):
+    import pytest
+    from yirage.serving.torch_engine import RowProjection
+
+    rows = RowProjection((0, 1, 2), root=2)
+    weight = torch.arange(20, dtype=torch.float32).view(5, 4)
+    # Fewer tokens than ranks skip padding and stay a dense product.
+    short = torch.arange(10, dtype=torch.float32).view(2, 5)
+    torch.testing.assert_close(rows(short, weight), short @ weight)
+    with pytest.raises(ValueError, match="dimensions"):
+        rows(torch.ones(4, 5), torch.ones(4, 3))
+    with pytest.raises(ValueError):
+        rows(torch.ones(2, 3, 5), weight)
+
+
 def test_row_projection_weight_epochs(serving, torch):
     from yirage.serving.torch_engine import RowProjection
 
@@ -389,6 +404,72 @@ def test_tensor_parallel_process_group(tmp_path, torch):
                                 nprocs=2, join=True)
 
 
+def _single_rank_worker(rank, rendezvous):
+    from datetime import timedelta
+    import pytest
+    import torch
+    import torch.distributed as dist
+    import torch.nn.functional as F
+    from serving_test_utils import import_serving
+
+    assert rank == 0
+    torch.set_num_threads(1)
+    import_serving()
+    from yirage.serving.torch_engine import TensorParallelMLP
+
+    gate, up, down = torch.randn(4, 6), torch.randn(4, 6), torch.randn(6, 4)
+    dist.init_process_group(
+        "gloo", init_method=rendezvous, rank=rank, world_size=1,
+        timeout=timedelta(seconds=45),
+    )
+    try:
+        tp = TensorParallelMLP.from_dense(
+            gate, up, down, dist.group.WORLD, tile_rows=2
+        )
+        x = torch.randn(3, 4)
+        expected = (F.silu(x @ gate) * (x @ up)) @ down
+        torch.testing.assert_close(tp(x), expected)
+        assert tp.last_plan.tiles == ((0, 2), (2, 3))
+        empty = tp(x[:0])
+        assert empty.shape == (0, 4) and empty.dtype == x.dtype
+        frozen = tp.shard.gate.clone()
+        gate.add_(1)
+        assert torch.equal(tp.shard.gate, frozen)
+        for bad in (x[0], x.double(), x[:, :3], x.detach().requires_grad_(True)):
+            with pytest.raises(ValueError, match="replicated inference"):
+                tp(bad)
+        with pytest.raises(ValueError, match="nonnegative integer"):
+            TensorParallelMLP.from_dense(
+                gate, up, down, dist.group.WORLD, tile_rows=True
+            )
+    finally:
+        dist.destroy_process_group()
+
+
+def test_tensor_parallel_single_rank_guards(tmp_path, torch):
+    import pytest
+    from serving_test_utils import import_serving
+
+    import_serving()
+    from yirage.serving.torch_engine import TensorParallelMLP
+
+    gate, up, down = torch.randn(4, 6), torch.randn(4, 6), torch.randn(6, 4)
+    with pytest.raises(ValueError, match="Initialize the TP group"):
+        TensorParallelMLP.from_dense(gate, up, down, None)
+    with pytest.raises(ValueError, match="vllm or sglang"):
+        TensorParallelMLP.from_engine(object(), "cuda")
+
+    # The hosted macOS contract already creates the two-rank Gloo group in
+    # spawned workers. Keep this single-rank group off the pytest parent so
+    # the two-minute tensor-parallel step can finish.
+    torch.multiprocessing.spawn(
+        _single_rank_worker,
+        args=((tmp_path / "single").as_uri(),),
+        nprocs=1,
+        join=True,
+    )
+
+
 def test_tensor_parallel_shards(serving, torch):
     import pytest
     from yirage.serving.plan import compile_tp_mlp
@@ -446,3 +527,46 @@ def test_tensor_parallel_shards(serving, torch):
     ):
         with pytest.raises(ValueError):
             MLPShard(bad_gate, bad_up, bad_down)
+
+
+def test_mlp_shard_split_does_not_alias_parent_storage(serving, torch):
+    from yirage.serving.torch_engine import MLPShard
+
+    gate = torch.arange(24, dtype=torch.float32).reshape(4, 6)
+    up = gate + 1
+    down = torch.arange(24, dtype=torch.float32).reshape(6, 4)
+    shard = MLPShard.split(gate, up, down, 0, 2)
+    assert shard.gate.shape == (4, 3)
+    assert shard.down.shape == (3, 4)
+    assert shard.gate.untyped_storage().data_ptr() != gate.untyped_storage().data_ptr()
+    assert shard.down.untyped_storage().data_ptr() != down.untyped_storage().data_ptr()
+    frozen_gate = shard.gate.clone()
+    frozen_down = shard.down.clone()
+    gate.add_(4)
+    down.add_(4)
+    assert torch.equal(shard.gate, frozen_gate)
+    assert torch.equal(shard.down, frozen_down)
+
+
+def test_mlp_shard_covers_every_column_when_world_equals_width(serving, torch):
+    import torch.nn.functional as F
+    from yirage.serving.torch_engine import MLPShard
+
+    gate = torch.arange(24, dtype=torch.float32).reshape(4, 6)
+    up = gate + 3
+    down = torch.arange(24, dtype=torch.float32).reshape(6, 4)
+    shards = [MLPShard.split(gate, up, down, rank, 6) for rank in range(6)]
+    assert [shard.down.shape[0] for shard in shards] == [1] * 6
+    x = torch.randn(3, 4)
+    expected = (F.silu(x @ gate) * (x @ up)) @ down
+    torch.testing.assert_close(sum(shard.partial(x) for shard in shards), expected)
+
+    bf_gate = gate.bfloat16()
+    bf_up = up.bfloat16()
+    bf_down = down.bfloat16()
+    bf_x = x.bfloat16()
+    bf = MLPShard(bf_gate, bf_up, bf_down)
+    torch.testing.assert_close(
+        bf.partial(bf_x),
+        (F.silu(bf_x @ bf_gate) * (bf_x @ bf_up)) @ bf_down,
+    )
