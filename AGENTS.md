@@ -70,6 +70,13 @@ For tensor-parallel SwiGLU, preserve the same intermediate slice across
 gate, up and down. Borrow the engine TP device group. Never repartition
 engine-local weights. Validate dense parity on both ranks and distinguish
 asynchronous submission from measured communication overlap.
+In the SGLang 1.0 CPU probe, disable PyNCCL explicitly on the TP group;
+selecting Gloo alone still initializes a CUDA communicator. Use a step
+timeout for macOS runners instead of relying on GNU `timeout`.
+
+For CPU FP16 gated MLPs, run `test_shared_weight_gated_mlp_rounds_only_at_output`
+in `tests/integration/test_cpu_op_contract.py`. Keep the cancellation case
+exact for both gate activations and preserve the graph-edge checks.
 
 Keep serving row projection explicit. Validate CPU staging and CUDA
 root buffers separately. Never reuse a weight based on shape or pointer
