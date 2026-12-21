@@ -144,6 +144,79 @@ def test_native_row_projection(serving, torch):
                 assert projection.calls == 8
 
 
+def test_row_projection_reference_guards(serving, torch):
+    import ctypes as c
+    import pytest
+    from yirage.serving.torch_engine import RowProjection
+
+    limit = c.c_size_t(-1).value
+    RowProjection((0, 1), capacity=limit, budget_bytes=1)
+    for kwargs in (
+        {"capacity": 0},
+        {"capacity": -1},
+        {"capacity": True},
+        {"capacity": limit + 1},
+        {"budget_bytes": 0},
+        {"budget_bytes": False},
+    ):
+        with pytest.raises(ValueError):
+            RowProjection((0, 1), **kwargs)
+
+    rows = RowProjection((3, 1), root=1)
+    rows.validate_device("cpu")
+    rows.validate_device(torch.device("cpu"))
+    for device in ("cuda:1", "cuda:0"):
+        with pytest.raises(ValueError):
+            rows.validate_device(device)
+    with pytest.raises(ValueError, match="either TP"):
+        serving.TorchEngineModel(
+            1,
+            hidden_size=4,
+            intermediate_size=8,
+            row_projection=rows,
+            tp_group=object(),
+        )
+
+    x = torch.arange(20, dtype=torch.float32).view(4, 5)
+    weight = torch.arange(15, dtype=torch.float32).view(5, 3)
+    with rows:
+        torch.testing.assert_close(rows(x, weight), x @ weight)
+    with pytest.raises(RuntimeError, match="closed"):
+        rows(x, weight)
+    fresh = RowProjection((3, 1), root=1)
+    with pytest.raises(ValueError):
+        fresh(x.detach().requires_grad_(True), weight)
+    with pytest.raises(ValueError):
+        fresh(torch.empty(0, 5), weight)
+
+
+def test_row_weight_cache_rejects_stale_layout(serving, torch):
+    import gc
+    import weakref
+    from yirage.serving.torch_engine import RowProjection
+
+    rows = RowProjection((0, 1), cache_weights=True)
+    live = torch.arange(16, dtype=torch.float32).view(4, 4)
+    slot, version = rows._weight_key(live)
+    assert version == live._version
+    identity, pointer = id(live), live.data_ptr()
+    live.t_()
+    transposed = rows._weight_key(live)
+    assert id(live) == identity and live.data_ptr() == pointer
+    assert transposed[0] != slot
+    assert transposed[1] == live._version
+
+    stale_slot = transposed[0]
+    stale_meta = rows._weights[id(live)][1]
+    gone = torch.ones(1)
+    rows._weights[id(live)] = (weakref.ref(gone), stale_meta, stale_slot)
+    del gone
+    gc.collect()
+    refreshed = rows._weight_key(live)
+    assert refreshed[0] != stale_slot
+    assert all(entry[0]() is not None for entry in rows._weights.values())
+
+
 def test_row_projection_weight_epochs(serving, torch):
     from yirage.serving.torch_engine import RowProjection
 
@@ -301,7 +374,41 @@ def test_tensor_parallel_shards(serving, torch):
                           ("sum", 1), ("compute", 2), ("wait", 1), ("sum", 2), ("wait", 2))
     assert not compile_tp_mlp(7, 0).overlap
     assert compile_tp_mlp(0, 0).steps == ()
+    # A tile wider than the batch is one interval that stops at the last token.
+    wide = compile_tp_mlp(3, 8)
+    assert wide.tiles == ((0, 3),)
+    assert wide.steps == (("compute", 0), ("sum", 0))
+    assert not wide.overlap
+    exact = compile_tp_mlp(4, 2)
+    assert exact.tiles == ((0, 2), (2, 4))
+    assert exact.steps == (("compute", 0), ("sum", 0), ("compute", 1), ("wait", 0),
+                           ("sum", 1), ("wait", 1))
+    for bad in ((True, 1), (4, True), (1.0, 1), (-1, 1)):
+        with pytest.raises(ValueError):
+            compile_tp_mlp(*bad)
     with pytest.raises(ValueError):
         compile_tp_mlp(7, -1)
     with pytest.raises(ValueError):
         MLPShard.split(gate, up, down, 0, 14)
+    for rank, world in ((-1, 2), (2, 2)):
+        with pytest.raises(ValueError):
+            MLPShard.split(gate, up, down, rank, world)
+
+    viewed = torch.randn(13, 8, dtype=x.dtype).t()
+    assert not viewed.is_contiguous()
+    strided = MLPShard(viewed, up, down)
+    torch.testing.assert_close(
+        strided.partial(x),
+        (torch.nn.functional.silu(x @ viewed) * (x @ up)) @ down,
+    )
+    for bad_gate, bad_up, bad_down in (
+        (gate, up, gate),
+        (gate, up.half(), down.half()),
+        (gate.int(), up.int(), down.int()),
+        (gate.flatten(), up.flatten(), down.flatten()),
+        (torch.empty(8, 0), torch.empty(8, 0), torch.empty(0, 8)),
+        (gate.to_sparse(), up.to_sparse(), down.to_sparse()),
+        (gate.to("meta"), up, down),
+    ):
+        with pytest.raises(ValueError):
+            MLPShard(bad_gate, bad_up, bad_down)
