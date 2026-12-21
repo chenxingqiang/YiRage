@@ -71,9 +71,18 @@ def test_customized_op_interpreter_matches_torch(pattern_name: str):
 
 @pytest.mark.parametrize("pattern", ["gated_mlp_3d_batch1", "gated_mlp_3d_gelu"])
 def test_shared_weight_gated_mlp_rounds_only_at_output(pattern):
+    _check_gated_mlp_rounding(pattern, input_rank=3)
+
+
+@pytest.mark.parametrize("pattern", ["gated_mlp", "gated_mlp_batch1", "gated_mlp_gelu"])
+def test_2d_gated_mlp_rounds_only_at_output(pattern):
+    _check_gated_mlp_rounding(pattern, input_rank=2)
+
+
+def _check_gated_mlp_rounding(pattern, input_rank):
     graph, inputs, _ = CUSTOMIZED_OP_BUILDERS[pattern]()
     x, gate, up, down = inputs
-    assert x.ndim == 3 and gate.ndim == up.ndim == down.ndim == 2
+    assert x.ndim == input_rank and gate.ndim == up.ndim == down.ndim == 2
     x.fill_(1)
     gate.zero_()
     up.zero_()

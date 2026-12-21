@@ -1338,10 +1338,9 @@ def _is_batched_gated_mlp(ops):
 def _interpret_mugraph_on_cpu_impl(cygraph, input_tensors):
     ops = cygraph.get_graph_structure()
 
-    # Both batched and shared 2D weights need FP32 intermediates and a
-    # single rounding at the public output.
+    # Round only at the public output for both 2D and batched gated MLPs.
     if (len(input_tensors) == 4
-            and tuple(t.ndim for t in input_tensors) in ((3, 3, 3, 3), (3, 2, 2, 2))
+            and tuple(t.ndim for t in input_tensors) in ((2, 2, 2, 2), (3, 3, 3, 3), (3, 2, 2, 2))
             and all(t.dtype == torch.float16 for t in input_tensors)
             and _is_batched_gated_mlp(ops)):
         outputs = _interpret_mugraph_on_cpu_impl(cygraph, [t.float() for t in input_tensors])
