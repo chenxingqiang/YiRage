@@ -89,6 +89,27 @@ def test_row_projection_mapping(serving, torch):
         projection(x, w.T)
 
 
+def test_row_projection_keeps_strided_and_negative_views(serving, torch):
+    import pytest
+    from yirage.serving.torch_engine import RowProjection
+
+    rows = RowProjection((0, 1), root=0)
+    packed = torch.arange(40, dtype=torch.float32).view(8, 5)
+    tokens = packed[::2]
+    weight = torch.arange(30, dtype=torch.float32).view(5, 6)[:, ::2]
+    assert not tokens.is_contiguous() and not weight.is_contiguous()
+    torch.testing.assert_close(rows(tokens, weight), tokens @ weight)
+    negated = packed[:4].neg()
+    torch.testing.assert_close(rows(negated, weight), negated @ weight)
+    assert rows.calls == 2
+    with pytest.raises(ValueError):
+        RowProjection((0, 1), root=True)
+    with pytest.raises(ValueError):
+        rows(tokens.int(), weight)
+    with pytest.raises(ValueError):
+        rows(tokens, weight.to_sparse())
+
+
 def test_row_projection_engine(serving, torch):
     from yirage.serving.torch_engine import RowProjection
 
