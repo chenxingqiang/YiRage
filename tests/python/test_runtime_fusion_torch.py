@@ -446,3 +446,46 @@ def test_tensor_parallel_shards(serving, torch):
     ):
         with pytest.raises(ValueError):
             MLPShard(bad_gate, bad_up, bad_down)
+
+
+def test_mlp_shard_split_does_not_alias_parent_storage(serving, torch):
+    from yirage.serving.torch_engine import MLPShard
+
+    gate = torch.arange(24, dtype=torch.float32).reshape(4, 6)
+    up = gate + 1
+    down = torch.arange(24, dtype=torch.float32).reshape(6, 4)
+    shard = MLPShard.split(gate, up, down, 0, 2)
+    assert shard.gate.shape == (4, 3)
+    assert shard.down.shape == (3, 4)
+    assert shard.gate.untyped_storage().data_ptr() != gate.untyped_storage().data_ptr()
+    assert shard.down.untyped_storage().data_ptr() != down.untyped_storage().data_ptr()
+    frozen_gate = shard.gate.clone()
+    frozen_down = shard.down.clone()
+    gate.add_(4)
+    down.add_(4)
+    assert torch.equal(shard.gate, frozen_gate)
+    assert torch.equal(shard.down, frozen_down)
+
+
+def test_mlp_shard_covers_every_column_when_world_equals_width(serving, torch):
+    import torch.nn.functional as F
+    from yirage.serving.torch_engine import MLPShard
+
+    gate = torch.arange(24, dtype=torch.float32).reshape(4, 6)
+    up = gate + 3
+    down = torch.arange(24, dtype=torch.float32).reshape(6, 4)
+    shards = [MLPShard.split(gate, up, down, rank, 6) for rank in range(6)]
+    assert [shard.down.shape[0] for shard in shards] == [1] * 6
+    x = torch.randn(3, 4)
+    expected = (F.silu(x @ gate) * (x @ up)) @ down
+    torch.testing.assert_close(sum(shard.partial(x) for shard in shards), expected)
+
+    bf_gate = gate.bfloat16()
+    bf_up = up.bfloat16()
+    bf_down = down.bfloat16()
+    bf_x = x.bfloat16()
+    bf = MLPShard(bf_gate, bf_up, bf_down)
+    torch.testing.assert_close(
+        bf.partial(bf_x),
+        (F.silu(bf_x @ bf_gate) * (bf_x @ bf_up)) @ bf_down,
+    )
