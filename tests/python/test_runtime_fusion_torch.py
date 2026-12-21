@@ -101,7 +101,14 @@ def test_row_projection_keeps_strided_and_negative_views(serving, torch):
     torch.testing.assert_close(rows(tokens, weight), tokens @ weight)
     negated = packed[:4].neg()
     torch.testing.assert_close(rows(negated, weight), negated @ weight)
-    assert rows.calls == 2
+    token_view = packed[:4]._neg_view()
+    weight_view = weight._neg_view()
+    assert token_view.is_neg() and weight_view.is_neg()
+    assert token_view.data_ptr() == packed[:4].data_ptr()
+    assert weight_view.data_ptr() == weight.data_ptr()
+    torch.testing.assert_close(rows(token_view, weight), token_view.resolve_neg() @ weight)
+    torch.testing.assert_close(rows(tokens, weight_view), tokens @ weight_view.resolve_neg())
+    assert rows.calls == 4
     with pytest.raises(ValueError):
         RowProjection((0, 1), root=True)
     with pytest.raises(ValueError):

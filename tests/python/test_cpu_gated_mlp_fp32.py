@@ -223,3 +223,84 @@ def test_chunked_fp16_gated_mlp_promotes_each_slice(graph):
     assert len(seen) == 6
     assert {t.dtype for t in seen} == {torch.float32}
     assert torch.equal(output, reference)
+
+
+def _cancel_weights():
+    gate = torch.zeros(4, 3)
+    up = torch.zeros(4, 3)
+    down = torch.zeros(3, 4)
+    gate[0, :2] = 16
+    # 2049 and 2048 collapse after an early FP16 round, so the difference is lost.
+    up[0, :2] = 2048
+    up[1, 0] = 1
+    down[0, 0], down[1, 0] = 1, -1
+    return gate, up, down
+
+
+@pytest.mark.parametrize("activation", ["kn_silu_op", "kn_gelu_op"])
+def test_2d_fp16_gated_mlp_rounds_only_at_output(graph, activation):
+    hidden = torch.ones(3, 4).half()
+    gate, up, down = (w.half() for w in _cancel_weights())
+    activate = F.silu if activation == "kn_silu_op" else F.gelu
+    naive = (activate(hidden @ gate) * (hidden @ up)) @ down
+    reference = (
+        activate(hidden.float() @ gate.float())
+        * (hidden.float() @ up.float())
+        @ down.float()
+    ).half()
+    expected = torch.zeros_like(hidden)
+    expected[:, 0] = 16
+    assert torch.equal(naive, torch.zeros_like(hidden))
+    assert torch.equal(reference, expected)
+
+    seen = _spy(graph)
+    output = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(_single_mlp(activation)), [hidden, gate, up, down]
+    )[0]
+    assert output.dtype == torch.float16
+    assert [t.dtype for t in seen] == [torch.float32] * 3
+    assert torch.equal(output, expected)
+
+
+def test_2d_fp16_gated_mlp_promotes_then_casts_back(graph):
+    torch.manual_seed(2)
+    hidden = torch.randn(3, 8).half()
+    gate = torch.randn(8, 5).half()
+    up = torch.randn(8, 5).half()
+    down = torch.randn(5, 8).half()
+    reference = (
+        F.silu(hidden.float() @ gate.float())
+        * (hidden.float() @ up.float())
+        @ down.float()
+    ).half()
+
+    seen = _spy(graph)
+    output = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(_single_mlp()), [hidden, gate, up, down]
+    )[0]
+    assert output.dtype == torch.float16
+    assert [t.dtype for t in seen] == [torch.float32] * 3
+    assert torch.equal(output, reference)
+
+    seen.clear()
+    fp32 = [t.float() for t in (hidden, gate, up, down)]
+    graph._interpret_mugraph_on_cpu_impl(_Graph(_single_mlp()), fp32)
+    assert seen[0] is fp32[0]
+
+
+def test_gated_mlp_promotion_requires_supported_fp16_ranks(graph):
+    hidden = torch.randn(3, 8).half()
+    gate = torch.randn(8, 5).half()
+    up = torch.randn(8, 5).half()
+    down = torch.randn(5, 8).half()
+    seen = _spy(graph)
+
+    mixed = [hidden, gate.unsqueeze(0), up.unsqueeze(0), down.unsqueeze(0)]
+    graph._interpret_mugraph_on_cpu_impl(_Graph(_single_mlp()), mixed)
+    assert {t.dtype for t in seen} == {torch.float16}
+
+    seen.clear()
+    bf16 = [t.bfloat16() for t in (hidden, gate, up, down)]
+    output = graph._interpret_mugraph_on_cpu_impl(_Graph(_single_mlp()), bf16)[0]
+    assert output.dtype == torch.bfloat16
+    assert {t.dtype for t in seen} == {torch.bfloat16}
