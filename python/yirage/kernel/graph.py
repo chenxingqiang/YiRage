@@ -1097,10 +1097,8 @@ def _compute_tb_block_patches(kn_op_info, tensor_map, input_dtensor_map, bx, by,
             if out_t is None:
                 continue
             if ot == "tb_rms_norm_op":
-                x = in_ts[0]
-                stensor_map[out_t["guid"]] = x * torch.rsqrt(
-                    x.pow(2).mean(-1, keepdim=True) + 1e-6
-                )
+                # Match the forloop-body path: reduce in FP32, then restore dtype.
+                stensor_map[out_t["guid"]] = _cpu_rms_norm(in_ts[0])
             elif ot == "tb_matmul_op":
                 stensor_map[out_t["guid"]] = _cpu_matmul(in_ts[0], in_ts[1])
             elif ot == "tb_add_op":

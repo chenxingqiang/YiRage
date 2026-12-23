@@ -304,3 +304,72 @@ def test_gated_mlp_promotion_requires_supported_fp16_ranks(graph):
     output = graph._interpret_mugraph_on_cpu_impl(_Graph(_single_mlp()), bf16)[0]
     assert output.dtype == torch.bfloat16
     assert {t.dtype for t in seen} == {torch.bfloat16}
+
+
+def _tb_tensor(guid, dims):
+    return {"guid": guid, "num_dims": len(dims), "dim": list(dims)}
+
+
+def _customized_rms_after_accum(rows=8, hidden=32):
+    """Standard customized RMS: tile input, accumulate, then RMS, then store."""
+    tile = _tb_tensor(10, (rows, hidden))
+    accum = _tb_tensor(11, (rows, hidden))
+    normed = _tb_tensor(12, (rows, hidden))
+    imap = {"x": -1, "y": -1, "z": -1}
+    return {
+        "op_type": "kn_customized_op",
+        "input_tensors": [_tb_tensor(1, (rows, hidden))],
+        "output_tensors": [_tb_tensor(2, (rows, hidden))],
+        "bgraph": {
+            "grid_dim": {"x": 1, "y": 1, "z": 1},
+            "forloop_range": 1,
+            "operators": [
+                {
+                    "op_type": "tb_input_op",
+                    "input_tensors": [],
+                    "output_tensors": [tile],
+                    "input_map": imap,
+                    "forloop_dim": -1,
+                    "dtensor": {"guid": 1},
+                },
+                {
+                    "op_type": "tb_forloop_accum_no_red_op",
+                    "input_tensors": [tile],
+                    "output_tensors": [accum],
+                },
+                {
+                    "op_type": "tb_rms_norm_op",
+                    "input_tensors": [accum],
+                    "output_tensors": [normed],
+                },
+                {
+                    "op_type": "tb_output_op",
+                    "input_tensors": [normed],
+                    "output_tensors": [],
+                    "output_map": imap,
+                    "forloop_dim": -1,
+                    "dtensor": {"guid": 2},
+                },
+            ],
+        },
+    }
+
+
+def test_fp16_customized_rms_after_accum_reduces_in_fp32(graph):
+    # Squares of 300 overflow FP16. The post-accum RMS path must match the
+    # forloop-body path, which already reduces in FP32.
+    hidden = torch.full((8, 32), 300.0, dtype=torch.float16)
+    naive = hidden * torch.rsqrt(hidden.pow(2).mean(-1, keepdim=True) + 1e-6)
+    reference = (
+        hidden.float()
+        * torch.rsqrt(hidden.float().pow(2).mean(-1, keepdim=True) + 1e-6)
+    ).half()
+    assert torch.equal(naive, torch.zeros_like(hidden))
+    assert not torch.equal(reference, naive)
+
+    output = graph._execute_tbgraph_on_cpu(
+        _customized_rms_after_accum(), {1: hidden}
+    )[0]
+    assert output.dtype == torch.float16
+    assert torch.equal(output, reference)
+    assert torch.count_nonzero(output) == output.numel()
