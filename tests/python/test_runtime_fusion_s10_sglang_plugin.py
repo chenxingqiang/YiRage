@@ -179,6 +179,25 @@ def test_extract_splits_transposed_tp_gate_up_on_fused_axis(serving, torch, monk
     assert torch.equal(mid_view.w_up, mid_t[:, mid_intermediate:])
 
 
+def test_split_transposed_gate_up_rejects_rank_and_odd_fused_width(serving):
+    """The extract path always splits the last axis of a transposed fused proj.
+
+    An odd fused width or a non-matrix must fail before gate and up are handed
+    to the RF MLP. Numpy callers still split the same last dimension.
+    """
+    split = serving.sglang_plugin._split_transposed_gate_up
+    fused = np.arange(16 * 4, dtype=np.float32).reshape(16, 4)
+    gate, up = split(fused)
+    np.testing.assert_array_equal(gate, fused[:, :2])
+    np.testing.assert_array_equal(up, fused[:, 2:])
+    with pytest.raises(ValueError, match="rank-2"):
+        split(np.arange(8))
+    with pytest.raises(ValueError, match="rank-2"):
+        split(np.arange(8).reshape(2, 2, 2))
+    with pytest.raises(ValueError, match="even"):
+        split(np.arange(16 * 3, dtype=np.float32).reshape(16, 3))
+
+
 def test_split_gate_up_weight_rejects_rank_and_ambiguous_shapes(serving):
     split = serving.sglang_plugin._split_gate_up_weight
     with pytest.raises(ValueError, match="rank-2"):

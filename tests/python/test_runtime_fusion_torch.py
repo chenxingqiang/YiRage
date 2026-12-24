@@ -616,3 +616,32 @@ def test_tensor_parallel_search(serving):
     for bad in (float("nan"), -1, float("inf"), True):
         with pytest.raises(ValueError):
             TPCost(1, bad, 2)
+    with pytest.raises(ValueError, match="positive bandwidth"):
+        TPCost(1, 2, 0)
+    for bad in (
+        dict(world=0),
+        dict(world=True),
+        dict(sequence=1),
+        dict(row_bytes=-1),
+        dict(row_bytes=True),
+    ):
+        with pytest.raises(ValueError):
+            compile_tp_mlp(4, **{**opts, **bad})
+    with pytest.raises(ValueError, match="row bytes"):
+        compile_tp_mlp(8, cost=TPCost(1, 2, 3), world=2, row_bytes=0)
+    sequenced = compile_tp_mlp(8, cost=TPCost(100, 5, 1), sequence=True, **opts)
+    assert sequenced.collective == "reduce_scatter"
+    assert sequenced.steps[0] == ("gather", 0)
+    assert sequenced.estimated_ns is not None
+
+
+def test_tp_cost_requires_process_group(serving):
+    import pytest
+    from yirage.serving.plan import TPCost
+
+    profile = TPCost(1, 2, 3)
+    kwargs = dict(hidden_size=8, intermediate_size=16, device="cpu")
+    with pytest.raises(ValueError, match="TP cost search requires a TP group"):
+        serving.TorchDecoderLayer(0, tp_cost=profile, **kwargs)
+    with pytest.raises(ValueError, match="TP cost search requires a TP group"):
+        serving.TorchEngineModel(1, tp_cost=profile, **kwargs)
