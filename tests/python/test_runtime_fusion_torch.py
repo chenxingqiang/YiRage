@@ -396,6 +396,23 @@ def _run_tp(rank, rendezvous, engine):
         assert tp.last_plan.tiles == ((0, 3), (3, 6), (6, 7))
         torch.testing.assert_close(tp(x[:1]), expected[:1])
         assert not tp.last_plan.overlap
+        # Distinct rank rows and a short tail expose wrong scatter order.
+        from yirage.serving.plan import TPCost
+        local_x = x[rank * 3:(rank + 1) * 3]
+        torch.testing.assert_close(tp.sequence(local_x), expected[rank * 3:(rank + 1) * 3])
+        assert tp.last_plan.collective == "reduce_scatter"
+        profile = TPCost(100, 5, 1)
+        if engine:
+            auto = TensorParallelMLP.from_engine(module, engine, cost=profile)
+            with auto.installed(module):
+                torch.testing.assert_close(module(x), expected)
+                assert auto.last_plan.overlap
+            assert "forward" not in vars(module)
+        else:
+            auto = TensorParallelMLP.from_dense(gate, up, down, tp.group, cost=profile)
+        torch.testing.assert_close(auto.sequence(local_x), expected[rank * 3:(rank + 1) * 3])
+        assert auto.last_plan.overlap
+        assert auto.last_plan.steps[0] == ("gather", 0)
         if not engine:
             kwargs = dict(hidden_size=8, intermediate_size=13, device="cpu")
             ref = serving.TorchEngineModel(2, **kwargs)
@@ -577,3 +594,25 @@ def test_mlp_shard_covers_every_column_when_world_equals_width(serving, torch):
         bf.partial(bf_x),
         (F.silu(bf_x @ bf_gate) * (bf_x @ bf_up)) @ bf_down,
     )
+
+
+def test_tensor_parallel_search(serving):
+    import pytest
+    from yirage.serving.plan import TPCost, compile_tp_mlp
+
+    opts = dict(world=2, row_bytes=32)
+    plan = compile_tp_mlp(64, cost=TPCost(100, 5, 1), **opts)
+    assert plan.overlap and plan.estimated_ns < 64 * (100 + 32) + 5
+    slow = compile_tp_mlp(64, cost=TPCost(1, 10000, 1), **opts)
+    assert not slow.overlap
+    sp = compile_tp_mlp(5, 2, sequence=True, **opts)
+    assert sp.tiles == ((0, 2), (2, 4), (4, 5))
+    assert sp.steps[0] == ("gather", 0)
+    assert sp.steps[-1] == ("wait", 2)
+    assert sp.collective == "reduce_scatter"
+    assert compile_tp_mlp(0, sequence=True, **opts).steps == ()
+    with pytest.raises(ValueError):
+        compile_tp_mlp(7, 2, cost=TPCost(1, 2, 3), **opts)
+    for bad in (float("nan"), -1, float("inf"), True):
+        with pytest.raises(ValueError):
+            TPCost(1, bad, 2)

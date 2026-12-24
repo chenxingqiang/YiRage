@@ -9,6 +9,7 @@ ops go through ``torch`` matmul / F.silu, not NumPy reference loops.
 from __future__ import annotations
 
 import weakref
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -56,29 +57,31 @@ class MLPShard:
 class TensorParallelMLP:
     """Bias-free SwiGLU on replicated tokens. The caller owns norm and residual."""
 
-    def __init__(self, shard, group, *, tile_rows=0):
+    def __init__(self, shard, group, *, tile_rows=0, cost=None):
         import torch.distributed as dist
         from .plan import compile_tp_mlp
 
         if group is None or not dist.is_initialized() or dist.get_world_size(group) < 1:
             raise ValueError("Expected a live explicit TP process group")
-        compile_tp_mlp(1, tile_rows)
+        compile_tp_mlp(1, tile_rows, cost=cost, row_bytes=shard.gate.element_size() * shard.gate.size(0))
+        self.cost = cost
+        self._module = None
         self.shard = shard
         self.group = group
         self.tile_rows = tile_rows
         self.last_plan = None
 
     @classmethod
-    def from_dense(cls, gate, up, down, group, *, tile_rows=0):
+    def from_dense(cls, gate, up, down, group, *, tile_rows=0, cost=None):
         import torch.distributed as dist
 
         if group is None or not dist.is_initialized():
             raise ValueError("Initialize the TP group before splitting weights")
         shard = MLPShard.split(gate, up, down, dist.get_rank(group), dist.get_world_size(group))
-        return cls(shard, group, tile_rows=tile_rows)
+        return cls(shard, group, tile_rows=tile_rows, cost=cost)
 
     @classmethod
-    def from_engine(cls, mlp, engine, *, tile_rows=0):
+    def from_engine(cls, mlp, engine, *, tile_rows=0, cost=None):
         """Borrow the existing TP group and already-local Qwen2 weights."""
         import torch.distributed as dist
 
@@ -94,15 +97,51 @@ class TensorParallelMLP:
                 or dist.get_rank(group) != tp.rank_in_group):
             raise ValueError("Mismatched engine TP topology")
         gu, down = mlp.gate_up_proj, mlp.down_proj
+        for linear in (gu, down):
+            if getattr(linear, "quant_config", None) is not None:
+                raise ValueError("Quantized TP weights require the engine kernel")
+            if engine == "vllm" and (linear.tp_rank != tp.rank_in_group
+                                     or linear.tp_size != tp.world_size):
+                raise ValueError("Linear uses a different TP partition")
+            if engine == "sglang" and linear.tp_group is not tp:
+                raise ValueError("Linear uses a different TP group")
         if (gu.bias is not None or down.bias is not None
                 or not getattr(down, "reduce_results", True)
                 or gu.weight.ndim != 2 or gu.weight.size(0) % 2):
             raise ValueError("Expected bias-free local fused gate/up and reduced down")
         gate, up = gu.weight.detach().chunk(2, dim=0)
-        return cls(MLPShard(gate.T, up.T, down.weight.detach().T), group,
-                   tile_rows=tile_rows)
+        adapter = cls(MLPShard(gate.T, up.T, down.weight.detach().T), group,
+                      tile_rows=tile_rows, cost=cost)
+        adapter._module = weakref.ref(mlp)
+        return adapter
+
+    @contextmanager
+    def installed(self, module):
+        """Temporarily route one idle worker's Qwen2 MLP through this plan."""
+        if self._module is None or self._module() is not module or "forward" in vars(module):
+            raise ValueError("Expected the original unpatched engine MLP")
+        if (module.gate_up_proj.weight.data_ptr() != self.shard.gate.data_ptr()
+                or module.down_proj.weight.data_ptr() != self.shard.down.data_ptr()):
+            raise ValueError("Rebind TP after weight replacement")
+
+        def forward(x, forward_batch=None):
+            # Qwen2 SwiGLU uses replicated hidden states and no KV metadata.
+            return self(x)
+
+        module.forward = forward
+        try:
+            yield self
+        finally:
+            del module.forward
 
     def __call__(self, x):
+        return self._execute(x, sequence=False)
+
+    def sequence(self, local_tokens):
+        """Equal token counts per TP rank in, same local ownership out."""
+        return self._execute(local_tokens, sequence=True)
+
+    def _execute(self, x, *, sequence):
         import torch
         import torch.distributed as dist
         from .plan import compile_tp_mlp
@@ -111,24 +150,41 @@ class TensorParallelMLP:
         if (x.ndim != 2 or x.size(1) != w.size(0) or x.device != w.device
                 or x.dtype != w.dtype or x.requires_grad):
             raise ValueError("Expected replicated inference tokens matching TP weights")
-        plan = self.last_plan = compile_tp_mlp(x.size(0), self.tile_rows)
+        plan = self.last_plan = compile_tp_mlp(
+            x.size(0), self.tile_rows, world=dist.get_world_size(self.group),
+            row_bytes=x.size(1) * x.element_size(), sequence=sequence, cost=self.cost,
+        )
         if not plan.tiles:
             return x.new_empty(x.shape)
         outputs = []
         pending = {}
         try:
             for op, i in plan.steps:
-                if op == "compute":
+                if op == "gather":
+                    full = x.new_empty((plan.world * x.size(0), x.size(1)))
+                    dist.all_gather_into_tensor(full, x.contiguous(), group=self.group)
+                    by_rank = full.view(plan.world, *x.shape)
+                elif op == "compute":
                     start, end = plan.tiles[i]
-                    outputs.append(self.shard.partial(x[start:end]))
-                elif op == "sum":
-                    work = dist.all_reduce(outputs[i], group=self.group, async_op=plan.overlap)
-                    if plan.overlap:
-                        pending[i] = work
+                    # Each contiguous scatter chunk belongs to one destination.
+                    tile = (by_rank[:, start:end].reshape(-1, x.size(1))
+                            if sequence else x[start:end])
+                    partial = self.shard.partial(tile)
+                elif op == "wait":
+                    pending.pop(i)[0].wait()
                 else:
-                    pending.pop(i).wait()
+                    if op == "reduce_scatter":
+                        result = partial.new_empty((partial.size(0) // plan.world, x.size(1)))
+                        work = dist.reduce_scatter_tensor(
+                            result, partial, group=self.group, async_op=plan.overlap)
+                    else:
+                        result = partial
+                        work = dist.all_reduce(result, group=self.group, async_op=plan.overlap)
+                    outputs.append(result)
+                    if plan.overlap:
+                        pending[i] = (work, partial)
         finally:
-            for work in pending.values():
+            for work, _ in pending.values():
                 work.wait()
         return torch.cat(outputs) if plan.overlap else outputs[0]
 
@@ -304,6 +360,7 @@ class TorchDecoderLayer:
         row_projection: Optional[RowProjection] = None,
         tp_group=None,
         tile_rows: int = 0,
+        tp_cost=None,
     ):
         require_torch()
         import torch
@@ -312,6 +369,8 @@ class TorchDecoderLayer:
         self.hidden_size = int(hidden_size)
         self.intermediate_size = int(intermediate_size)
         self.device = device or default_device()
+        if tp_cost is not None and tp_group is None:
+            raise ValueError("TP cost search requires a TP group")
         if tp_group is not None and row_projection is not None:
             raise ValueError("Choose either TP or token row projection")
         self.row_projection = row_projection
@@ -338,7 +397,7 @@ class TorchDecoderLayer:
         self.w_gate, self.w_up, self.w_down = (w.to(self.device) for w in (gate, up, down))
         if tp_group is not None:
             self.tp_mlp = TensorParallelMLP(MLPShard(self.w_gate, self.w_up, self.w_down),
-                                            tp_group, tile_rows=tile_rows)
+                                            tp_group, tile_rows=tile_rows, cost=tp_cost)
         self.hf_attach = {
             k: f"layers.{layer_id}.{v}" for k, v in QWEN2_MLP_HF_ATTACH.items()
         }
@@ -380,8 +439,11 @@ class TorchEngineModel:
         row_projection: Optional[RowProjection] = None,
         tp_group=None,
         tile_rows: int = 0,
+        tp_cost=None,
     ):
         self.device = device or default_device()
+        if tp_cost is not None and tp_group is None:
+            raise ValueError("TP cost search requires a TP group")
         if tp_group is not None and row_projection is not None:
             raise ValueError("Choose either TP or token row projection")
         self.row_projection = row_projection
@@ -397,6 +459,7 @@ class TorchEngineModel:
                 row_projection=row_projection,
                 tp_group=tp_group,
                 tile_rows=tile_rows,
+                tp_cost=tp_cost,
             )
             for i in range(num_layers)
         ]
