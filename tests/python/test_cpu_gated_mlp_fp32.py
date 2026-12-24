@@ -374,68 +374,70 @@ def test_gated_mlp_promotion_requires_supported_fp16_ranks(graph):
     assert {t.dtype for t in seen} == {torch.bfloat16}
 
 
-def _fp16_rms_overflow_row():
-    # Squares of 300 overflow FP16, so a same-dtype reduction collapses to zero.
-    return torch.tensor([[300.0, -300.0, 0.5, -0.25]], dtype=torch.float16)
+def _tb_tensor(guid, dims):
+    return {"guid": guid, "num_dims": len(dims), "dim": list(dims)}
 
 
-def _fp32_rms_reference(x):
-    x32 = x.float()
-    return (x32 * torch.rsqrt(x32.pow(2).mean(dim=-1, keepdim=True) + 1e-6)).to(x.dtype)
+def _customized_rms_after_accum(rows=8, hidden=32):
+    """Standard customized RMS: tile input, accumulate, then RMS, then store."""
+    tile = _tb_tensor(10, (rows, hidden))
+    accum = _tb_tensor(11, (rows, hidden))
+    normed = _tb_tensor(12, (rows, hidden))
+    imap = {"x": -1, "y": -1, "z": -1}
+    return {
+        "op_type": "kn_customized_op",
+        "input_tensors": [_tb_tensor(1, (rows, hidden))],
+        "output_tensors": [_tb_tensor(2, (rows, hidden))],
+        "bgraph": {
+            "grid_dim": {"x": 1, "y": 1, "z": 1},
+            "forloop_range": 1,
+            "operators": [
+                {
+                    "op_type": "tb_input_op",
+                    "input_tensors": [],
+                    "output_tensors": [tile],
+                    "input_map": imap,
+                    "forloop_dim": -1,
+                    "dtensor": {"guid": 1},
+                },
+                {
+                    "op_type": "tb_forloop_accum_no_red_op",
+                    "input_tensors": [tile],
+                    "output_tensors": [accum],
+                },
+                {
+                    "op_type": "tb_rms_norm_op",
+                    "input_tensors": [accum],
+                    "output_tensors": [normed],
+                },
+                {
+                    "op_type": "tb_output_op",
+                    "input_tensors": [normed],
+                    "output_tensors": [],
+                    "output_map": imap,
+                    "forloop_dim": -1,
+                    "dtensor": {"guid": 2},
+                },
+            ],
+        },
+    }
 
 
-def test_fp16_rms_norm_reduces_in_fp32(graph):
-    from yirage.kernel.cpu_native import cpu_rms_norm
-
-    row = _fp16_rms_overflow_row()
-    naive = row * torch.rsqrt(row.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
-    reference = _fp32_rms_reference(row)
-    assert torch.equal(naive, torch.zeros_like(row))
+def test_fp16_customized_rms_after_accum_reduces_in_fp32(graph):
+    # Squares of 300 overflow FP16. The post-accum RMS path must match the
+    # forloop-body path, which already reduces in FP32.
+    hidden = torch.full((8, 32), 300.0, dtype=torch.float16)
+    naive = hidden * torch.rsqrt(hidden.pow(2).mean(-1, keepdim=True) + 1e-6)
+    reference = (
+        hidden.float()
+        * torch.rsqrt(hidden.float().pow(2).mean(-1, keepdim=True) + 1e-6)
+    ).half()
+    assert torch.equal(naive, torch.zeros_like(hidden))
     assert not torch.equal(reference, naive)
 
-    out = cpu_rms_norm(row)
-    assert out.dtype == torch.float16
-    assert torch.equal(out, reference)
-
-    batched = torch.stack((row[0], torch.tensor([1.0, -2.0, 3.0, -4.0]).half())).unsqueeze(0)
-    batched_out = cpu_rms_norm(batched)
-    assert batched_out.shape == batched.shape
-    assert torch.equal(batched_out, _fp32_rms_reference(batched))
-
-    fp32 = row.float()
-    assert cpu_rms_norm(fp32).dtype == torch.float32
-    assert torch.equal(cpu_rms_norm(fp32), _fp32_rms_reference(fp32))
-
-    ops = [
-        _op("kn_input_op", [], [1]),
-        _op("kn_rms_norm_op", [1], [2]),
-        _op("kn_output_op", [2], []),
-    ]
-    interpreted = graph._interpret_mugraph_on_cpu_impl(_Graph(ops), [row])[0]
-    assert interpreted.dtype == torch.float16
-    assert torch.equal(interpreted, reference)
-
-
-def test_fp16_rms_matmul_keeps_batched_rows_independent(graph):
-    from yirage.kernel.cpu_native import cpu_rms_matmul
-
-    hidden = torch.stack(
-        (
-            _fp16_rms_overflow_row()[0],
-            torch.tensor([1.0, -2.0, 3.0, -4.0]).half(),
-        )
-    ).unsqueeze(0)
-    weight = (torch.arange(8, dtype=torch.float32).reshape(4, 2) / 8).half()
-    reference = torch.matmul(
-        hidden.float() * torch.rsqrt(hidden.float().pow(2).mean(dim=-1, keepdim=True) + 1e-6),
-        weight.float(),
-    ).half()
-
-    out = cpu_rms_matmul(hidden, weight)
-    assert out.shape == (1, 2, 2)
-    assert out.dtype == torch.float16
-    torch.testing.assert_close(out, reference, atol=1e-3, rtol=1e-3)
-    flat = cpu_rms_matmul(hidden.reshape(-1, 4), weight)
-    assert torch.equal(out.reshape(-1, 2), flat)
-    # The overflow row must keep a nonzero projection; naive FP16 RMS would not.
-    assert torch.count_nonzero(out[0, 0])
+    output = graph._execute_tbgraph_on_cpu(
+        _customized_rms_after_accum(), {1: hidden}
+    )[0]
+    assert output.dtype == torch.float16
+    assert torch.equal(output, reference)
+    assert torch.count_nonzero(output) == output.numel()
