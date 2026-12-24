@@ -514,9 +514,9 @@ with torch.inference_mode():
 Call this in place of the MLP only. The engine retains normalization,
 attention and residual ownership. Do not reduce the result a second time.
 Inputs must be identical [tokens, hidden] matrices across ranks, with
-matching dtype, token order, tile size and invocation order. Do not use
-this path for sequence sharding, quantized weights, deferred reductions,
-or CUDA graph capture. No engine method is patched automatically.
+matching dtype, token order, tile size and invocation order. The default call
+requires replicated input. Quantization, deferred reductions and CUDA
+graph capture are unsupported. No engine method is patched automatically.
 
 `compile_tp_mlp` builds a static list of compute, SUM and wait steps.
 Zero tile size selects one synchronous reduction. With multiple tiles
@@ -524,6 +524,36 @@ the next local MLP is submitted before waiting for the previous SUM.
 A final wait precedes consumption. This ordering permits overlap. Compare
 traces and latency against the synchronous path before choosing a tile
 size for deployment.
+
+**Sequence parallelism and tile selection**
+
+Use `project.sequence(local_tokens)` for equal local token counts.
+The plan gathers a rank-ordered matrix once. Each tile takes the same
+local interval from every rank, computes partial outputs and submits one
+SUM ReduceScatter. The result belongs to the original local rank. Add
+the local residual once. The gathered input still occupies memory for
+the whole request. This path does not shard attention or the KV cache.
+
+Pass a shared `TPCost` to search the synchronous plan and tiles targeting
+two, four or eight chunks. Use the same measured coefficients on every
+rank. The model estimates ring traffic and overlap with the next compute
+tile, with ties favoring fewer reductions. Its estimates exclude packing,
+contention and kernel-specific effects. Without a profile the explicit
+tile size remains authoritative. The Torch engine accepts `tp_cost`.
+
+```python
+from yirage.serving.plan import TPCost
+
+profile = TPCost(compute_ns_per_row, collective_launch_ns, effective_bytes_per_ns)
+project = TensorParallelMLP.from_engine(layer.mlp, "vllm", cost=profile)
+with torch.inference_mode(), project.installed(layer.mlp):
+    down = layer.mlp(normalized_hidden)
+```
+
+Install only on an idle, unpatched Qwen2 worker on every TP rank.
+The scope replaces that instance's forward for replicated inputs and
+restores class dispatch on exit. Use the explicit sequence call outside
+the scope. Neither path initializes the engine or loads a checkpoint.
 
 Run `python -m pytest tests/python/test_runtime_fusion_torch.py -k tensor_parallel`
 with `PYTHONPATH=python:tests/python` on a host permitting loopback Gloo.

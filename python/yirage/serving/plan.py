@@ -750,29 +750,81 @@ def search_kv_cpu(
 
 
 @dataclass(frozen=True)
+class TPCost:
+    """Shared per-rank profile for one model, dtype, topology and group size."""
+
+    compute_ns_per_row: float
+    launch_ns: float
+    bytes_per_ns: float
+
+    def __post_init__(self):
+        import math
+
+        for v in (self.compute_ns_per_row, self.launch_ns, self.bytes_per_ns):
+            if type(v) not in (int, float) or not math.isfinite(v) or v < 0:
+                raise ValueError("Expected finite nonnegative TP costs")
+        if not self.bytes_per_ns:
+            raise ValueError("Expected positive bandwidth")
+
+
+@dataclass(frozen=True)
 class TPMLPPlan:
-    """Ordered token intervals with at most one outstanding SUM."""
+    """Intervals are local token rows for sequence parallelism."""
 
     tiles: Tuple[Tuple[int, int], ...]
     steps: Tuple[Tuple[str, int], ...]
+    world: int = 1
+    collective: str = "sum"
+    estimated_ns: Optional[float] = None
 
     @property
     def overlap(self) -> bool:
         return len(self.tiles) > 1
 
 
-def compile_tp_mlp(rows: int, tile_rows: int = 0) -> TPMLPPlan:
-    """Lower a shared token tile size to compute and SUM boundaries."""
-    if any(type(i) is not int or i < 0 for i in (rows, tile_rows)):
+def compile_tp_mlp(rows: int, tile_rows: int = 0, *, world: int = 1,
+                   row_bytes: int = 0, sequence: bool = False,
+                   cost: Optional[TPCost] = None) -> TPMLPPlan:
+    """Compare synchronous execution and up to eight tiles using a ring model."""
+    if any(type(i) is not int or i < 0 for i in (rows, tile_rows, row_bytes)):
         raise ValueError("Expected nonnegative integer token and tile counts")
+    if type(world) is not int or world < 1 or type(sequence) is not bool:
+        raise ValueError("Invalid tensor parallel layout")
     step = tile_rows or max(rows, 1)
+    estimate = None
+    if cost is not None:
+        if tile_rows or not row_bytes or not isinstance(cost, TPCost):
+            raise ValueError("Automatic TP search requires row bytes and no fixed tile")
+        # A ring AllReduce moves twice the per-rank volume of ReduceScatter.
+        def comm(count):
+            if world == 1:
+                return 0.0
+            volume = count * row_bytes * (world - 1) / world
+            return cost.launch_ns + volume * (1 if sequence else 2) / cost.bytes_per_ns
+
+        def score(width):
+            # One initial AllGather for sequence input. Each subsequent
+            # reduction can overlap only the next tile's local compute.
+            elapsed = comm(rows * world) if sequence and rows else 0.0
+            pending = 0.0
+            for start in range(0, rows, width):
+                count = min(width, rows - start) * (world if sequence else 1)
+                elapsed += max(pending, count * cost.compute_ns_per_row)
+                pending = comm(count)
+            return elapsed + pending
+
+        widths = {max(1, (rows + n - 1) // n) for n in (1, 2, 4, 8)}
+        estimate, negative = min((score(width), -width) for width in widths)
+        step = -negative
+
     tiles = tuple((i, min(rows, i + step)) for i in range(0, rows, step))
-    steps = []
+    collective = "reduce_scatter" if sequence else "sum"
+    steps = [("gather", 0)] if sequence and rows else []
     for i in range(len(tiles)):
         steps.append(("compute", i))
         if i:
             steps.append(("wait", i - 1))
-        steps.append(("sum", i))
+        steps.append((collective, i))
     if len(tiles) > 1:
         steps.append(("wait", len(tiles) - 1))
-    return TPMLPPlan(tiles, tuple(steps))
+    return TPMLPPlan(tiles, tuple(steps), world, collective, estimate)

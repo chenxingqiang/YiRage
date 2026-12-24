@@ -107,6 +107,23 @@ def _linear_weight_t(linear) -> Any:
     return w.T
 
 
+def _split_transposed_gate_up(fused: Any):
+    """Split a transposed fused gate_up matrix ``[H, 2I]`` into gate and up."""
+    if hasattr(fused, "shape"):
+        shape = tuple(fused.shape)
+    else:
+        shape = np.asarray(fused).shape
+    if len(shape) != 2:
+        raise ValueError(f"gate_up weight must be rank-2, got shape={shape}")
+    if int(shape[1]) % 2:
+        raise ValueError(f"gate_up_proj last dim must be even, got {shape}")
+    mid = int(shape[1]) // 2
+    if hasattr(fused, "chunk"):
+        return fused[:, :mid], fused[:, mid:]
+    arr = np.asarray(fused)
+    return arr[:, :mid], arr[:, mid:]
+
+
 def _split_gate_up_weight(gate_up_w: Any):
     """Split fused gate_up linear weight into gate and up (Qwen2 layout)."""
     if hasattr(gate_up_w, "shape"):
@@ -179,7 +196,9 @@ def extract_qwen2_mlp_weights(sglang_decoder_layer, *, layer_id: Optional[int] =
         }
     elif hasattr(mlp, "gate_up_proj"):
         fused = _linear_weight_t(mlp.gate_up_proj)
-        w_gate, w_up = _split_gate_up_weight(fused)
+        # Linear layout is [2I, H]; the transpose is [H, 2I] even when TP
+        # shards make 2I smaller than H.
+        w_gate, w_up = _split_transposed_gate_up(fused)
         intermediate_size = int(w_gate.shape[1]) if len(w_gate.shape) == 2 else int(w_gate.shape[0])
         attach = {
             "post_attention_layernorm": "post_attention_layernorm.weight",

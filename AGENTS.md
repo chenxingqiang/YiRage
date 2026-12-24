@@ -66,6 +66,11 @@ for both graph orders. Change both X and root W between runs, then restore
 them to detect stale buffers. Keep the final compute-to-NCCL join inside
 the timed interval. Timing policy fixtures provide no hardware evidence.
 
+For TP scheduling, keep cost profiles identical across ranks. Check
+sequence outputs against distinct slices of the dense result, including
+a short final tile. Test scoped engine forward restoration. Separate
+modeled latency from device timings.
+
 For tensor-parallel SwiGLU, preserve the same intermediate slice across
 gate, up and down. Borrow the engine TP device group. Never repartition
 engine-local weights. Validate dense parity on both ranks and distinguish

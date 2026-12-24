@@ -1,6 +1,10 @@
 # Copyright 2025 Chen Xingqiang (YiRage Project)
 # SPDX-License-Identifier: Apache-2.0
-"""FP32 intermediate promotion for the CPU batched gated MLP interpreter (#243)."""
+"""FP32 intermediate promotion for the CPU batched gated MLP interpreter (#243).
+
+Also locks FP32 reduction for CPU RMSNorm and batched RMS-matmul, which share
+the same interpreter and host-BLAS path.
+"""
 
 from __future__ import annotations
 
@@ -288,6 +292,62 @@ def test_2d_fp16_gated_mlp_promotes_then_casts_back(graph):
     assert seen[0] is fp32[0]
 
 
+@pytest.mark.parametrize("activation", ["kn_silu_op", "kn_gelu_op"])
+def test_shared_weight_fp16_gated_mlp_rounds_only_at_output(graph, activation):
+    hidden = torch.ones(2, 3, 4).half()
+    gate, up, down = (w.half() for w in _cancel_weights())
+    activate = F.silu if activation == "kn_silu_op" else F.gelu
+    naive = (activate(hidden @ gate) * (hidden @ up)) @ down
+    reference = (
+        activate(hidden.float() @ gate.float())
+        * (hidden.float() @ up.float())
+        @ down.float()
+    ).half()
+    expected = torch.zeros_like(hidden)
+    expected[..., 0] = 16
+    assert torch.equal(naive, torch.zeros_like(hidden))
+    assert torch.equal(reference, expected)
+
+    seen = _spy(graph)
+    output = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(_single_mlp(activation)), [hidden, gate, up, down]
+    )[0]
+    assert output.dtype == torch.float16
+    assert [t.dtype for t in seen] == [torch.float32] * 3
+    assert torch.equal(output, expected)
+
+
+def test_shared_weight_fp16_gated_mlp_promotes_then_casts_back(graph):
+    torch.manual_seed(3)
+    hidden = torch.randn(2, 3, 8).half()
+    gate = torch.randn(8, 5).half()
+    up = torch.randn(8, 5).half()
+    down = torch.randn(5, 8).half()
+    reference = (
+        F.silu(hidden.float() @ gate.float())
+        * (hidden.float() @ up.float())
+        @ down.float()
+    ).half()
+    assert not torch.equal(
+        reference,
+        (F.silu(hidden @ gate) * (hidden @ up)) @ down,
+    )
+
+    seen = _spy(graph)
+    output = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(_single_mlp()), [hidden, gate, up, down]
+    )[0]
+    assert output.dtype == torch.float16
+    assert [t.dtype for t in seen] == [torch.float32] * 3
+    assert all(t is not hidden for t in seen)
+    assert torch.equal(output, reference)
+
+    seen.clear()
+    fp32 = [t.float() for t in (hidden, gate, up, down)]
+    graph._interpret_mugraph_on_cpu_impl(_Graph(_single_mlp()), fp32)
+    assert seen[0] is fp32[0]
+
+
 def test_gated_mlp_promotion_requires_supported_fp16_ranks(graph):
     hidden = torch.randn(3, 8).half()
     gate = torch.randn(8, 5).half()
@@ -297,6 +357,14 @@ def test_gated_mlp_promotion_requires_supported_fp16_ranks(graph):
 
     mixed = [hidden, gate.unsqueeze(0), up.unsqueeze(0), down.unsqueeze(0)]
     graph._interpret_mugraph_on_cpu_impl(_Graph(_single_mlp()), mixed)
+    assert {t.dtype for t in seen} == {torch.float16}
+
+    seen.clear()
+    batched = torch.randn(2, 3, 8).half()
+    rank3_weights = [w.unsqueeze(0) for w in (gate, up)]
+    graph._interpret_mugraph_on_cpu_impl(
+        _Graph(_single_mlp()), [batched, *rank3_weights, down]
+    )
     assert {t.dtype for t in seen} == {torch.float16}
 
     seen.clear()

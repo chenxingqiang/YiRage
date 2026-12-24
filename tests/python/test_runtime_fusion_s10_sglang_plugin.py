@@ -114,6 +114,71 @@ def test_split_gate_up_weight_keeps_gate_then_up(serving, torch):
     np.testing.assert_array_equal(up_np, odd_hidden[:, 5:])
 
 
+def test_extract_splits_transposed_tp_gate_up_on_fused_axis(serving, torch, monkeypatch):
+    """SGLang stores fused gate_up as [2I, H]; extract transposes to [H, 2I].
+
+    Tensor-parallel shards can make the local fused width smaller than hidden.
+    Splitting the hidden axis then yields [H/2, 2I] halves, and the RF MLP
+    matmul crashes. The fused axis is the last dimension after the transpose.
+    """
+    plugin = serving.sglang_plugin
+    monkeypatch.setattr(plugin, "require_sglang", lambda: None)
+
+    hidden, local_intermediate = 16, 2
+    fused = torch.arange(2 * local_intermediate * hidden, dtype=torch.float32).reshape(
+        2 * local_intermediate, hidden
+    )
+    down = torch.arange(local_intermediate * hidden, dtype=torch.float32).reshape(
+        hidden, local_intermediate
+    )
+
+    class _Linear:
+        def __init__(self, weight):
+            self.weight = weight
+
+    class _Norm:
+        def __init__(self):
+            self.weight = torch.ones(hidden)
+
+    class _Mlp:
+        def __init__(self):
+            self.gate_up_proj = _Linear(fused)
+            self.down_proj = _Linear(down)
+
+    class _Layer:
+        def __init__(self):
+            self.mlp = _Mlp()
+            self.post_attention_layernorm = _Norm()
+            self.layer_id = 0
+
+    view = plugin.extract_qwen2_mlp_weights(_Layer())
+    transposed = fused.t()
+    assert view.w_gate.shape == (hidden, local_intermediate)
+    assert view.w_up.shape == (hidden, local_intermediate)
+    assert torch.equal(view.w_gate, transposed[:, :local_intermediate])
+    assert torch.equal(view.w_up, transposed[:, local_intermediate:])
+    tokens = torch.randn(3, hidden)
+    assert (tokens @ view.w_gate).shape == (3, local_intermediate)
+
+    # Local intermediate between hidden/4 and hidden used to be rejected.
+    mid_intermediate = 6
+    mid_fused = torch.arange(
+        2 * mid_intermediate * hidden, dtype=torch.float32
+    ).reshape(2 * mid_intermediate, hidden)
+    mid_layer = _Layer()
+    mid_layer.mlp.gate_up_proj = _Linear(mid_fused)
+    mid_layer.mlp.down_proj = _Linear(
+        torch.arange(mid_intermediate * hidden, dtype=torch.float32).reshape(
+            hidden, mid_intermediate
+        )
+    )
+    mid_view = plugin.extract_qwen2_mlp_weights(mid_layer)
+    mid_t = mid_fused.t()
+    assert mid_view.w_gate.shape == (hidden, mid_intermediate)
+    assert torch.equal(mid_view.w_gate, mid_t[:, :mid_intermediate])
+    assert torch.equal(mid_view.w_up, mid_t[:, mid_intermediate:])
+
+
 def test_split_gate_up_weight_rejects_rank_and_ambiguous_shapes(serving):
     split = serving.sglang_plugin._split_gate_up_weight
     with pytest.raises(ValueError, match="rank-2"):
