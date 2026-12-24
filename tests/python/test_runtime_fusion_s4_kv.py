@@ -463,6 +463,41 @@ def test_kv_policy_rejects_block_key_alias_and_reordered_batch(serving):
         assert plan.bind(changed, **opts).plan is None
 
 
+def test_kv_policy_rejects_negative_generation_and_non_int32_metadata(serving):
+    """A freed-block sentinel or a widened metadata array must not compile.
+
+    Generation 0 is a live first allocation. Negative generations, negative
+    physical ids, and int64 views would otherwise address the wrong page or
+    wrap when later code assumes int32.
+    """
+    from dataclasses import replace
+
+    import numpy as np
+
+    batch = serving.block_tables_to_paged_kv([[1, 2]], [6], page_size=4)
+    compile_kv_policy = serving.compile_kv_policy
+    opts = dict(layout="HND", dtype="float32")
+    before = batch.to_dict()
+
+    live = compile_kv_policy("identity", batch, generations={1: 0, 2: 0}, **opts)
+    assert live.plan is not None and live.fallback_reason is None
+    assert live.plan.rows == (((1, 0), (2, 0)),)
+
+    for generations, fragment in (
+        ({1: -1, 2: 1}, "invalid generation"),
+        ({1: 1, 2: 1, -3: 1}, "invalid physical block"),
+    ):
+        rejected = compile_kv_policy("identity", batch, generations=generations, **opts)
+        assert rejected.plan is None and fragment in rejected.fallback_reason
+
+    widened = replace(batch, seq_lens=batch.seq_lens.astype(np.int64))
+    rejected = compile_kv_policy(
+        "identity", widened, generations={1: 1, 2: 1}, **opts
+    )
+    assert rejected.plan is None and "int32" in rejected.fallback_reason
+    assert batch.to_dict() == before
+
+
 @pytest.mark.parametrize("bits", [8, 4])
 @pytest.mark.parametrize("layout", ["NHD", "HND"])
 @pytest.mark.parametrize("dtype", ["float16", "bfloat16", "float32"])
@@ -997,6 +1032,14 @@ def test_kv_search_rejects_invalid_feedback(serving, torch):
             search({"a": case}, held, max_relative_l2=0.1)
     with pytest.raises(ValueError):
         search({}, {"b": other}, max_relative_l2=0.1)
+    for train, held in (
+        ({"": case}, {"b": other}),
+        ({"  ": case}, {"b": other}),
+        ({"a": case}, {"": other}),
+        ({"a": object()}, {"b": other}),
+    ):
+        with pytest.raises(ValueError, match="named"):
+            search(train, held, max_relative_l2=0.1)
     for limit in (-1, float("nan"), float("inf"), True):
         with pytest.raises(ValueError):
             search({"a": case}, {"b": other}, max_relative_l2=limit)
