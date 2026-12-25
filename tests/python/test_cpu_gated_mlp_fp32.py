@@ -530,3 +530,125 @@ def test_fp16_customized_rms_after_accum_reduces_in_fp32(graph):
 
 def test_fp16_customized_rms_in_forloop_reduces_in_fp32(graph):
     _assert_fp16_customized_rms_matches_fp32(graph, after_accum=False)
+def _customized_layer_norm(rows, hidden, *, leading_batch=False):
+    """Match _kn_customized_tb_layer_norm_last_dim: sum, square, then normalize."""
+    tile_shape = (1, rows, hidden) if leading_batch else (rows, hidden)
+    reduce_op = "tb_reduction_2_op" if leading_batch else "tb_reduction_1_op"
+    reduce_shape = (1, rows, 1) if leading_batch else (rows, 1)
+    imap = {"x": -1, "y": -1, "z": -1}
+    scale = 1.0 / hidden
+    ops = [
+        {
+            "op_type": "tb_input_op",
+            "input_tensors": [],
+            "output_tensors": [_tb_tensor(10, tile_shape)],
+            "input_map": imap,
+            "forloop_dim": 1,
+            "dtensor": {"guid": 1},
+        },
+        {
+            "op_type": reduce_op,
+            "input_tensors": [{"guid": 10}],
+            "output_tensors": [_tb_tensor(11, reduce_shape)],
+        },
+        {
+            "op_type": "tb_mul_scalar_op",
+            "input_tensors": [{"guid": 11}],
+            "output_tensors": [_tb_tensor(12, reduce_shape)],
+            "scalar": scale,
+        },
+        {
+            "op_type": "tb_sub_op",
+            "input_tensors": [{"guid": 10}, {"guid": 12}],
+            "output_tensors": [_tb_tensor(13, tile_shape)],
+        },
+        {
+            "op_type": "tb_square_op",
+            "input_tensors": [{"guid": 13}],
+            "output_tensors": [_tb_tensor(14, tile_shape)],
+        },
+        {
+            "op_type": reduce_op,
+            "input_tensors": [{"guid": 14}],
+            "output_tensors": [_tb_tensor(15, reduce_shape)],
+        },
+        {
+            "op_type": "tb_mul_scalar_op",
+            "input_tensors": [{"guid": 15}],
+            "output_tensors": [_tb_tensor(16, reduce_shape)],
+            "scalar": scale,
+        },
+        {
+            "op_type": "tb_sqrt_op",
+            "input_tensors": [{"guid": 16}],
+            "output_tensors": [_tb_tensor(17, reduce_shape)],
+        },
+        {
+            "op_type": "tb_div_op",
+            "input_tensors": [{"guid": 13}, {"guid": 17}],
+            "output_tensors": [_tb_tensor(18, tile_shape)],
+        },
+        {
+            "op_type": "tb_forloop_accum_no_red_op",
+            "input_tensors": [{"guid": 18}],
+            "output_tensors": [_tb_tensor(19, tile_shape)],
+        },
+        {
+            "op_type": "tb_output_op",
+            "input_tensors": [{"guid": 19}],
+            "output_tensors": [],
+            "output_map": imap,
+            "forloop_dim": -1,
+            "dtensor": {"guid": 2},
+        },
+    ]
+    return {
+        "op_type": "kn_customized_op",
+        "input_tensors": [_tb_tensor(1, tile_shape)],
+        "output_tensors": [_tb_tensor(2, tile_shape)],
+        "bgraph": {
+            "grid_dim": {"x": 1, "y": 1, "z": 1},
+            "forloop_range": 1,
+            "operators": ops,
+        },
+    }
+
+
+def _fp32_layer_norm_reference(x):
+    cols = x.shape[-1]
+    return F.layer_norm(x.float(), (cols,), eps=0.0).to(x.dtype)
+
+
+def test_fp16_customized_layer_norm_reduces_in_fp32(graph):
+    # Squares of 300 overflow FP16, so a same-dtype LayerNorm zeros the row.
+    # Hidden=896 also overflows the FP16 sum of squares at moderate values.
+    overflow = torch.tensor(
+        [[300.0, -300.0, 0.5, -0.25], [1.0, -2.0, 3.0, -4.0]],
+        dtype=torch.float16,
+    )
+    naive_var = (overflow - overflow.mean(-1, keepdim=True)).pow(2).mean(-1)
+    assert torch.isinf(naive_var[0])
+    reference = _fp32_layer_norm_reference(overflow)
+    output = graph._execute_tbgraph_on_cpu(
+        _customized_layer_norm(2, 4), {1: overflow}
+    )[0]
+    assert output.dtype == torch.float16
+    torch.testing.assert_close(output, reference, rtol=0, atol=1e-3)
+    assert torch.count_nonzero(output[0]) == output.shape[-1]
+
+    wide = torch.full((1, 896), 40.0, dtype=torch.float16)
+    wide[0, 0] = 41.0
+    wide_ref = _fp32_layer_norm_reference(wide)
+    wide_out = graph._execute_tbgraph_on_cpu(
+        _customized_layer_norm(1, 896), {1: wide}
+    )[0]
+    torch.testing.assert_close(wide_out, wide_ref, rtol=0, atol=2e-3)
+    assert torch.count_nonzero(wide_out) == wide_out.numel()
+
+    batched = overflow.unsqueeze(0)
+    batched_out = graph._execute_tbgraph_on_cpu(
+        _customized_layer_norm(2, 4, leading_batch=True), {1: batched}
+    )[0]
+    torch.testing.assert_close(
+        batched_out, _fp32_layer_norm_reference(batched), rtol=0, atol=1e-3
+    )

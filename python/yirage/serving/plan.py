@@ -766,6 +766,28 @@ class TPCost:
         if not self.bytes_per_ns:
             raise ValueError("Expected positive bandwidth")
 
+    @classmethod
+    def fit(cls, compute, communication):
+        """Fit (global rows, ns) and (per-rank wire bytes, ns) samples."""
+        import math
+        from statistics import median
+
+        compute, communication = tuple(compute), tuple(communication)
+        for count, ns in compute + communication:
+            if (type(count) is not int or count <= 0 or type(ns) not in (int, float)
+                    or not math.isfinite(ns) or ns <= 0):
+                raise ValueError("Expected positive measured sizes and elapsed times")
+        if not compute or len({size for size, _ in communication}) < 2:
+            raise ValueError("Need compute timings and two distinct transfer sizes")
+        x = sum(n for n, _ in communication) / len(communication)
+        y = sum(t for _, t in communication) / len(communication)
+        slope = sum((n - x) * (t - y) for n, t in communication) / sum(
+            (n - x) ** 2 for n, _ in communication
+        )
+        if slope <= 0:
+            raise ValueError("Nonpositive communication slope")
+        return cls(median(t / n for n, t in compute), max(0, y - slope * x), 1 / slope)
+
 
 @dataclass(frozen=True)
 class TPMLPPlan:
@@ -778,18 +800,27 @@ class TPMLPPlan:
     estimated_ns: Optional[float] = None
 
     @property
+    def peak_gather_rows(self) -> int:
+        """Bound on live gathered input rows, excluding transport scratch."""
+        if self.collective != "reduce_scatter":
+            return 0
+        return self.world * sum(b - a for a, b in self.tiles[:2])
+
+    @property
     def overlap(self) -> bool:
         return len(self.tiles) > 1
 
 
 def compile_tp_mlp(rows: int, tile_rows: int = 0, *, world: int = 1,
                    row_bytes: int = 0, sequence: bool = False,
-                   cost: Optional[TPCost] = None) -> TPMLPPlan:
+                   residual: bool = False, cost: Optional[TPCost] = None) -> TPMLPPlan:
     """Compare synchronous execution and up to eight tiles using a ring model."""
     if any(type(i) is not int or i < 0 for i in (rows, tile_rows, row_bytes)):
         raise ValueError("Expected nonnegative integer token and tile counts")
     if type(world) is not int or world < 1 or type(sequence) is not bool:
         raise ValueError("Invalid tensor parallel layout")
+    if type(residual) is not bool or (residual and not sequence):
+        raise ValueError("Residual scheduling requires sequence mode")
     step = tile_rows or max(rows, 1)
     estimate = None
     if cost is not None:
@@ -803,15 +834,22 @@ def compile_tp_mlp(rows: int, tile_rows: int = 0, *, world: int = 1,
             return cost.launch_ns + volume * (1 if sequence else 2) / cost.bytes_per_ns
 
         def score(width):
-            # One initial AllGather for sequence input. Each subsequent
-            # reduction can overlap only the next tile's local compute.
-            elapsed = comm(rows * world) if sequence and rows else 0.0
-            pending = 0.0
+            # One ordered communication stream and one compute stream.
+            # Prefetch i+1 before computing i. SUM i follows the prefetch.
+            compute = transfer = ready = 0.0
+            if sequence and rows:
+                ready = transfer = comm(min(width, rows) * world)
             for start in range(0, rows, width):
                 count = min(width, rows - start) * (world if sequence else 1)
-                elapsed += max(pending, count * cost.compute_ns_per_row)
-                pending = comm(count)
-            return elapsed + pending
+                compute = max(ready, compute)
+                if sequence and start + width < rows:
+                    ready = transfer = max(transfer, compute) + comm(
+                        min(width, rows - start - width) * world
+                    )
+                compute += count * cost.compute_ns_per_row
+                compute = max(transfer, compute)
+                transfer = compute + comm(count)
+            return transfer
 
         widths = {max(1, (rows + n - 1) // n) for n in (1, 2, 4, 8)}
         estimate, negative = min((score(width), -width) for width in widths)
@@ -820,11 +858,22 @@ def compile_tp_mlp(rows: int, tile_rows: int = 0, *, world: int = 1,
     tiles = tuple((i, min(rows, i + step)) for i in range(0, rows, step))
     collective = "reduce_scatter" if sequence else "sum"
     steps = [("gather", 0)] if sequence and rows else []
+
+    def finish(index):
+        if len(tiles) > 1:
+            steps.append(("wait", index))
+        if residual:
+            steps.append(("residual", index))
+
     for i in range(len(tiles)):
+        if sequence:
+            steps.append(("ready", i))
+            if i + 1 < len(tiles):
+                steps.append(("gather", i + 1))
         steps.append(("compute", i))
         if i:
-            steps.append(("wait", i - 1))
+            finish(i - 1)
         steps.append((collective, i))
-    if len(tiles) > 1:
-        steps.append(("wait", len(tiles) - 1))
+    if tiles:
+        finish(len(tiles) - 1)
     return TPMLPPlan(tiles, tuple(steps), world, collective, estimate)

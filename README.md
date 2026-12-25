@@ -527,12 +527,26 @@ size for deployment.
 
 **Sequence parallelism and tile selection**
 
-Use `project.sequence(local_tokens)` for equal local token counts.
-The plan gathers a rank-ordered matrix once. Each tile takes the same
-local interval from every rank, computes partial outputs and submits one
-SUM ReduceScatter. The result belongs to the original local rank. Add
-the local residual once. The gathered input still occupies memory for
-the whole request. This path does not shard attention or the KV cache.
+Use `project.sequence(local_tokens, residual=local_residual)` for equal
+local token counts on all ranks. For each local interval the plan gathers
+rows in rank order, computes the partial down projection and scatters the
+SUM directly into its final local output slice. An optional residual is
+added once after the corresponding reduction finishes. The residual
+tensor stays unchanged. These are separate operations, without a fused
+NCCL kernel.
+
+For multiple tiles, prefetch the next AllGather before computing the
+current tile. At most two gathered input tiles are live. For example,
+three ranks with nine rows each and `tile_rows=2` give at most 12
+gathered rows per rank versus 27 for the synchronous baseline. Inspect
+`project.last_plan.peak_gather_rows` for the input bound. It excludes
+transport scratch, activations, output and allocator caching. Smaller
+tiles incur extra collective launches.
+
+`TorchEngineModel.forward_sequence(local_hidden)` keeps local ownership
+across its token-local attention and MLP residuals. There is no intermediate
+replication of the final MLP output. This does not implement distributed
+attention or KV cache sharding for a production decoder.
 
 Pass a shared `TPCost` to search the synchronous plan and tiles targeting
 two, four or eight chunks. Use the same measured coefficients on every
@@ -549,6 +563,23 @@ project = TensorParallelMLP.from_engine(layer.mlp, "vllm", cost=profile)
 with torch.inference_mode(), project.installed(layer.mlp):
     down = layer.mlp(normalized_hidden)
 ```
+
+For offline calibration run the following on every rank with the same
+sizes, repeat count and representative model inputs. Use at least two
+distinct sizes that fit each local batch.
+
+```python
+samples = project.measure_sequence(local_tokens, sizes=(32, 128, 512), repeats=7)
+profile = TPCost.fit(**samples)
+```
+
+The sampler warms each operation, takes the slowest rank for each
+iteration, then reports the median. The fit uses global rows for local
+compute and modeled per-rank ring bytes for communication. It pools
+AllGather and ReduceScatter timings. Reject a nonpositive slope and
+keep the fixed schedule if measurements are inconclusive. Calibration
+does not change live dispatch. Bind the shared profile explicitly after
+held-out comparisons on the same topology, dtype and model.
 
 Install only on an idle, unpatched Qwen2 worker on every TP rank.
 The scope replaces that instance's forward for replicated inputs and

@@ -413,11 +413,23 @@ def _run_tp(rank, rendezvous, engine):
         torch.testing.assert_close(auto.sequence(local_x), expected[rank * 3:(rank + 1) * 3])
         assert auto.last_plan.overlap
         assert auto.last_plan.steps[0] == ("gather", 0)
+        residual = local_x.flip(1)
+        before = residual.clone()
+        out = auto.sequence(local_x, residual=residual)
+        torch.testing.assert_close(out, expected[rank * 3:(rank + 1) * 3] + before)
+        assert torch.equal(residual, before)
+        assert auto.last_plan.steps[-1][0] == "residual"
         if not engine:
             kwargs = dict(hidden_size=8, intermediate_size=13, device="cpu")
             ref = serving.TorchEngineModel(2, **kwargs)
             model = serving.TorchEngineModel(2, **kwargs, tp_group=dist.group.WORLD, tile_rows=2)
             torch.testing.assert_close(model.forward_engine_full(x), ref.forward_engine_full(x))
+            measurements = auto.measure_sequence(local_x, (1, 3), repeats=2)
+            assert [n for n, _ in measurements["compute"]] == [2, 6]
+            assert [n for n, _ in measurements["communication"]] == [32, 32, 96, 96]
+            assert all(ns > 0 for points in measurements.values() for _, ns in points)
+            torch.testing.assert_close(model.forward_sequence(local_x),
+                                       ref.forward_engine_full(x)[rank * 3:(rank + 1) * 3])
 
 
 def test_tensor_parallel_process_group(tmp_path, torch):
@@ -456,6 +468,10 @@ def _single_rank_worker(rank, rendezvous):
         assert tp.last_plan.tiles == ((0, 2), (2, 3))
         empty = tp(x[:0])
         assert empty.shape == (0, 4) and empty.dtype == x.dtype
+        with pytest.raises(ValueError, match="two ranks"):
+            tp.measure_sequence(x, (1, 2))
+        with pytest.raises(ValueError, match="Residual"):
+            tp.sequence(x, residual=x[:1])
         frozen = tp.shard.gate.clone()
         gate.add_(1)
         assert torch.equal(tp.shard.gate, frozen)
@@ -645,3 +661,25 @@ def test_tp_cost_requires_process_group(serving):
         serving.TorchDecoderLayer(0, tp_cost=profile, **kwargs)
     with pytest.raises(ValueError, match="TP cost search requires a TP group"):
         serving.TorchEngineModel(1, tp_cost=profile, **kwargs)
+
+
+def test_tensor_parallel_pipeline(serving):
+    import pytest
+    from yirage.serving.plan import TPCost, compile_tp_mlp
+
+    plan = compile_tp_mlp(9, 2, sequence=True, world=3, residual=True)
+    assert plan.peak_gather_rows == 12
+    assert plan.steps[:4] == (("gather", 0), ("ready", 0), ("gather", 1), ("compute", 0))
+    for i in range(5):
+        steps = [op for op, index in plan.steps if index == i]
+        assert steps == ["gather", "ready", "compute", "reduce_scatter", "wait", "residual"]
+    assert compile_tp_mlp(0, sequence=True).peak_gather_rows == 0
+    with pytest.raises(ValueError):
+        compile_tp_mlp(1, residual=True)
+    cost = TPCost.fit([(2, 200), (4, 400)], [(32, 37), (64, 69), (128, 133)])
+    assert cost == TPCost(100, 5, 1)
+    chosen = compile_tp_mlp(3, cost=cost, world=2, sequence=True, row_bytes=32)
+    assert chosen.estimated_ns == 674
+    for samples in ([(1, 2)], [(1, 1), (1, 2)], [(1, 4), (2, 1)], [(1, 1), (2, float("nan"))]):
+        with pytest.raises(ValueError):
+            TPCost.fit([(1, 1)], samples)

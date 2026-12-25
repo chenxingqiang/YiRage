@@ -1158,6 +1158,73 @@ def _compute_tb_block_patches(kn_op_info, tensor_map, input_dtensor_map, bx, by,
     return patches
 
 
+_TB_LAYER_NORM_SUM_OPS = frozenset(
+    {
+        "tb_reduction_0_op",
+        "tb_reduction_1_op",
+        "tb_reduction_2_op",
+    }
+)
+
+
+def _is_tb_layer_norm_graph(tb_ops):
+    """Match the CPU LayerNorm TB graph: reduce, square, reduce, normalize."""
+
+    def args(op):
+        return [t["guid"] for t in op["input_tensors"]]
+
+    def results(op):
+        return [t["guid"] for t in op["output_tensors"]]
+
+    if len(tb_ops) != 11:
+        return False
+    (
+        inp,
+        mean_sum,
+        mean,
+        centered,
+        squared,
+        var_sum,
+        variance,
+        denom,
+        normed,
+        accum,
+        out,
+    ) = tb_ops
+    if inp["op_type"] != "tb_input_op" or out["op_type"] != "tb_output_op":
+        return False
+    if (
+        mean_sum["op_type"] not in _TB_LAYER_NORM_SUM_OPS
+        or var_sum["op_type"] != mean_sum["op_type"]
+    ):
+        return False
+    if [op["op_type"] for op in (mean, centered, squared, variance, denom, normed, accum)] != [
+        "tb_mul_scalar_op",
+        "tb_sub_op",
+        "tb_square_op",
+        "tb_mul_scalar_op",
+        "tb_sqrt_op",
+        "tb_div_op",
+        "tb_forloop_accum_no_red_op",
+    ]:
+        return False
+    if not (
+        args(mean_sum) == results(inp)
+        and args(mean) == results(mean_sum)
+        and args(centered) == results(inp) + results(mean)
+        and args(squared) == results(centered)
+        and args(var_sum) == results(squared)
+        and args(variance) == results(var_sum)
+        and args(denom) == results(variance)
+        and args(normed) == results(centered) + results(denom)
+        and args(accum) == results(normed)
+        and args(out) == results(accum)
+    ):
+        return False
+    scale = float(mean.get("scalar", 0.0))
+    return scale > 0.0 and float(variance.get("scalar", 0.0)) == scale
+
+
 def _execute_tbgraph_on_cpu(kn_op_info, tensor_map):
     """Execute a kn_customized_op by interpreting its TBGraph (tiled thread-block graph).
 
@@ -1172,6 +1239,26 @@ def _execute_tbgraph_on_cpu(kn_op_info, tensor_map):
     grid = bgraph["grid_dim"]
     Gx, Gy, Gz = grid["x"], grid["y"], grid["z"]
     tb_ops = bgraph["operators"]
+    ln_inputs = [
+        tensor_map[tb_op["dtensor"]["guid"]]
+        for tb_op in tb_ops
+        if tb_op["op_type"] == "tb_input_op"
+    ]
+    if (
+        _is_tb_layer_norm_graph(tb_ops)
+        and ln_inputs
+        and all(t.dtype == torch.float16 for t in ln_inputs)
+    ):
+        # Square-and-sum in FP16 overflows for legal activations; keep the
+        # public FP16 output after an FP32 reduction, matching RMSNorm.
+        promoted = {
+            guid: (tensor.float() if tensor.dtype == torch.float16 else tensor)
+            for guid, tensor in tensor_map.items()
+        }
+        return [
+            out.to(torch.float16)
+            for out in _execute_tbgraph_on_cpu(kn_op_info, promoted)
+        ]
 
     input_dtensor_map = {}
     for tb_op in tb_ops:
