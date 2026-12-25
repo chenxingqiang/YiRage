@@ -430,6 +430,17 @@ def _run_tp(rank, rendezvous, engine):
             assert all(ns > 0 for points in measurements.values() for _, ns in points)
             torch.testing.assert_close(model.forward_sequence(local_x),
                                        ref.forward_engine_full(x)[rank * 3:(rank + 1) * 3])
+            import pytest
+            for bad_tokens, bad_sizes, bad_repeats in (
+                (local_x, (1,), 2),
+                (local_x, (1, 1), 2),
+                (local_x, (1, 4), 2),
+                (local_x, (1, 3), 0),
+                (local_x, (1, 3), True),
+                (local_x.detach().requires_grad_(True), (1, 3), 2),
+            ):
+                with pytest.raises(ValueError):
+                    auto.measure_sequence(bad_tokens, bad_sizes, repeats=bad_repeats)
 
 
 def test_tensor_parallel_process_group(tmp_path, torch):
@@ -472,6 +483,13 @@ def _single_rank_worker(rank, rendezvous):
             tp.measure_sequence(x, (1, 2))
         with pytest.raises(ValueError, match="Residual"):
             tp.sequence(x, residual=x[:1])
+        for bad_residual in (
+            x.double(),
+            x.detach().requires_grad_(True),
+            x.to_sparse(),
+        ):
+            with pytest.raises(ValueError, match="Residual"):
+                tp.sequence(x, residual=bad_residual)
         frozen = tp.shard.gate.clone()
         gate.add_(1)
         assert torch.equal(tp.shard.gate, frozen)
@@ -663,6 +681,14 @@ def test_tp_cost_requires_process_group(serving):
         serving.TorchEngineModel(1, tp_cost=profile, **kwargs)
 
 
+def test_forward_sequence_requires_tp_on_every_layer(serving, torch):
+    import pytest
+
+    model = serving.TorchEngineModel(2, hidden_size=8, intermediate_size=16, device="cpu")
+    with pytest.raises(ValueError, match="TP on every layer"):
+        model.forward_sequence(torch.randn(3, 8))
+
+
 def test_tensor_parallel_pipeline(serving):
     import pytest
     from yirage.serving.plan import TPCost, compile_tp_mlp
@@ -683,3 +709,25 @@ def test_tensor_parallel_pipeline(serving):
     for samples in ([(1, 2)], [(1, 1), (1, 2)], [(1, 4), (2, 1)], [(1, 1), (2, float("nan"))]):
         with pytest.raises(ValueError):
             TPCost.fit([(1, 1)], samples)
+
+    single = compile_tp_mlp(3, 0, sequence=True, residual=True, world=2)
+    assert single.steps == (
+        ("gather", 0), ("ready", 0), ("compute", 0), ("reduce_scatter", 0), ("residual", 0),
+    )
+    assert compile_tp_mlp(9, 2, world=3).peak_gather_rows == 0
+    tail = compile_tp_mlp(9, 4, sequence=True, world=3)
+    assert tail.tiles == ((0, 4), (4, 8), (8, 9))
+    assert tail.peak_gather_rows == 24
+    with pytest.raises(ValueError, match="Residual"):
+        compile_tp_mlp(1, sequence=True, residual=1)
+    clamped = TPCost.fit([(2, 200), (4, 400)], [(10, 5), (20, 25)])
+    assert clamped == TPCost(100, 0, 0.5)
+    for compute, communication in (
+        ([], [(32, 37), (64, 69)]),
+        ([(True, 1)], [(32, 37), (64, 69)]),
+        ([(1, 0)], [(32, 37), (64, 69)]),
+        ([(1, float("inf"))], [(32, 37), (64, 69)]),
+        ([(1, 1)], []),
+    ):
+        with pytest.raises(ValueError):
+            TPCost.fit(compute, communication)
