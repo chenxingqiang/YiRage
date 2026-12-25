@@ -530,6 +530,8 @@ def test_fp16_customized_rms_after_accum_reduces_in_fp32(graph):
 
 def test_fp16_customized_rms_in_forloop_reduces_in_fp32(graph):
     _assert_fp16_customized_rms_matches_fp32(graph, after_accum=False)
+
+
 def _customized_layer_norm(rows, hidden, *, leading_batch=False):
     """Match _kn_customized_tb_layer_norm_last_dim: sum, square, then normalize."""
     tile_shape = (1, rows, hidden) if leading_batch else (rows, hidden)
@@ -652,3 +654,51 @@ def test_fp16_customized_layer_norm_reduces_in_fp32(graph):
     torch.testing.assert_close(
         batched_out, _fp32_layer_norm_reference(batched), rtol=0, atol=1e-3
     )
+
+
+def test_customized_layer_norm_keeps_fp32_and_bfloat16(graph):
+    # Promotion is FP16-only. A wider cast would rewrite FP32 graphs and
+    # collapse bfloat16 outputs onto the float16 public dtype.
+    values = torch.tensor(
+        [[300.0, -300.0, 0.5, -0.25], [1.0, -2.0, 3.0, -4.0]],
+    )
+    fp32_out = graph._execute_tbgraph_on_cpu(
+        _customized_layer_norm(2, 4), {1: values}
+    )[0]
+    assert fp32_out.dtype == torch.float32
+    torch.testing.assert_close(
+        fp32_out, F.layer_norm(values, (4,), eps=0.0), rtol=0, atol=1e-5
+    )
+
+    bf16 = values.bfloat16()
+    bf16_out = graph._execute_tbgraph_on_cpu(
+        _customized_layer_norm(2, 4), {1: bf16}
+    )[0]
+    assert bf16_out.dtype == torch.bfloat16
+    torch.testing.assert_close(
+        bf16_out, _fp32_layer_norm_reference(bf16), rtol=0, atol=2e-2
+    )
+
+
+def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
+    ops = _customized_layer_norm(2, 4)["bgraph"]["operators"]
+    assert graph._is_tb_layer_norm_graph(ops)
+
+    mixed = [dict(op) for op in ops]
+    mixed[5] = {**ops[5], "op_type": "tb_reduction_2_op"}
+    assert not graph._is_tb_layer_norm_graph(mixed)
+
+    mismatched = [dict(op) for op in ops]
+    mismatched[6] = {**ops[6], "scalar": 0.3}
+    assert not graph._is_tb_layer_norm_graph(mismatched)
+
+    zero_scale = [dict(op) for op in ops]
+    zero_scale[2] = {**ops[2], "scalar": 0.0}
+    zero_scale[6] = {**ops[6], "scalar": 0.0}
+    assert not graph._is_tb_layer_norm_graph(zero_scale)
+
+    broken = [dict(op) for op in ops]
+    broken[4] = {**ops[4], "input_tensors": [{"guid": 10}]}
+    assert not graph._is_tb_layer_norm_graph(broken)
+
+    assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
