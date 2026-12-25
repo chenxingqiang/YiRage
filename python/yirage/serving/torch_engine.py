@@ -137,11 +137,63 @@ class TensorParallelMLP:
     def __call__(self, x):
         return self._execute(x, sequence=False)
 
-    def sequence(self, local_tokens):
-        """Equal token counts per TP rank in, same local ownership out."""
-        return self._execute(local_tokens, sequence=True)
+    def measure_sequence(self, local_tokens, sizes, *, repeats=5):
+        """Collect offline timings on the live group. All ranks must participate."""
+        from statistics import median
+        from time import perf_counter_ns
+        import torch
+        import torch.distributed as dist
 
-    def _execute(self, x, *, sequence):
+        world = dist.get_world_size(self.group)
+        if world < 2:
+            raise ValueError("Sequence calibration requires at least two ranks")
+        sizes = tuple(sizes)
+        w = self.shard.gate
+        if (local_tokens.ndim != 2 or local_tokens.size(1) != w.size(0)
+                or local_tokens.dtype != w.dtype or local_tokens.device != w.device
+                or local_tokens.requires_grad or w.device.type not in ("cpu", "cuda")):
+            raise ValueError("Expected local CPU or CUDA inference tokens")
+        if (type(repeats) is not int or repeats < 1
+                or any(type(n) is not int or not 0 < n <= len(local_tokens) for n in sizes)
+                or len(set(sizes)) < 2):
+            raise ValueError("Expected at least two distinct local row counts and positive repeats")
+
+        def timed(fn):
+            def sync():
+                if w.is_cuda:
+                    torch.cuda.current_stream(w.device).synchronize()
+
+            fn()
+            sync()
+            samples = []
+            for _ in range(repeats):
+                dist.barrier(group=self.group)
+                sync()
+                start = perf_counter_ns()
+                fn()
+                sync()
+                elapsed = torch.tensor(perf_counter_ns() - start, device=w.device)
+                dist.all_reduce(elapsed, op=dist.ReduceOp.MAX, group=self.group)
+                samples.append(elapsed.item())
+            return median(samples)
+
+        compute, communication = [], []
+        for count in sizes:
+            x = local_tokens[:count].contiguous()
+            full = x.new_empty((world * count, x.size(1)))
+            out = torch.empty_like(x)
+            volume = x.numel() * x.element_size() * (world - 1)
+            gather = timed(lambda: dist.all_gather_into_tensor(full, x, group=self.group))
+            compute.append((world * count, timed(lambda: self.shard.partial(full))))
+            scatter = timed(lambda: dist.reduce_scatter_tensor(out, full, group=self.group))
+            communication.extend(((volume, gather), (volume, scatter)))
+        return {"compute": compute, "communication": communication}
+
+    def sequence(self, local_tokens, *, residual=None):
+        """Equal token counts per TP rank in, same local ownership out."""
+        return self._execute(local_tokens, sequence=True, residual=residual)
+
+    def _execute(self, x, *, sequence, residual=None):
         import torch
         import torch.distributed as dist
         from .plan import compile_tp_mlp
@@ -150,42 +202,62 @@ class TensorParallelMLP:
         if (x.ndim != 2 or x.size(1) != w.size(0) or x.device != w.device
                 or x.dtype != w.dtype or x.requires_grad):
             raise ValueError("Expected replicated inference tokens matching TP weights")
+        if residual is not None and (
+            residual.shape != x.shape or residual.dtype != x.dtype
+            or residual.device != x.device or residual.requires_grad
+            or residual.layout != torch.strided
+        ):
+            raise ValueError("Residual must match the local inference tokens")
         plan = self.last_plan = compile_tp_mlp(
             x.size(0), self.tile_rows, world=dist.get_world_size(self.group),
-            row_bytes=x.size(1) * x.element_size(), sequence=sequence, cost=self.cost,
+            row_bytes=x.size(1) * x.element_size(), sequence=sequence, residual=residual is not None,
+            cost=self.cost,
         )
         if not plan.tiles:
             return x.new_empty(x.shape)
         outputs = []
-        pending = {}
+        local = x.new_empty(x.shape) if sequence else None
+        gathers, reductions = {}, {}
         try:
             for op, i in plan.steps:
+                start, end = plan.tiles[i]
                 if op == "gather":
-                    full = x.new_empty((plan.world * x.size(0), x.size(1)))
-                    dist.all_gather_into_tensor(full, x.contiguous(), group=self.group)
-                    by_rank = full.view(plan.world, *x.shape)
+                    source = x[start:end].contiguous()
+                    target = x.new_empty((plan.world * (end - start), x.size(1)))
+                    work = dist.all_gather_into_tensor(
+                        target, source, group=self.group, async_op=plan.overlap
+                    )
+                    gathers[i] = (work, source, target)
+                    del source, target
+                elif op == "ready":
+                    work, source, tile = gathers.pop(i)
+                    if work is not None:
+                        work.wait()
+                    del source
                 elif op == "compute":
-                    start, end = plan.tiles[i]
-                    # Each contiguous scatter chunk belongs to one destination.
-                    tile = (by_rank[:, start:end].reshape(-1, x.size(1))
-                            if sequence else x[start:end])
-                    partial = self.shard.partial(tile)
+                    partial = self.shard.partial(tile if sequence else x[start:end])
+                    if sequence:
+                        del tile
                 elif op == "wait":
-                    pending.pop(i)[0].wait()
+                    reductions.pop(i)[0].wait()
+                elif op == "residual":
+                    local[start:end].add_(residual[start:end])
                 else:
                     if op == "reduce_scatter":
-                        result = partial.new_empty((partial.size(0) // plan.world, x.size(1)))
                         work = dist.reduce_scatter_tensor(
-                            result, partial, group=self.group, async_op=plan.overlap)
+                            local[start:end], partial, group=self.group, async_op=plan.overlap
+                        )
                     else:
-                        result = partial
-                        work = dist.all_reduce(result, group=self.group, async_op=plan.overlap)
-                    outputs.append(result)
+                        outputs.append(partial)
+                        work = dist.all_reduce(partial, group=self.group, async_op=plan.overlap)
                     if plan.overlap:
-                        pending[i] = (work, partial)
+                        reductions[i] = (work, partial)
         finally:
-            for work, _ in pending.values():
-                work.wait()
+            for work, *_ in (*gathers.values(), *reductions.values()):
+                if work is not None:
+                    work.wait()
+        if sequence:
+            return local
         return torch.cat(outputs) if plan.overlap else outputs[0]
 
 
@@ -465,6 +537,19 @@ class TorchEngineModel:
         ]
         self.hidden_size = hidden_size
         self.intermediate_size = intermediate_size
+
+    def forward_sequence(self, local_hidden):
+        """Keep token ownership across layers with token-local toy attention."""
+        from .torch_exec import rms_norm_torch
+
+        h = to_torch(local_hidden, device=self.device)
+        for layer in self.layers:
+            if layer.tp_mlp is None:
+                raise ValueError("Sequence execution requires TP on every layer")
+            residual = layer.attention_forward(h)
+            normalized = rms_norm_torch(residual, layer.rms_weight)
+            h = layer.tp_mlp.sequence(normalized, residual=residual)
+        return h
 
     def forward_engine_full(self, hidden, attn_meta: Optional[TorchAttentionMeta] = None):
         h = to_torch(hidden, device=self.device)

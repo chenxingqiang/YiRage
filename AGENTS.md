@@ -66,6 +66,11 @@ for both graph orders. Change both X and root W between runs, then restore
 them to detect stale buffers. Keep the final compute-to-NCCL join inside
 the timed interval. Timing policy fixtures provide no hardware evidence.
 
+For sequence tiles, retain the AllGather source until completion and
+join each ReduceScatter before adding the local residual. Validate the
+short tail and cross-layer row ownership. The gathered row bound is
+not a peak memory measurement. Keep calibration outside live dispatch.
+
 For TP scheduling, keep cost profiles identical across ranks. Check
 sequence outputs against distinct slices of the dense result, including
 a short final tile. Test scoped engine forward restoration. Separate
