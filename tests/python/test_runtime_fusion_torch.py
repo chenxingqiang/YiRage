@@ -428,6 +428,12 @@ def _run_tp(rank, rendezvous, engine):
             assert [n for n, _ in measurements["compute"]] == [2, 6]
             assert [n for n, _ in measurements["communication"]] == [32, 32, 96, 96]
             assert all(ns > 0 for points in measurements.values() for _, ns in points)
+            import pytest
+            for bad_tokens in (local_x[0], local_x.double(), local_x[:, :7]):
+                with pytest.raises(ValueError, match="local CPU or CUDA"):
+                    auto.measure_sequence(bad_tokens, (1, 3), repeats=2)
+            with pytest.raises(ValueError, match="distinct local row"):
+                auto.measure_sequence(local_x, (True, 3), repeats=2)
             torch.testing.assert_close(model.forward_sequence(local_x),
                                        ref.forward_engine_full(x)[rank * 3:(rank + 1) * 3])
 
@@ -472,6 +478,13 @@ def _single_rank_worker(rank, rendezvous):
             tp.measure_sequence(x, (1, 2))
         with pytest.raises(ValueError, match="Residual"):
             tp.sequence(x, residual=x[:1])
+        with pytest.raises(ValueError, match="Residual"):
+            tp.sequence(x, residual=x[:, :3])
+        with pytest.raises(ValueError, match="Residual"):
+            tp.sequence(x, residual=x[0])
+        torch.testing.assert_close(tp.sequence(x), expected)
+        empty_seq = tp.sequence(x[:0], residual=x[:0])
+        assert empty_seq.shape == (0, 4) and empty_seq.dtype == x.dtype
         frozen = tp.shard.gate.clone()
         gate.add_(1)
         assert torch.equal(tp.shard.gate, frozen)
@@ -663,6 +676,21 @@ def test_tp_cost_requires_process_group(serving):
         serving.TorchEngineModel(1, tp_cost=profile, **kwargs)
 
 
+def test_forward_sequence_requires_tp_on_later_layers(serving, torch):
+    import pytest
+
+    model = serving.TorchEngineModel(2, hidden_size=8, intermediate_size=16, device="cpu")
+
+    class _Passthrough:
+        def sequence(self, normalized, residual=None):
+            return normalized
+
+    # Checking only the first layer would miss a later engine MLP.
+    model.layers[0].tp_mlp = _Passthrough()
+    with pytest.raises(ValueError, match="TP on every layer"):
+        model.forward_sequence(torch.randn(3, 8))
+
+
 def test_tensor_parallel_pipeline(serving):
     import pytest
     from yirage.serving.plan import TPCost, compile_tp_mlp
@@ -674,6 +702,9 @@ def test_tensor_parallel_pipeline(serving):
         steps = [op for op, index in plan.steps if index == i]
         assert steps == ["gather", "ready", "compute", "reduce_scatter", "wait", "residual"]
     assert compile_tp_mlp(0, sequence=True).peak_gather_rows == 0
+    assert compile_tp_mlp(0, sequence=True, residual=True).steps == ()
+    sequenced = compile_tp_mlp(5, 2, sequence=True, world=2)
+    assert all(op != "residual" for op, _ in sequenced.steps)
     with pytest.raises(ValueError):
         compile_tp_mlp(1, residual=True)
     cost = TPCost.fit([(2, 200), (4, 400)], [(32, 37), (64, 69), (128, 133)])

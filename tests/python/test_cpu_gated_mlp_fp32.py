@@ -652,3 +652,39 @@ def test_fp16_customized_layer_norm_reduces_in_fp32(graph):
     torch.testing.assert_close(
         batched_out, _fp32_layer_norm_reference(batched), rtol=0, atol=1e-3
     )
+
+
+def test_layer_norm_matcher_requires_positive_shared_scale(graph):
+    # A negative or missing mean scale is not the CPU LayerNorm graph.
+    # Matching it would promote a different reduction and hide overflow.
+    ops = _customized_layer_norm(2, 4)["bgraph"]["operators"]
+    assert graph._is_tb_layer_norm_graph(ops)
+
+    negative = [dict(op) for op in ops]
+    negative[2] = {**ops[2], "scalar": -0.25}
+    negative[6] = {**ops[6], "scalar": -0.25}
+    assert not graph._is_tb_layer_norm_graph(negative)
+
+    missing = [dict(op) for op in ops]
+    missing[2] = {key: value for key, value in ops[2].items() if key != "scalar"}
+    assert not graph._is_tb_layer_norm_graph(missing)
+
+
+def test_fp16_swapped_center_layer_norm_skips_fp32_promotion(graph):
+    # Centering is x - mean. Swapping those edges is a different graph, so
+    # the FP16 interpreter must not take the LayerNorm promotion path.
+    overflow = torch.tensor(
+        [[300.0, -300.0, 0.5, -0.25], [1.0, -2.0, 3.0, -4.0]],
+        dtype=torch.float16,
+    )
+    kn = _customized_layer_norm(2, 4)
+    ops = [dict(op) for op in kn["bgraph"]["operators"]]
+    ops[3] = {**ops[3], "input_tensors": [{"guid": 12}, {"guid": 10}]}
+    assert not graph._is_tb_layer_norm_graph(ops)
+    swapped = {**kn, "bgraph": {**kn["bgraph"], "operators": ops}}
+    output = graph._execute_tbgraph_on_cpu(swapped, {1: overflow})[0]
+    reference = _fp32_layer_norm_reference(overflow)
+    assert output.dtype == torch.float16
+    assert torch.count_nonzero(output[0]) == 0
+    torch.testing.assert_close(output[1], -reference[1], rtol=0, atol=1e-3)
+    assert not torch.allclose(output, reference, rtol=0, atol=1e-3)
