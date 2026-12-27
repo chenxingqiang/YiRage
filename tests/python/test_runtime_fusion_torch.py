@@ -430,6 +430,17 @@ def _run_tp(rank, rendezvous, engine):
             assert all(ns > 0 for points in measurements.values() for _, ns in points)
             torch.testing.assert_close(model.forward_sequence(local_x),
                                        ref.forward_engine_full(x)[rank * 3:(rank + 1) * 3])
+            import pytest
+            # Both ranks must reject together. A one-rank raise leaves the peer
+            # blocked in AllGather.
+            for bad in (local_x[0], local_x.double(), local_x[:, :7],
+                        local_x.detach().requires_grad_(True)):
+                with pytest.raises(ValueError, match="replicated inference"):
+                    tp.sequence(bad)
+            empty = tp.sequence(local_x[:0])
+            assert empty.shape == (0, 8) and empty.dtype == local_x.dtype
+            empty_residual = tp.sequence(local_x[:0], residual=local_x[:0])
+            assert empty_residual.shape == (0, 8)
 
 
 def test_tensor_parallel_process_group(tmp_path, torch):
@@ -472,6 +483,9 @@ def _single_rank_worker(rank, rendezvous):
             tp.measure_sequence(x, (1, 2))
         with pytest.raises(ValueError, match="Residual"):
             tp.sequence(x, residual=x[:1])
+        for bad in (x[0], x.double(), x[:, :3], x.detach().requires_grad_(True)):
+            with pytest.raises(ValueError, match="replicated inference"):
+                tp.sequence(bad)
         frozen = tp.shard.gate.clone()
         gate.add_(1)
         assert torch.equal(tp.shard.gate, frozen)
@@ -683,3 +697,13 @@ def test_tensor_parallel_pipeline(serving):
     for samples in ([(1, 2)], [(1, 1), (1, 2)], [(1, 4), (2, 1)], [(1, 1), (2, float("nan"))]):
         with pytest.raises(ValueError):
             TPCost.fit([(1, 1)], samples)
+    with pytest.raises(ValueError, match="slope"):
+        TPCost.fit([(2, 200), (4, 400)], [(32, 69), (64, 37)])
+    for compute, communication in (
+        ([(1.0, 1)], [(32, 37), (64, 69)]),
+        ([(1, True)], [(32, 37), (64, 69)]),
+        ([(1, 1)], [(32.0, 37), (64, 69)]),
+        ([(0, 1)], [(32, 37), (64, 69)]),
+    ):
+        with pytest.raises(ValueError):
+            TPCost.fit(compute, communication)

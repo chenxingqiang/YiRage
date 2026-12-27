@@ -652,3 +652,51 @@ def test_fp16_customized_layer_norm_reduces_in_fp32(graph):
     torch.testing.assert_close(
         batched_out, _fp32_layer_norm_reference(batched), rtol=0, atol=1e-3
     )
+
+
+def test_layer_norm_matcher_requires_centered_over_scale(graph):
+    # Leading-batch LayerNorm uses the same 11-op graph with reduction axis 2.
+    # A swapped divide or a missing variance scale is a different reduction, so
+    # the matcher must not promote it onto the FP32 LayerNorm path.
+    ops = _customized_layer_norm(2, 4)["bgraph"]["operators"]
+    assert graph._is_tb_layer_norm_graph(ops)
+    leading = _customized_layer_norm(2, 4, leading_batch=True)["bgraph"]["operators"]
+    assert graph._is_tb_layer_norm_graph(leading)
+
+    swapped_div = [dict(op) for op in ops]
+    swapped_div[8] = {**ops[8], "input_tensors": [{"guid": 17}, {"guid": 13}]}
+    assert not graph._is_tb_layer_norm_graph(swapped_div)
+
+    missing_variance = [dict(op) for op in ops]
+    missing_variance[6] = {
+        key: value for key, value in ops[6].items() if key != "scalar"
+    }
+    assert not graph._is_tb_layer_norm_graph(missing_variance)
+
+    broken_accum = [dict(op) for op in ops]
+    broken_accum[9] = {**ops[9], "input_tensors": [{"guid": 13}]}
+    assert not graph._is_tb_layer_norm_graph(broken_accum)
+
+    assert not graph._is_tb_layer_norm_graph(ops[:-1])
+
+
+def test_fp16_swapped_div_layer_norm_skips_fp32_promotion(graph):
+    # Division is centered / std. Swapping those edges is a different graph, so
+    # the FP16 interpreter must not take the LayerNorm promotion path.
+    overflow = torch.tensor(
+        [[300.0, -300.0, 0.5, -0.25], [1.0, -2.0, 3.0, -4.0]],
+        dtype=torch.float16,
+    )
+    kn = _customized_layer_norm(2, 4)
+    ops = [dict(op) for op in kn["bgraph"]["operators"]]
+    ops[8] = {**ops[8], "input_tensors": [{"guid": 17}, {"guid": 13}]}
+    assert not graph._is_tb_layer_norm_graph(ops)
+    swapped = {**kn, "bgraph": {**kn["bgraph"], "operators": ops}}
+    output = graph._execute_tbgraph_on_cpu(swapped, {1: overflow})[0]
+    reference = _fp32_layer_norm_reference(overflow)
+    assert output.dtype == torch.float16
+    # Same-dtype squares overflow, so the swapped graph returns infinities
+    # instead of the finite FP32 LayerNorm values.
+    assert not torch.isfinite(output[0]).all()
+    assert torch.isfinite(reference[0]).all()
+    assert not torch.allclose(output, reference, rtol=0, atol=1e-3)
