@@ -18,6 +18,7 @@
 #include "kernel/graph.h"
 #include "utils/hash_utils.h"
 #include <cassert>
+#include <stdexcept>
 
 namespace yirage {
 namespace kernel {
@@ -25,7 +26,9 @@ namespace kernel {
 std::vector<DTensor> Graph::chunk(DTensor const &input, int chunk_size,
                                   int dim) {
   KNOperator *op = create_chunk_op(input, chunk_size, dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("chunk failed: invalid chunk_size, dim, or shape");
+  }
   operators.push_back(op);
   assert(op->output_tensors.size() > 0);
   return op->output_tensors;
@@ -37,7 +40,9 @@ int Graph::chunk(DTensor const *input, int chunk_size, int dim) {
 
 KNOperator *Graph::create_chunk_op(DTensor const &input, int chunk_size,
                                    int dim) {
-  if (dim < 0 || dim >= input.num_dims || chunk_size <= 0) {
+  // Opcode KN_CHUNK_0_OP + dim only has slots for axes 0-2. Axis 3 aliases
+  // KN_TRANSPOSE_01_OP.
+  if (dim < 0 || dim > 2 || dim >= input.num_dims || chunk_size <= 0) {
     return nullptr;
   }
   if (input.dim[dim] % chunk_size != 0) {

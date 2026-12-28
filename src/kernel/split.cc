@@ -19,6 +19,7 @@
 #include "kernel/graph.h"
 #include "utils/hash_utils.h"
 #include <cassert>
+#include <stdexcept>
 
 namespace yirage {
 namespace kernel {
@@ -26,7 +27,9 @@ namespace kernel {
 std::vector<DTensor> Graph::split(DTensor const &input, int split_size,
                                   int dim) {
   KNOperator *op = create_split_op(input, split_size, dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("split failed: invalid split_size, dim, or shape");
+  }
   operators.push_back(op);
   assert(op->output_tensors.size() == 2);
   return op->output_tensors;
@@ -38,7 +41,9 @@ int Graph::split(DTensor const *input, int split_size, int dim) {
 
 KNOperator *Graph::create_split_op(DTensor const &input, int split_size,
                                    int dim) {
-  if (dim < 0 || dim >= input.num_dims) {
+  // Opcode KN_SPLIT_0_OP + dim only has slots for axes 0-2. Axis 3 aliases
+  // KN_CHUNK_0_OP and would be executed as a chunk.
+  if (dim < 0 || dim > 2 || dim >= input.num_dims) {
     return nullptr;
   }
   int axis = input.dim[dim];

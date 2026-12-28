@@ -19,6 +19,7 @@
 #include "kernel/graph.h"
 #include "utils/hash_utils.h"
 #include <cassert>
+#include <stdexcept>
 
 namespace yirage {
 namespace kernel {
@@ -26,7 +27,9 @@ namespace kernel {
 DTensor Graph::concat(DTensor const &input1, DTensor const &input2,
                       int concat_dim) {
   KNOperator *op = create_concat_op(input1, input2, concat_dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("concat failed: shape mismatch or allocation error");
+  }
   operators.push_back(op);
   assert(op->output_tensors.size() == 1);
   return op->output_tensors[0];
@@ -35,7 +38,9 @@ DTensor Graph::concat(DTensor const &input1, DTensor const &input2,
 DTensor *Graph::concat(DTensor const *input1, DTensor const *input2,
                        int concat_dim) {
   KNOperator *op = create_concat_op(*input1, *input2, concat_dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("concat failed: shape mismatch or allocation error");
+  }
   operators.push_back(op);
   return &op->output_tensors[0];
 }
@@ -45,7 +50,9 @@ KNOperator *Graph::create_concat_op(DTensor const &input1,
   if (input1.num_dims != input2.num_dims) {
     return nullptr;
   }
-  if (input1.num_dims <= concat_dim || concat_dim < 0) {
+  // Concat opcodes used by JSON reload, search, and the CPU interpreter
+  // only cover axes 0-2. Axis 3 becomes an unnamed opcode.
+  if (concat_dim < 0 || concat_dim > 2 || input1.num_dims <= concat_dim) {
     return nullptr;
   }
   for (int i = 0; i < input1.num_dims; i++) {

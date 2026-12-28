@@ -98,6 +98,62 @@ def _check_gated_mlp_rounding(pattern, input_rank):
     torch.testing.assert_close(graph(inputs=inputs)[0], expected, rtol=0, atol=0)
 
 
+def test_rank4_layout_ops_reject_axis_3():
+    """Axis 3 collides with the next KN/TB opcode, so construction must fail.
+
+    KN_SPLIT_0_OP + 3 == KN_CHUNK_0_OP and KN_CHUNK_0_OP + 3 ==
+    KN_TRANSPOSE_01_OP. A 4-D split on the last axis was tagged as a dim-0
+    chunk and the CPU interpreter returned the wrong slice.
+    """
+    import yirage as yr
+
+    g = yr.new_kernel_graph()
+    x = g.new_input(dims=(2, 2, 2, 8), dtype=yr.float32)
+    with pytest.raises((ValueError, RuntimeError)):
+        g.split(x, 3, 3)
+    with pytest.raises((ValueError, RuntimeError)):
+        g.chunk(x, 2, 3)
+
+    g = yr.new_kernel_graph()
+    a = g.new_input(dims=(2, 2, 2, 3), dtype=yr.float32)
+    b = g.new_input(dims=(2, 2, 2, 5), dtype=yr.float32)
+    with pytest.raises((ValueError, RuntimeError)):
+        g.concat(a, b, 3)
+
+    tb = yr.new_threadblock_graph(
+        grid_dim=(1, 1, 1),
+        block_dim=(128, 1, 1),
+        forloop_range=1,
+        reduction_dimx=8,
+    )
+    tx = tb.new_input(x, input_map=(-1, -1, -1), forloop_dim=-1)
+    with pytest.raises((ValueError, RuntimeError)):
+        tb.split(tx, 3, 3)
+    with pytest.raises((ValueError, RuntimeError)):
+        tb.chunk(tx, 2, 3)
+
+    tb2 = yr.new_threadblock_graph(
+        grid_dim=(1, 1, 1),
+        block_dim=(128, 1, 1),
+        forloop_range=1,
+        reduction_dimx=8,
+    )
+    ta = tb2.new_input(a, input_map=(-1, -1, -1), forloop_dim=-1)
+    tb_in = tb2.new_input(b, input_map=(-1, -1, -1), forloop_dim=-1)
+    with pytest.raises((ValueError, RuntimeError)):
+        tb2.concat(ta, tb_in, 3)
+
+    # Axes 0-2 remain valid and keep a distinct opcode.
+    g = yr.new_kernel_graph()
+    x = g.new_input(dims=(2, 2, 8, 4), dtype=yr.float32)
+    parts = g.split(x, 4, 2)
+    g.mark_output(parts[0])
+    g.mark_output(parts[1])
+    op_types = [op["op_type"] for op in g.cygraph.get_graph_structure()]
+    assert "kn_split_2_op" in op_types
+    assert "kn_chunk_0_op" not in op_types
+
+
 def test_plain_matmul_fast_path_when_enabled():
     from yirage.kernel.graph import KNGraph, _is_plain_matmul_mugraph
 

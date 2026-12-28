@@ -367,9 +367,9 @@ cdef extern from "threadblock/graph.h" namespace "yirage::threadblock":
         CppSTensor* rms_norm(const CppSTensor *A)
         CppSTensor* concat(const CppSTensor *A,
                         const CppSTensor *B,
-                        int dim)
-        vector[CppSTensor*] split(const CppSTensor *A, int split_size, int dim)
-        vector[CppSTensor*] chunk(const CppSTensor *A, int chunk_size, int dim)
+                        int dim) except +
+        vector[CppSTensor*] split(const CppSTensor *A, int split_size, int dim) except +
+        vector[CppSTensor*] chunk(const CppSTensor *A, int chunk_size, int dim) except +
         CppSTensor* forloop_accum(const CppSTensor *A,
                                TBOperatorType optype)
         CppSTensor* forloop_accum_rescale(const CppSTensor *A,
