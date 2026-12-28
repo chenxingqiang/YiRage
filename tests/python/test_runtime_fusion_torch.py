@@ -438,9 +438,27 @@ def _run_tp(rank, rendezvous, engine):
                 (local_x, (1, 3), 0),
                 (local_x, (1, 3), True),
                 (local_x.detach().requires_grad_(True), (1, 3), 2),
+                (local_x, (0, 3), 2),
+                (local_x, (-1, 3), 2),
+                (local_x, (1.0, 3), 2),
             ):
                 with pytest.raises(ValueError):
                     auto.measure_sequence(bad_tokens, bad_sizes, repeats=bad_repeats)
+            packed = torch.stack((local_x, local_x.flip(1)), dim=-1)
+            strided_local = packed[:, :, 0]
+            assert not strided_local.is_contiguous()
+            torch.testing.assert_close(
+                auto.sequence(strided_local), expected[rank * 3:(rank + 1) * 3]
+            )
+            packed_residual = torch.stack((residual, residual.flip(1)), dim=-1)
+            strided_residual = packed_residual[:, :, 0]
+            assert not strided_residual.is_contiguous()
+            torch.testing.assert_close(
+                auto.sequence(local_x, residual=strided_residual),
+                expected[rank * 3:(rank + 1) * 3] + residual,
+            )
+            strided_measure = auto.measure_sequence(strided_local, (1, 3), repeats=2)
+            assert [n for n, _ in strided_measure["compute"]] == [2, 6]
 
 
 def test_tensor_parallel_process_group(tmp_path, torch):
@@ -487,9 +505,13 @@ def _single_rank_worker(rank, rendezvous):
             x.double(),
             x.detach().requires_grad_(True),
             x.to_sparse(),
+            x.unsqueeze(0),
         ):
             with pytest.raises(ValueError, match="Residual"):
                 tp.sequence(x, residual=bad_residual)
+        with pytest.raises(ValueError, match="unpatched"):
+            with tp.installed(object()):
+                pass
         frozen = tp.shard.gate.clone()
         gate.add_(1)
         assert torch.equal(tp.shard.gate, frozen)
@@ -728,6 +750,18 @@ def test_tensor_parallel_pipeline(serving):
         ([(1, 0)], [(32, 37), (64, 69)]),
         ([(1, float("inf"))], [(32, 37), (64, 69)]),
         ([(1, 1)], []),
+        ([(1, 1)], [(0, 37), (64, 69)]),
+        ([(1, 1)], [(-32, 37), (64, 69)]),
     ):
         with pytest.raises(ValueError):
             TPCost.fit(compute, communication)
+
+    searched = compile_tp_mlp(
+        9, cost=TPCost(100, 5, 1), world=3, sequence=True, residual=True, row_bytes=32
+    )
+    assert searched.overlap and searched.tiles[-1] == (8, 9)
+    assert searched.steps[-1] == ("residual", 4)
+    for i in range(5):
+        steps = [op for op, index in searched.steps if index == i]
+        assert "residual" in steps
+        assert steps[-1] == "residual"
