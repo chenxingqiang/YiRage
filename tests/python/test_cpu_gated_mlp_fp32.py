@@ -702,3 +702,50 @@ def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
     assert not graph._is_tb_layer_norm_graph(broken)
 
     assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
+
+
+def test_layer_norm_matcher_accepts_axis0_and_rejects_dimx(graph):
+    # The matcher allows any of the three TB sum reductions, including axis 0.
+    # A dimx or max reduction is a different graph and must not take the
+    # FP16 LayerNorm promotion path.
+    ops = _customized_layer_norm(2, 4)["bgraph"]["operators"]
+    axis0 = [dict(op) for op in ops]
+    axis0[1] = {**ops[1], "op_type": "tb_reduction_0_op"}
+    axis0[5] = {**ops[5], "op_type": "tb_reduction_0_op"}
+    assert graph._is_tb_layer_norm_graph(axis0)
+
+    dimx = [dict(op) for op in ops]
+    dimx[1] = {**ops[1], "op_type": "tb_reduction_1_to_dimx_op"}
+    dimx[5] = {**ops[5], "op_type": "tb_reduction_1_to_dimx_op"}
+    assert not graph._is_tb_layer_norm_graph(dimx)
+
+    reduced_max = [dict(op) for op in ops]
+    reduced_max[1] = {**ops[1], "op_type": "tb_reduction_1_max_op"}
+    reduced_max[5] = {**ops[5], "op_type": "tb_reduction_1_max_op"}
+    assert not graph._is_tb_layer_norm_graph(reduced_max)
+
+    wrong_input = [dict(op) for op in ops]
+    wrong_input[0] = {**ops[0], "op_type": "tb_output_op"}
+    assert not graph._is_tb_layer_norm_graph(wrong_input)
+
+
+def test_fp16_axis0_layer_norm_still_promotes_overflow_rows(graph):
+    # Axis-0 sums are not last-dim LayerNorm, but the matcher still promotes
+    # the FP16 graph. Skipping that promotion overflows the legal 300/-300 row.
+    overflow = torch.tensor(
+        [[300.0, -300.0, 0.5, -0.25], [1.0, -2.0, 3.0, -4.0]],
+        dtype=torch.float16,
+    )
+    kn = _customized_layer_norm(2, 4)
+    ops = [dict(op) for op in kn["bgraph"]["operators"]]
+    ops[1] = {**ops[1], "op_type": "tb_reduction_0_op"}
+    ops[5] = {**ops[5], "op_type": "tb_reduction_0_op"}
+    assert graph._is_tb_layer_norm_graph(ops)
+    axis0 = {**kn, "bgraph": {**kn["bgraph"], "operators": ops}}
+    output = graph._execute_tbgraph_on_cpu(axis0, {1: overflow})[0]
+    assert output.dtype == torch.float16
+    assert torch.isfinite(output).all()
+    assert torch.count_nonzero(output[0]) == output.shape[-1]
+    assert not torch.allclose(
+        output, _fp32_layer_norm_reference(overflow), rtol=0, atol=1e-3
+    )
