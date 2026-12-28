@@ -16,20 +16,25 @@
 #include "threadblock/concat.h"
 #include "threadblock/graph.h"
 #include <cassert>
+#include <stdexcept>
 
 namespace yirage {
 namespace threadblock {
 
 STensor Graph::concat(STensor const &A, STensor const &B, int concat_dim) {
   TBOperator *op = create_concat_op(A, B, concat_dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("concat failed: shape mismatch or allocation error");
+  }
   operators.push_back(op);
   return op->output_tensors[0];
 }
 
 STensor *Graph::concat(STensor const *A, STensor const *B, int concat_dim) {
   TBOperator *op = create_concat_op(*A, *B, concat_dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("concat failed: shape mismatch or allocation error");
+  }
   operators.push_back(op);
   return &op->output_tensors[0];
 }
@@ -39,7 +44,9 @@ TBOperator *Graph::create_concat_op(STensor const &A, STensor const &B,
   if (A.num_dims != B.num_dims) {
     return nullptr;
   }
-  if (A.num_dims <= concat_dim) {
+  // Concat opcodes used by JSON reload and the CPU interpreter only cover
+  // axes 0-2.
+  if (concat_dim < 0 || concat_dim > 2 || A.num_dims <= concat_dim) {
     return nullptr;
   }
   for (int i = 0; i < A.num_dims; i++) {

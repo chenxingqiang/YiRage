@@ -16,6 +16,7 @@
 #include "threadblock/chunk.h"
 #include "threadblock/graph.h"
 #include <cassert>
+#include <stdexcept>
 
 namespace yirage {
 namespace threadblock {
@@ -23,7 +24,9 @@ namespace threadblock {
 std::vector<STensor> Graph::chunk(STensor const &input, int chunk_size,
                                   int chunk_dim) {
   TBOperator *op = create_chunk_op(input, chunk_size, chunk_dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("chunk failed: invalid chunk_size, dim, or shape");
+  }
   operators.push_back(op);
   return op->output_tensors;
 }
@@ -31,7 +34,9 @@ std::vector<STensor> Graph::chunk(STensor const &input, int chunk_size,
 std::vector<STensor *> Graph::chunk(STensor const *input, int chunk_size,
                                     int chunk_dim) {
   TBOperator *op = create_chunk_op(*input, chunk_size, chunk_dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("chunk failed: invalid chunk_size, dim, or shape");
+  }
   operators.push_back(op);
   std::vector<STensor *> outputs;
   for (STensor &tensor : op->output_tensors) {
@@ -42,7 +47,9 @@ std::vector<STensor *> Graph::chunk(STensor const *input, int chunk_size,
 
 TBOperator *Graph::create_chunk_op(STensor const &input, int chunk_size,
                                    int chunk_dim) {
-  if (input.num_dims <= chunk_dim || chunk_dim < 0 || chunk_size <= 0) {
+  // TB_CHUNK_0_OP + dim only has slots for axes 0-2.
+  if (chunk_dim < 0 || chunk_dim > 2 || input.num_dims <= chunk_dim ||
+      chunk_size <= 0) {
     return nullptr;
   }
   int axis = input.dim[chunk_dim];

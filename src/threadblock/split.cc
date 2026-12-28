@@ -16,6 +16,7 @@
 #include "threadblock/split.h"
 #include "threadblock/graph.h"
 #include <cassert>
+#include <stdexcept>
 
 namespace yirage {
 namespace threadblock {
@@ -23,7 +24,9 @@ namespace threadblock {
 std::vector<STensor> Graph::split(STensor const &input, int split_size,
                                   int split_dim) {
   TBOperator *op = create_split_op(input, split_size, split_dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("split failed: invalid split_size, dim, or shape");
+  }
   operators.push_back(op);
   return op->output_tensors;
 }
@@ -31,14 +34,18 @@ std::vector<STensor> Graph::split(STensor const &input, int split_size,
 std::vector<STensor *> Graph::split(STensor const *input, int split_size,
                                     int split_dim) {
   TBOperator *op = create_split_op(*input, split_size, split_dim);
-  assert(op != nullptr);
+  if (op == nullptr) {
+    throw std::invalid_argument("split failed: invalid split_size, dim, or shape");
+  }
   operators.push_back(op);
   return std::vector<STensor *>{&op->output_tensors[0], &op->output_tensors[1]};
 }
 
 TBOperator *Graph::create_split_op(STensor const &input, int split_size,
                                    int split_dim) {
-  if (input.num_dims <= split_dim || split_dim < 0) {
+  // TB_SPLIT_0_OP + dim only has slots for axes 0-2. Axis 3 aliases
+  // TB_CHUNK_0_OP.
+  if (split_dim < 0 || split_dim > 2 || input.num_dims <= split_dim) {
     return nullptr;
   }
   int axis = input.dim[split_dim];
