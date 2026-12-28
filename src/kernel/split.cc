@@ -94,6 +94,21 @@ void from_json(json const &j, KNSplitOp &op) {
   j.at("split_dim").get_to(op.split_dim);
 }
 
+bool kn_operator_split_params(KNOperator const *op, int *split_size,
+                              int *split_dim) {
+  if (op == nullptr || split_size == nullptr || split_dim == nullptr) {
+    return false;
+  }
+  if (op->op_type < type::KN_SPLIT_FIRST_OP_ID ||
+      op->op_type > type::KN_SPLIT_2_OP) {
+    return false;
+  }
+  auto const *sop = static_cast<KNSplitOp const *>(op);
+  *split_size = sop->split_size;
+  *split_dim = sop->split_dim;
+  return true;
+}
+
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) || defined(YIRAGE_FINGERPRINT_USE_CUDA)
 bool KNSplitOp::fingerprint(void) {
   return output_tensors.size() == 2 &&

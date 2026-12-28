@@ -988,6 +988,17 @@ cdef class CyKNGraph:
                 if tb_operator_clamp_bounds(op.c_ptr, &min_val, &max_val):
                     ans["min_val"] = min_val
                     ans["max_val"] = max_val
+        elif op.op_type in (
+            "tb_split_0_op",
+            "tb_split_1_op",
+            "tb_split_2_op",
+            "tb_split_first_op_id",
+        ):
+            extra = pyjson.loads(tb_operator_json_dump(op.c_ptr).decode("utf-8"))
+            if "split_size" in extra:
+                ans["split_size"] = extra["split_size"]
+            if "split_dim" in extra:
+                ans["split_dim"] = extra["split_dim"]
         return ans
 
     def _get_bgraph_info(self, CyKNOperator op):
@@ -1010,6 +1021,8 @@ cdef class CyKNGraph:
         cdef int dilation_h = 0
         cdef int dilation_w = 0
         cdef int groups = 1
+        cdef int split_size = 0
+        cdef int split_dim = 0
         if op.op_type == "kn_customized_op":
             return {
                 "op_type": op.op_type,
@@ -1030,6 +1043,15 @@ cdef class CyKNGraph:
             elif op.op_type == "kn_mul_scalar_op":
                 if kn_operator_mul_scalar_value(op.c_ptr, &scalar):
                     ans["scalar"] = scalar
+            elif op.op_type in (
+                "kn_split_0_op",
+                "kn_split_1_op",
+                "kn_split_2_op",
+                "kn_split_first_op_id",
+            ):
+                if kn_operator_split_params(op.c_ptr, &split_size, &split_dim):
+                    ans["split_size"] = split_size
+                    ans["split_dim"] = split_dim
             elif op.op_type == "kn_conv2d_op":
                 if kn_operator_conv2d_params(op.c_ptr,
                                              &stride_h,

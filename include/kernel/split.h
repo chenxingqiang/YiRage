@@ -34,5 +34,8 @@ public:
 
 void from_json(json const &j, KNSplitOp &op);
 
+bool kn_operator_split_params(KNOperator const *op, int *split_size,
+                              int *split_dim);
+
 } // namespace kernel
 } // namespace yirage

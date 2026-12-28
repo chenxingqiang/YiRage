@@ -105,3 +105,46 @@ def test_plain_matmul_fast_path_when_enabled():
     assert _is_plain_matmul_mugraph(kg.cygraph)
     out = kg(inputs=inputs)[0]
     assert torch.allclose(out, ref, rtol=0.02, atol=0.08)
+
+
+@pytest.mark.parametrize("dim,shape,split_size", [(0, (8, 4), 3), (1, (4, 8), 3)])
+def test_uneven_kn_split_matches_torch(dim, shape, split_size):
+    import yirage as yr
+
+    graph = yr.new_kernel_graph()
+    x = graph.new_input(dims=shape, dtype=yr.float32)
+    parts = graph.split(x, split_size, dim)
+    graph.mark_output(parts[0])
+    graph.mark_output(parts[1])
+    inp = torch.arange(shape[0] * shape[1], dtype=torch.float32).reshape(shape)
+    expected = torch.split(inp, (split_size, shape[dim] - split_size), dim=dim)
+    outputs = graph.cpu_call(inputs=[inp])
+    assert [tuple(t.shape) for t in outputs] == [tuple(t.shape) for t in expected]
+    torch.testing.assert_close(outputs[0], expected[0], rtol=0, atol=0)
+    torch.testing.assert_close(outputs[1], expected[1], rtol=0, atol=0)
+
+
+def test_uneven_tb_split_matches_torch():
+    import yirage as yr
+
+    shape = (8, 16)
+    split_size = 3
+    graph = yr.new_kernel_graph()
+    x = graph.new_input(dims=shape, dtype=yr.float32)
+    tb = yr.new_threadblock_graph(
+        grid_dim=(1, 1, 1),
+        block_dim=(128, 1, 1),
+        forloop_range=1,
+        reduction_dimx=64,
+    )
+    tx = tb.new_input(dtensor=x, input_map=(-1, -1, -1), forloop_dim=1)
+    parts = tb.split(tx, split_size, 0)
+    tacc = tb.forloop_accum(parts[0])
+    tb.new_output(stensor=tacc, output_map=(-1, -1, -1))
+    out = graph.customized([x], tb)
+    graph.mark_output(out[0])
+    inp = torch.arange(shape[0] * shape[1], dtype=torch.float32).reshape(shape)
+    expected = torch.split(inp, (split_size, shape[0] - split_size), dim=0)[0]
+    got = graph.cpu_call(inputs=[inp])[0]
+    assert tuple(got.shape) == tuple(expected.shape)
+    torch.testing.assert_close(got, expected, rtol=0, atol=0)

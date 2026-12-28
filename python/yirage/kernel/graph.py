@@ -732,15 +732,24 @@ def _tb_split_axis(op_type: str) -> int:
     return int(op_type[9])
 
 
+def _split_size_from_op(op: dict, dim: int, input_size: int, n_outs: int) -> int:
+    """Prefer the recorded split size, then the first output extent."""
+    if "split_size" in op:
+        return int(op["split_size"])
+    outs = op.get("output_tensors") or []
+    if outs and "dim" in outs[0] and len(outs[0]["dim"]) > dim:
+        return int(outs[0]["dim"][dim])
+    return input_size // n_outs
+
+
 def _apply_tb_split(tb_op: dict, in_ts, stensor_map: dict) -> None:
     dim = int(tb_op.get("split_dim", _tb_split_axis(tb_op["op_type"])))
     outs = tb_op["output_tensors"]
     if len(outs) < 2:
         raise NotImplementedError("CPU TB split expects two output stensors")
-    if "split_size" in tb_op:
-        split_size = int(tb_op["split_size"])
-    else:
-        split_size = in_ts[0].shape[dim] // len(outs)
+    split_size = _split_size_from_op(
+        tb_op, dim, in_ts[0].shape[dim], len(outs)
+    )
     pieces = torch.split(
         in_ts[0],
         (split_size, in_ts[0].shape[dim] - split_size),
@@ -1550,10 +1559,9 @@ def _interpret_mugraph_on_cpu_impl(cygraph, input_tensors):
 
         elif ot in _KN_SPLIT_OPS:
             split_dim = int(op.get("split_dim", _kn_split_axis(ot)))
-            if "split_size" in op:
-                split_size = int(op["split_size"])
-            else:
-                split_size = ins[0].shape[split_dim] // len(out_guids)
+            split_size = _split_size_from_op(
+                op, split_dim, ins[0].shape[split_dim], len(out_guids)
+            )
             pieces = torch.split(
                 ins[0],
                 (split_size, ins[0].shape[split_dim] - split_size),

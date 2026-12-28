@@ -211,6 +211,11 @@ cdef extern from "kernel/element_unary.h" namespace "yirage::kernel":
     bint kn_operator_clamp_bounds(const CppKNOperator* op, float* min_val, float* max_val) except +
     bint kn_operator_mul_scalar_value(const CppKNOperator* op, float* scalar) except +
 
+cdef extern from "kernel/split.h" namespace "yirage::kernel":
+    bint kn_operator_split_params(const CppKNOperator* op,
+                                  int* split_size,
+                                  int* split_dim) except +
+
 cdef extern from "kernel/conv2d.h" namespace "yirage::kernel":
     bint kn_operator_conv2d_params(const CppKNOperator* op,
                                    int* stride_h,
