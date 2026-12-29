@@ -98,6 +98,25 @@ def _check_gated_mlp_rounding(pattern, input_rank):
     torch.testing.assert_close(graph(inputs=inputs)[0], expected, rtol=0, atol=0)
 
 
+@pytest.mark.parametrize("dim", [0, 1, 2])
+def test_kn_reduction_keeps_reduced_axis(dim):
+    import yirage as yr
+
+    g = yr.new_kernel_graph()
+    x = g.new_input(dims=(8, 16, 4), dtype=yr.float32)
+    reduced = g.reduction(x, dim)
+    bias_shape = [8, 16, 4]
+    bias_shape[dim] = 1
+    bias = g.new_input(dims=tuple(bias_shape), dtype=yr.float32)
+    g.mark_output(g.add(reduced, bias))
+    inp = torch.randn(8, 16, 4)
+    bias_t = torch.randn(*bias_shape)
+    out = g(inputs=[inp, bias_t])[0]
+    expected = inp.sum(dim=dim, keepdim=True) + bias_t
+    assert tuple(out.shape) == tuple(expected.shape)
+    torch.testing.assert_close(out, expected, rtol=0, atol=1e-5)
+
+
 def test_plain_matmul_fast_path_when_enabled():
     from yirage.kernel.graph import KNGraph, _is_plain_matmul_mugraph
 

@@ -172,7 +172,7 @@ def build_kn_reduction(dim: int) -> Builder:
         x = g.new_input(dims=(8, 16, 4), dtype=yr.float16)
         g.mark_output(g.reduction(x, dim))
         inp = _f16((8, 16, 4))
-        return g, [inp], inp.float().sum(dim=dim, keepdim=False).to(torch.float16)
+        return g, [inp], inp.float().sum(dim=dim, keepdim=True).to(torch.float16)
 
     return _build
 

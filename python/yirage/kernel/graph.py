@@ -1514,7 +1514,9 @@ def _interpret_mugraph_on_cpu_impl(cygraph, input_tensors):
 
         elif ot in ("kn_reduction_0_op", "kn_reduction_1_op", "kn_reduction_2_op"):
             dim = int(ot[13])
-            tensor_map[out_guids[0]] = ins[0].sum(dim=dim, keepdim=False)
+            # KN reduction keeps the reduced axis at size 1, matching the C++
+            # output DTensor. Dropping it lets later ops broadcast silently.
+            tensor_map[out_guids[0]] = ins[0].sum(dim=dim, keepdim=True)
 
         elif ot in ("kn_chunk_0_op", "kn_chunk_1_op", "kn_chunk_2_op"):
             chunk_dim = int(ot[9])

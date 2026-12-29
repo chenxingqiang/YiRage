@@ -702,3 +702,35 @@ def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
     assert not graph._is_tb_layer_norm_graph(broken)
 
     assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
+
+
+def test_kn_reduction_keeps_reduced_axis_for_downstream_add(graph):
+    """KN reduction must keep size-1 axes so later adds cannot broadcast."""
+    x = torch.arange(35, dtype=torch.float32).reshape(5, 7)
+    bias = torch.tensor([[10.0], [20.0], [30.0], [40.0], [50.0]])
+    ops = [
+        _op("kn_input_op", [], [1]),
+        _op("kn_input_op", [], [2]),
+        _op("kn_reduction_1_op", [1], [3]),
+        _op("kn_add_op", [3, 2], [4]),
+        _op("kn_output_op", [4], []),
+    ]
+    out = graph._interpret_mugraph_on_cpu_impl(_Graph(ops), [x, bias])[0]
+    expected = x.sum(dim=1, keepdim=True) + bias
+    assert tuple(out.shape) == (5, 1)
+    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+
+    reduced = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(
+            [
+                _op("kn_input_op", [], [1]),
+                _op("kn_reduction_1_op", [1], [3]),
+                _op("kn_output_op", [3], []),
+            ]
+        ),
+        [x],
+    )[0]
+    assert tuple(reduced.shape) == (5, 1)
+    torch.testing.assert_close(
+        reduced, x.sum(dim=1, keepdim=True), rtol=0, atol=0
+    )
