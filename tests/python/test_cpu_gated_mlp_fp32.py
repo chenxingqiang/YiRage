@@ -702,3 +702,90 @@ def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
     assert not graph._is_tb_layer_norm_graph(broken)
 
     assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
+
+    added = [dict(op) for op in ops]
+    added[3] = {**ops[3], "op_type": "tb_add_op"}
+    assert not graph._is_tb_layer_norm_graph(added)
+
+    missing_output = [dict(op) for op in ops]
+    missing_output[-1] = {**ops[-1], "op_type": "tb_input_op"}
+    assert not graph._is_tb_layer_norm_graph(missing_output)
+
+    negative_variance = [dict(op) for op in ops]
+    negative_variance[6] = {**ops[6], "scalar": -0.25}
+    assert not graph._is_tb_layer_norm_graph(negative_variance)
+
+
+def test_cpu_split_honors_recorded_uneven_size(graph):
+    # The interpreter already splits on a recorded size. Dropping that field
+    # falls back to an even split and silently returns the wrong rows.
+    x = torch.arange(32, dtype=torch.float32).reshape(4, 8)
+
+    class _CyGraph:
+        def __init__(self, ops):
+            self._ops = ops
+
+        def get_graph_structure(self):
+            return self._ops
+
+    uneven = [
+        _op("kn_input_op", [], [1]),
+        {
+            **_op("kn_split_1_op", [1], [2, 3]),
+            "split_size": 3,
+            "split_dim": 1,
+        },
+        _op("kn_output_op", [2], []),
+        _op("kn_output_op", [3], []),
+    ]
+    left, right = graph._interpret_mugraph_on_cpu_impl(_CyGraph(uneven), [x])
+    torch.testing.assert_close(left, x[:, :3], rtol=0, atol=0)
+    torch.testing.assert_close(right, x[:, 3:], rtol=0, atol=0)
+
+    even = [
+        _op("kn_input_op", [], [1]),
+        _op("kn_split_1_op", [1], [2, 3]),
+        _op("kn_output_op", [2], []),
+        _op("kn_output_op", [3], []),
+    ]
+    even_left, even_right = graph._interpret_mugraph_on_cpu_impl(_CyGraph(even), [x])
+    torch.testing.assert_close(even_left, x[:, :4], rtol=0, atol=0)
+    torch.testing.assert_close(even_right, x[:, 4:], rtol=0, atol=0)
+
+    imap = {"x": -1, "y": -1, "z": -1}
+    tb = {
+        "op_type": "kn_customized_op",
+        "input_tensors": [_tb_tensor(1, (4, 8))],
+        "output_tensors": [_tb_tensor(2, (4, 3))],
+        "bgraph": {
+            "grid_dim": {"x": 1, "y": 1, "z": 1},
+            "forloop_range": 1,
+            "operators": [
+                {
+                    "op_type": "tb_input_op",
+                    "input_tensors": [],
+                    "output_tensors": [_tb_tensor(10, (4, 8))],
+                    "input_map": imap,
+                    "forloop_dim": -1,
+                    "dtensor": {"guid": 1},
+                },
+                {
+                    "op_type": "tb_split_1_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (4, 3)), _tb_tensor(12, (4, 5))],
+                    "split_size": 3,
+                    "split_dim": 1,
+                },
+                {
+                    "op_type": "tb_output_op",
+                    "input_tensors": [{"guid": 11}],
+                    "output_tensors": [],
+                    "output_map": imap,
+                    "forloop_dim": -1,
+                    "dtensor": {"guid": 2},
+                },
+            ],
+        },
+    }
+    tb_out = graph._execute_tbgraph_on_cpu(tb, {1: x})[0]
+    torch.testing.assert_close(tb_out, x[:, :3], rtol=0, atol=0)
