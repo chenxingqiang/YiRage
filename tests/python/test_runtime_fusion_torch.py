@@ -437,6 +437,7 @@ def _run_tp(rank, rendezvous, engine):
                 (local_x, (1, 4), 2),
                 (local_x, (1, 3), 0),
                 (local_x, (1, 3), True),
+                (local_x, (1, 3), 2.0),
                 (local_x.detach().requires_grad_(True), (1, 3), 2),
             ):
                 with pytest.raises(ValueError):
@@ -453,6 +454,7 @@ def test_tensor_parallel_process_group(tmp_path, torch):
 
 def _single_rank_worker(rank, rendezvous):
     from datetime import timedelta
+    import weakref
     import pytest
     import torch
     import torch.distributed as dist
@@ -462,7 +464,7 @@ def _single_rank_worker(rank, rendezvous):
     assert rank == 0
     torch.set_num_threads(1)
     import_serving()
-    from yirage.serving.torch_engine import TensorParallelMLP
+    from yirage.serving.torch_engine import MLPShard, TensorParallelMLP
 
     gate, up, down = torch.randn(4, 6), torch.randn(4, 6), torch.randn(6, 4)
     dist.init_process_group(
@@ -500,6 +502,57 @@ def _single_rank_worker(rank, rendezvous):
             TensorParallelMLP.from_dense(
                 gate, up, down, dist.group.WORLD, tile_rows=True
             )
+
+        # installed() is the engine MLP hook. A stale adapter or a leftover
+        # patch would keep serving the previous weights after a reload.
+        fused = torch.randn(12, 4)
+        down_w = torch.randn(4, 6)
+        gate_view, up_view = fused.detach().chunk(2, dim=0)
+        hooked = TensorParallelMLP(
+            MLPShard(gate_view.T, up_view.T, down_w.T),
+            dist.group.WORLD,
+            tile_rows=2,
+        )
+
+        class _Linear:
+            def __init__(self, weight):
+                self.weight = weight
+
+        class _MLP:
+            def __init__(self):
+                self.gate_up_proj = _Linear(fused)
+                self.down_proj = _Linear(down_w)
+
+            def forward(self, hidden, forward_batch=None):
+                return hidden
+
+        module = _MLP()
+        hooked._module = weakref.ref(module)
+        expected_hook = (
+            F.silu(x @ gate_view.T) * (x @ up_view.T)
+        ) @ down_w.T
+        with hooked.installed(module):
+            torch.testing.assert_close(module.forward(x), expected_hook)
+            assert "forward" in vars(module)
+        assert "forward" not in vars(module)
+        try:
+            with hooked.installed(module):
+                raise RuntimeError("boom")
+        except RuntimeError:
+            pass
+        assert "forward" not in vars(module)
+        with pytest.raises(ValueError, match="unpatched"):
+            with hooked.installed(object()):
+                pass
+        module.forward = lambda hidden, forward_batch=None: hidden
+        with pytest.raises(ValueError, match="unpatched"):
+            with hooked.installed(module):
+                pass
+        del module.forward
+        module.gate_up_proj.weight = fused.clone()
+        with pytest.raises(ValueError, match="Rebind"):
+            with hooked.installed(module):
+                pass
     finally:
         dist.destroy_process_group()
 
