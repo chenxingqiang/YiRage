@@ -702,3 +702,213 @@ def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
     assert not graph._is_tb_layer_norm_graph(broken)
 
     assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
+
+
+def test_cpu_chunk_and_concat_follow_axis_and_piece_count(graph):
+    # The interpreter must honor the opcode axis. Chunking or concatenating
+    # the wrong dimension silently permutes tokens in later matmuls.
+    matrix = torch.arange(24, dtype=torch.float32).reshape(2, 12)
+    for axis, op_type in ((0, "kn_chunk_0_op"), (1, "kn_chunk_1_op")):
+        pieces = 3 if axis == 1 else 2
+        outputs = list(range(2, 2 + pieces))
+        ops = [
+            _op("kn_input_op", [], [1]),
+            _op(op_type, [1], outputs),
+            *[_op("kn_output_op", [guid], []) for guid in outputs],
+        ]
+        got = graph._interpret_mugraph_on_cpu_impl(_Graph(ops), [matrix])
+        expected = torch.chunk(matrix, pieces, dim=axis)
+        assert len(got) == pieces
+        for actual, reference in zip(got, expected):
+            torch.testing.assert_close(actual, reference, rtol=0, atol=0)
+
+    volume = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4)
+    ops = [
+        _op("kn_input_op", [], [1]),
+        _op("kn_chunk_2_op", [1], [2, 3]),
+        _op("kn_output_op", [2], []),
+        _op("kn_output_op", [3], []),
+    ]
+    left, right = graph._interpret_mugraph_on_cpu_impl(_Graph(ops), [volume])
+    torch.testing.assert_close(left, volume[:, :, :2], rtol=0, atol=0)
+    torch.testing.assert_close(right, volume[:, :, 2:], rtol=0, atol=0)
+
+    head = torch.arange(6, dtype=torch.float32).reshape(2, 3)
+    tail = torch.arange(6, 14, dtype=torch.float32).reshape(2, 4)
+    ops = [
+        _op("kn_input_op", [], [1]),
+        _op("kn_input_op", [], [2]),
+        _op("kn_concat_1_op", [1, 2], [3]),
+        _op("kn_output_op", [3], []),
+    ]
+    joined = graph._interpret_mugraph_on_cpu_impl(_Graph(ops), [head, tail])[0]
+    torch.testing.assert_close(joined, torch.cat([head, tail], dim=1), rtol=0, atol=0)
+
+    # JSON reload may record concat_dim independently of the opcode alias.
+    recorded = [
+        _op("kn_input_op", [], [1]),
+        _op("kn_input_op", [], [2]),
+        _op("kn_concat_0_op", [1, 2], [3], concat_dim=1),
+        _op("kn_output_op", [3], []),
+    ]
+    overridden = graph._interpret_mugraph_on_cpu_impl(_Graph(recorded), [head, tail])[0]
+    torch.testing.assert_close(overridden, torch.cat([head, tail], dim=1), rtol=0, atol=0)
+
+    first = [
+        _op("kn_input_op", [], [1]),
+        _op("kn_input_op", [], [2]),
+        _op("kn_concat_first_op_id", [1, 2], [3]),
+        _op("kn_output_op", [3], []),
+    ]
+    stacked = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(first), [head, head + 10]
+    )[0]
+    torch.testing.assert_close(
+        stacked, torch.cat([head, head + 10], dim=0), rtol=0, atol=0
+    )
+
+
+def _tb_layout_graph(operators, inputs, output):
+    return {
+        "op_type": "kn_customized_op",
+        "input_tensors": inputs,
+        "output_tensors": [output],
+        "bgraph": {
+            "grid_dim": {"x": 1, "y": 1, "z": 1},
+            "forloop_range": 1,
+            "operators": operators,
+        },
+    }
+
+
+def test_tb_chunk_and_concat_honor_recorded_layout(graph):
+    imap = {"x": -1, "y": -1, "z": -1}
+    matrix = torch.arange(24, dtype=torch.float32).reshape(2, 12)
+    chunk_ops = [
+        {
+            "op_type": "tb_input_op",
+            "input_tensors": [],
+            "output_tensors": [_tb_tensor(10, (2, 12))],
+            "input_map": imap,
+            "forloop_dim": -1,
+            "dtensor": {"guid": 1},
+        },
+        {
+            "op_type": "tb_chunk_1_op",
+            "input_tensors": [{"guid": 10}],
+            "output_tensors": [
+                _tb_tensor(11, (2, 4)),
+                _tb_tensor(12, (2, 4)),
+                _tb_tensor(13, (2, 4)),
+            ],
+            "chunk_size": 3,
+            "chunk_dim": 1,
+        },
+        {
+            "op_type": "tb_output_op",
+            "input_tensors": [{"guid": 12}],
+            "output_tensors": [],
+            "output_map": imap,
+            "forloop_dim": -1,
+            "dtensor": {"guid": 2},
+        },
+    ]
+    mid = graph._execute_tbgraph_on_cpu(
+        _tb_layout_graph(
+            chunk_ops, [_tb_tensor(1, (2, 12))], _tb_tensor(2, (2, 4))
+        ),
+        {1: matrix},
+    )[0]
+    torch.testing.assert_close(
+        mid, torch.chunk(matrix, 3, dim=1)[1], rtol=0, atol=0
+    )
+
+    mismatched = [dict(op) for op in chunk_ops]
+    mismatched[1] = {
+        **chunk_ops[1],
+        "output_tensors": [_tb_tensor(11, (2, 6)), _tb_tensor(12, (2, 6))],
+        "chunk_size": 3,
+    }
+    mismatched[2] = {**chunk_ops[2], "input_tensors": [{"guid": 11}]}
+    with pytest.raises(ValueError, match="tb_chunk"):
+        graph._execute_tbgraph_on_cpu(
+            _tb_layout_graph(
+                mismatched, [_tb_tensor(1, (2, 12))], _tb_tensor(2, (2, 6))
+            ),
+            {1: matrix},
+        )
+
+    head = torch.arange(6, dtype=torch.float32).reshape(2, 3)
+    tail = torch.arange(6, 14, dtype=torch.float32).reshape(2, 4)
+    concat_ops = [
+        {
+            "op_type": "tb_input_op",
+            "input_tensors": [],
+            "output_tensors": [_tb_tensor(10, (2, 3))],
+            "input_map": imap,
+            "forloop_dim": -1,
+            "dtensor": {"guid": 1},
+        },
+        {
+            "op_type": "tb_input_op",
+            "input_tensors": [],
+            "output_tensors": [_tb_tensor(11, (2, 4))],
+            "input_map": imap,
+            "forloop_dim": -1,
+            "dtensor": {"guid": 3},
+        },
+        {
+            "op_type": "tb_concat_first_op_id",
+            "input_tensors": [{"guid": 10}, {"guid": 11}],
+            "output_tensors": [_tb_tensor(12, (2, 7))],
+            "concat_dim": 1,
+        },
+        {
+            "op_type": "tb_output_op",
+            "input_tensors": [{"guid": 12}],
+            "output_tensors": [],
+            "output_map": imap,
+            "forloop_dim": -1,
+            "dtensor": {"guid": 2},
+        },
+    ]
+    joined = graph._execute_tbgraph_on_cpu(
+        _tb_layout_graph(
+            concat_ops,
+            [_tb_tensor(1, (2, 3)), _tb_tensor(3, (2, 4))],
+            _tb_tensor(2, (2, 7)),
+        ),
+        {1: head, 3: tail},
+    )[0]
+    torch.testing.assert_close(joined, torch.cat([head, tail], dim=1), rtol=0, atol=0)
+
+
+def test_bfloat16_rms_norm_keeps_dtype_and_matches_fp32(graph):
+    from yirage.kernel.cpu_native import cpu_rms_norm
+
+    # RMS always reduces in FP32. A public cast to FP16 would rewrite
+    # bfloat16 decode rows and hide overflow on the LayerNorm sibling path.
+    row = torch.tensor([[300.0, -300.0, 0.5, -0.25]], dtype=torch.bfloat16)
+    reference = _fp32_rms_reference(row)
+    out = cpu_rms_norm(row)
+    assert out.dtype == torch.bfloat16
+    torch.testing.assert_close(out, reference, rtol=0, atol=0)
+
+    ops = [
+        _op("kn_input_op", [], [1]),
+        _op("kn_rms_norm_op", [1], [2]),
+        _op("kn_output_op", [2], []),
+    ]
+    interpreted = graph._interpret_mugraph_on_cpu_impl(_Graph(ops), [row])[0]
+    assert interpreted.dtype == torch.bfloat16
+    torch.testing.assert_close(interpreted, reference, rtol=0, atol=0)
+
+    hidden = torch.full((8, 32), 3.0, dtype=torch.bfloat16)
+    hidden[0, 0] = 4
+    tb_out = graph._execute_tbgraph_on_cpu(
+        _customized_rms_graph(after_accum=True), {1: hidden}
+    )[0]
+    assert tb_out.dtype == torch.bfloat16
+    torch.testing.assert_close(
+        tb_out, _fp32_rms_reference(hidden), rtol=0, atol=2e-2
+    )
