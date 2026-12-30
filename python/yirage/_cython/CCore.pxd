@@ -230,7 +230,7 @@ cdef extern from "kernel/graph.h" namespace "yirage::kernel":
                                   DmemLayout layout)
         void mark_output(const CppDTensor* A, vector[size_t] strides)
         CppDTensor* matmul(const CppDTensor* A, const CppDTensor* B) except +
-        CppDTensor* reduction(const CppDTensor* input, int dim, int size)
+        CppDTensor* reduction(const CppDTensor* input, int dim, int size) except +
         CppDTensor* rms_norm(const CppDTensor* input, vector[int])
         CppDTensor* exp(const CppDTensor* input)
         CppDTensor* silu(const CppDTensor* input)
@@ -361,9 +361,9 @@ cdef extern from "threadblock/graph.h" namespace "yirage::threadblock":
                      const CppSTensor *B)
         CppSTensor* pow(const CppSTensor *A,
                      const CppSTensor *B)
-        CppSTensor* reduction(const CppSTensor *A, int dim)
-        CppSTensor* reduction_to_dimx(const CppSTensor *A, int dim)
-        vector[CppSTensor*] reduction_max(const CppSTensor *A, int dim)
+        CppSTensor* reduction(const CppSTensor *A, int dim) except +
+        CppSTensor* reduction_to_dimx(const CppSTensor *A, int dim) except +
+        vector[CppSTensor*] reduction_max(const CppSTensor *A, int dim) except +
         CppSTensor* rms_norm(const CppSTensor *A)
         CppSTensor* concat(const CppSTensor *A,
                         const CppSTensor *B,

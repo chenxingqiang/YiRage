@@ -733,7 +733,11 @@ cdef class CyKNGraph:
         return DTensor(t)
 
     def reduction(self, DTensor input, int dim):
+        if dim < 0 or dim > 2:
+            raise ValueError("KN reduction dim must be in 0..2")
         cdef CppDTensor* ptr = self.p_kgraph.reduction(input.c_ptr, dim, 1)
+        if ptr == NULL:
+            raise ValueError("reduction failed: invalid dim or shape")
         t = ctypes.cast(<unsigned long long>ptr, ctypes.c_void_p)
         return DTensor(t)
 
@@ -1282,16 +1286,26 @@ cdef class CyTBGraph:
         return STensor(t)
 
     def reduction(self, STensor A, int dim):
+        if dim < 0 or dim > 2:
+            raise ValueError("TB reduction dim must be in 0..2")
         cdef CppSTensor* ptr = self.p_bgraph.reduction(A.c_ptr, dim)
+        if ptr == NULL:
+            raise ValueError("TB reduction failed: invalid dim or shape")
         t = ctypes.cast(<unsigned long long>ptr, ctypes.c_void_p)
         return STensor(t)
 
     def reduction_to_dimx(self, STensor A, int dim):
+        if dim < 0 or dim > 2:
+            raise ValueError("TB reduction_to_dimx dim must be in 0..2")
         cdef CppSTensor* ptr = self.p_bgraph.reduction_to_dimx(A.c_ptr, dim)
+        if ptr == NULL:
+            raise ValueError("TB reduction_to_dimx failed: invalid dim or shape")
         t = ctypes.cast(<unsigned long long>ptr, ctypes.c_void_p)
         return STensor(t)
 
     def reduction_max(self, STensor A, int dim):
+        if dim < 0 or dim > 2:
+            raise ValueError("TB reduction_max dim must be in 0..2")
         cdef vector[CppSTensor*] ptr = self.p_bgraph.reduction_max(A.c_ptr, dim)
         t0 = ctypes.cast(<unsigned long long>ptr[0], ctypes.c_void_p)
         t1 = ctypes.cast(<unsigned long long>ptr[1], ctypes.c_void_p)

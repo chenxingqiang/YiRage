@@ -98,6 +98,52 @@ def _check_gated_mlp_rounding(pattern, input_rank):
     torch.testing.assert_close(graph(inputs=inputs)[0], expected, rtol=0, atol=0)
 
 
+def test_rank4_reductions_reject_axis_3():
+    """Opcode slots only encode reduction axes 0-2; axis 3 must not alias."""
+    import yirage as yr
+
+    kg = yr.new_kernel_graph()
+    x = kg.new_input(dims=(8, 2, 2, 8), dtype=yr.float32)
+    with pytest.raises(ValueError):
+        kg.reduction(x, 3)
+
+    tb = yr.new_threadblock_graph(
+        grid_dim=(1, 1, 1), block_dim=(64, 1, 1), forloop_range=1, reduction_dimx=4
+    )
+    tx = tb.new_input(x, (-1, -1, -1), -1, True)
+    with pytest.raises(ValueError):
+        tb.reduction(tx, 3)
+    with pytest.raises(ValueError):
+        tb.reduction_to_dimx(tx, 3)
+    with pytest.raises(ValueError):
+        tb.reduction_max(tx, 3)
+
+    # Axis 2 on the same rank-4 tensor remains a real reduction.
+    kg2 = yr.new_kernel_graph()
+    x2 = kg2.new_input(dims=(8, 2, 2, 8), dtype=yr.float32)
+    y2 = kg2.reduction(x2, 2)
+    kg2.mark_output(y2)
+    assert [op["op_type"] for op in kg2.cygraph.get_graph_structure()] == [
+        "kn_input_op",
+        "kn_reduction_2_op",
+        "kn_output_op",
+    ]
+    assert tuple(y2.dim(i) for i in range(y2.num_dims)) == (8, 2, 1, 8)
+
+    tb2 = yr.new_threadblock_graph(
+        grid_dim=(1, 1, 1), block_dim=(64, 1, 1), forloop_range=1, reduction_dimx=4
+    )
+    tx2 = tb2.new_input(x2, (-1, -1, -1), -1, True)
+    tr2 = tb2.reduction(tx2, 2)
+    tacc = tb2.forloop_accum(tr2)
+    tb2.new_output(tacc, (-1, -1, -1), -1)
+    out2 = kg2.customized([x2], tb2)
+    kg2.mark_output(out2[0])
+    inp = torch.arange(8 * 2 * 2 * 8, dtype=torch.float32).reshape(8, 2, 2, 8)
+    got = kg2(inputs=[inp])
+    torch.testing.assert_close(got[-1], inp.sum(dim=2, keepdim=True), rtol=0, atol=0)
+
+
 def test_plain_matmul_fast_path_when_enabled():
     from yirage.kernel.graph import KNGraph, _is_plain_matmul_mugraph
 
