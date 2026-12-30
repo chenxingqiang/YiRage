@@ -19,6 +19,7 @@
 #include "layout.h"
 #include "utils/hash_utils.h"
 #include <cassert>
+#include <stdexcept>
 
 namespace yirage {
 namespace kernel {
@@ -44,6 +45,10 @@ DTensor *Graph::reduction(DTensor const *input, int dim, int size) {
 
 KNOperator *Graph::create_reduction_op(DTensor const &input, int dim,
                                        int size) {
+  // Opcode slots only encode axes 0-2. Axis 3 becomes an unknown operator.
+  if (dim < 0 || dim > 2) {
+    throw std::invalid_argument("KN reduction dim must be in 0..2");
+  }
   if (input.num_dims <= dim) {
     return nullptr;
   }

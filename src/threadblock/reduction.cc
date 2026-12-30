@@ -16,6 +16,7 @@
 #include "threadblock/reduction.h"
 #include "threadblock/graph.h"
 #include <cassert>
+#include <stdexcept>
 
 namespace yirage {
 namespace threadblock {
@@ -35,6 +36,11 @@ STensor *Graph::reduction(STensor const *input, int dim) {
 }
 
 TBOperator *Graph::create_reduction_op(STensor const &input, int dim) {
+  // TB_REDUCTION_0_OP + 3 aliases TB_REDUCTION_0_TO_DIMX_OP.
+  if (dim < 0 || dim > 2 || input.num_dims <= dim) {
+    throw std::invalid_argument(
+        "TB reduction dim must be in 0..2 and within the tensor rank");
+  }
   TBOperator *op = new TBReductionOp(this, input, dim, 1 /*size*/);
   // Check shmem usage
   size_t smem_usage = calculate_shared_memory_usage(op);
@@ -61,6 +67,11 @@ STensor *Graph::reduction_to_dimx(STensor const *input, int dim) {
 }
 
 TBOperator *Graph::create_reduction_to_dimx_op(STensor const &input, int dim) {
+  // TB_REDUCTION_0_TO_DIMX_OP + 3 aliases TB_REDUCTION_0_MAX_OP.
+  if (dim < 0 || dim > 2 || input.num_dims <= dim) {
+    throw std::invalid_argument(
+        "TB reduction_to_dimx dim must be in 0..2 and within the tensor rank");
+  }
   TBOperator *op = new TBReductionOp(this, input, dim, this->reduction_dimx);
   // Check shmem usage
   size_t smem_usage = calculate_shared_memory_usage(op);
@@ -87,6 +98,10 @@ std::vector<STensor *> Graph::reduction_max(STensor const *input, int dim) {
 }
 
 TBOperator *Graph::create_reduction_max_op(STensor const &input, int dim) {
+  if (dim < 0 || dim > 2 || input.num_dims <= dim) {
+    throw std::invalid_argument(
+        "TB reduction_max dim must be in 0..2 and within the tensor rank");
+  }
   TBOperator *op =
       new TBReductionOp(this, input, dim, -1 /*size = -1 for max*/);
   // Check shmem usage
