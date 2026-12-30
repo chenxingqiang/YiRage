@@ -419,6 +419,11 @@ def _run_tp(rank, rendezvous, engine):
         torch.testing.assert_close(out, expected[rank * 3:(rank + 1) * 3] + before)
         assert torch.equal(residual, before)
         assert auto.last_plan.steps[-1][0] == "residual"
+        import pytest
+        # Both ranks must reject together. A one-rank raise leaves the peer
+        # blocked in AllGather or ReduceScatter.
+        with pytest.raises(ValueError, match="Residual"):
+            auto.sequence(local_x, residual=local_x.to_sparse())
         if not engine:
             kwargs = dict(hidden_size=8, intermediate_size=13, device="cpu")
             ref = serving.TorchEngineModel(2, **kwargs)
@@ -430,7 +435,6 @@ def _run_tp(rank, rendezvous, engine):
             assert all(ns > 0 for points in measurements.values() for _, ns in points)
             torch.testing.assert_close(model.forward_sequence(local_x),
                                        ref.forward_engine_full(x)[rank * 3:(rank + 1) * 3])
-            import pytest
             for bad_tokens, bad_sizes, bad_repeats in (
                 (local_x, (1,), 2),
                 (local_x, (1, 1), 2),
