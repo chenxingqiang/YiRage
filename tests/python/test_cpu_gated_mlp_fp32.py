@@ -702,3 +702,378 @@ def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
     assert not graph._is_tb_layer_norm_graph(broken)
 
     assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
+
+
+_FP_PQ = 13861
+_TB_IMAP = {"x": -1, "y": -1, "z": -1}
+
+
+def _kn_outputs(*guids):
+    return [_op("kn_output_op", [guid], []) for guid in guids]
+
+
+def _tb_input(st_guid, dt_guid, dims):
+    return {
+        "op_type": "tb_input_op",
+        "input_tensors": [],
+        "output_tensors": [_tb_tensor(st_guid, dims)],
+        "input_map": _TB_IMAP,
+        "forloop_dim": -1,
+        "dtensor": {"guid": dt_guid},
+    }
+
+
+def _tb_output(st_guid, dt_guid):
+    return {
+        "op_type": "tb_output_op",
+        "input_tensors": [{"guid": st_guid}],
+        "output_tensors": [],
+        "output_map": _TB_IMAP,
+        "forloop_dim": -1,
+        "dtensor": {"guid": dt_guid},
+    }
+
+
+def _customized_tb(operators, inputs, outputs):
+    return {
+        "op_type": "kn_customized_op",
+        "input_tensors": [_tb_tensor(guid, dims) for guid, dims in inputs],
+        "output_tensors": [_tb_tensor(guid, dims) for guid, dims in outputs],
+        "bgraph": {
+            "grid_dim": {"x": 1, "y": 1, "z": 1},
+            "forloop_range": 1,
+            "operators": operators,
+        },
+    }
+
+
+def _conv2d_residues(x, weight, **kwargs):
+    reference = F.conv2d(x.double(), weight.double(), **kwargs)
+    assert reference.abs().max() < 2**53
+    return reference.round().to(torch.int64).remainder(_FP_PQ)
+
+
+def test_cpu_interpreter_conv2d_matches_fp64_residues(graph):
+    # Integer-valued cross-correlation must match PyTorch, including a kernel
+    # wider than the input when stride is greater than one.
+    cases = (
+        (
+            torch.arange(1 * 2 * 5 * 5, dtype=torch.float32).reshape(1, 2, 5, 5) % 7,
+            torch.arange(3 * 2 * 3 * 3, dtype=torch.float32).reshape(3, 2, 3, 3) % 5 - 2,
+            dict(stride=(1, 1), padding=(1, 1), dilation=(1, 1)),
+            {},
+        ),
+        (
+            torch.arange(1 * 1 * 4 * 4, dtype=torch.float32).reshape(1, 1, 4, 4) % 5,
+            torch.arange(1 * 1 * 5 * 5, dtype=torch.float32).reshape(1, 1, 5, 5) % 3 - 1,
+            dict(stride=(2, 2), padding=(2, 2), dilation=(1, 1)),
+            {},
+        ),
+        (
+            torch.arange(1 * 4 * 6 * 6, dtype=torch.float32).reshape(1, 4, 6, 6) % 6,
+            torch.arange(4 * 2 * 3 * 3, dtype=torch.float32).reshape(4, 2, 3, 3) % 4 - 1,
+            dict(stride=(1, 1), padding=(1, 1), dilation=(1, 1), groups=2),
+            {"groups": 2},
+        ),
+    )
+    for activation, weight, kwargs, extra in cases:
+        ops = [
+            _op("kn_input_op", [], [1]),
+            _op("kn_input_op", [], [2]),
+            _op(
+                "kn_conv2d_op",
+                [1, 2],
+                [3],
+                stride_h=kwargs["stride"][0],
+                stride_w=kwargs["stride"][1],
+                padding_h=kwargs["padding"][0],
+                padding_w=kwargs["padding"][1],
+                dilation_h=kwargs["dilation"][0],
+                dilation_w=kwargs["dilation"][1],
+                **extra,
+            ),
+            *_kn_outputs(3),
+        ]
+        interpreted = graph._interpret_mugraph_on_cpu_impl(
+            _Graph(ops), [activation, weight]
+        )[0]
+        expected = F.conv2d(activation, weight, **kwargs)
+        torch.testing.assert_close(interpreted, expected, rtol=0, atol=0)
+        residues = interpreted.round().to(torch.int64).remainder(_FP_PQ)
+        assert torch.equal(residues, _conv2d_residues(activation, weight, **kwargs))
+
+
+def test_cpu_interpreter_transpose_clamp_and_mul_scalar(graph):
+    values = torch.tensor([[-2.0, 0.5, 3.0], [4.0, -5.0, 1.5]])
+    transposed = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(
+            [
+                _op("kn_input_op", [], [1]),
+                _op("kn_transpose_01_op", [1], [2]),
+                *_kn_outputs(2),
+            ]
+        ),
+        [values],
+    )[0]
+    assert transposed.shape == (3, 2)
+    assert torch.equal(transposed, values.transpose(0, 1).contiguous())
+
+    clamped = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(
+            [
+                _op("kn_input_op", [], [1]),
+                _op("kn_clamp_op", [1], [2], min_val=-1.0, max_val=2.0),
+                *_kn_outputs(2),
+            ]
+        ),
+        [values],
+    )[0]
+    assert torch.equal(clamped, values.clamp(-1.0, 2.0))
+
+    scaled = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(
+            [
+                _op("kn_input_op", [], [1]),
+                _op("kn_mul_scalar_op", [1], [2], scalar=-0.5),
+                *_kn_outputs(2),
+            ]
+        ),
+        [values],
+    )[0]
+    assert torch.equal(scaled, values * -0.5)
+
+    with pytest.raises(NotImplementedError, match="min_val/max_val"):
+        graph._interpret_mugraph_on_cpu_impl(
+            _Graph(
+                [
+                    _op("kn_input_op", [], [1]),
+                    _op("kn_clamp_op", [1], [2], min_val=-1.0),
+                    *_kn_outputs(2),
+                ]
+            ),
+            [values],
+        )
+    with pytest.raises(NotImplementedError, match="scalar"):
+        graph._interpret_mugraph_on_cpu_impl(
+            _Graph(
+                [
+                    _op("kn_input_op", [], [1]),
+                    _op("kn_mul_scalar_op", [1], [2]),
+                    *_kn_outputs(2),
+                ]
+            ),
+            [values],
+        )
+
+    tb_clamped = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (2, 3)),
+                {
+                    "op_type": "tb_clamp_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (2, 3))],
+                    "min_val": -1.0,
+                    "max_val": 2.0,
+                },
+                _tb_output(11, 2),
+            ],
+            [(1, (2, 3))],
+            [(2, (2, 3))],
+        ),
+        {1: values},
+    )[0]
+    assert torch.equal(tb_clamped, values.clamp(-1.0, 2.0))
+
+    tb_scaled = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (2, 3)),
+                {
+                    "op_type": "tb_mul_scalar_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (2, 3))],
+                    "scalar": 3.0,
+                },
+                _tb_output(11, 2),
+            ],
+            [(1, (2, 3))],
+            [(2, (2, 3))],
+        ),
+        {1: values},
+    )[0]
+    assert torch.equal(tb_scaled, values * 3.0)
+
+
+def test_cpu_interpreter_split_and_concat_axes(graph):
+    values = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4)
+
+    kn_concat = graph._interpret_mugraph_on_cpu_impl(
+        _Graph(
+            [
+                _op("kn_input_op", [], [1]),
+                _op("kn_input_op", [], [2]),
+                _op("kn_concat_2_op", [1, 2], [3]),
+                *_kn_outputs(3),
+            ]
+        ),
+        [values, values + 100],
+    )[0]
+    assert torch.equal(kn_concat, torch.cat([values, values + 100], dim=2))
+
+    for op_type, dim in (
+        ("kn_split_0_op", 0),
+        ("kn_split_1_op", 1),
+        ("kn_split_2_op", 2),
+        ("kn_split_first_op_id", 0),
+    ):
+        left, right = graph._interpret_mugraph_on_cpu_impl(
+            _Graph(
+                [
+                    _op("kn_input_op", [], [1]),
+                    _op(op_type, [1], [2, 3]),
+                    *_kn_outputs(2, 3),
+                ]
+            ),
+            [values],
+        )
+        expected = torch.split(
+            values, (values.shape[dim] // 2, values.shape[dim] - values.shape[dim] // 2), dim
+        )
+        assert torch.equal(left, expected[0])
+        assert torch.equal(right, expected[1])
+
+    with pytest.raises(ValueError, match="kn_chunk"):
+        graph._interpret_mugraph_on_cpu_impl(
+            _Graph(
+                [
+                    _op("kn_input_op", [], [1]),
+                    _op("kn_chunk_0_op", [1], [2, 3, 4]),
+                    *_kn_outputs(2, 3, 4),
+                ]
+            ),
+            [values[:1]],
+        )
+
+    left = torch.arange(12, dtype=torch.float32).reshape(3, 4)
+    right = left + 50
+    tb_concat = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (3, 4)),
+                _tb_input(11, 2, (3, 4)),
+                {
+                    "op_type": "tb_concat_1_op",
+                    "input_tensors": [{"guid": 10}, {"guid": 11}],
+                    "output_tensors": [_tb_tensor(12, (3, 8))],
+                },
+                _tb_output(12, 3),
+            ],
+            [(1, (3, 4)), (2, (3, 4))],
+            [(3, (3, 8))],
+        ),
+        {1: left, 2: right},
+    )[0]
+    assert torch.equal(tb_concat, torch.cat([left, right], dim=1))
+
+    tb_concat_2 = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (2, 3, 4)),
+                _tb_input(11, 2, (2, 3, 4)),
+                {
+                    "op_type": "tb_concat_2_op",
+                    "input_tensors": [{"guid": 10}, {"guid": 11}],
+                    "output_tensors": [_tb_tensor(12, (2, 3, 8))],
+                },
+                _tb_output(12, 3),
+            ],
+            [(1, (2, 3, 4)), (2, (2, 3, 4))],
+            [(3, (2, 3, 8))],
+        ),
+        {1: values, 2: values + 7},
+    )[0]
+    assert torch.equal(tb_concat_2, torch.cat([values, values + 7], dim=2))
+
+    split_src = torch.arange(12, dtype=torch.float32).reshape(3, 4)
+    for op_type, dim in (
+        ("tb_split_0_op", 0),
+        ("tb_split_1_op", 1),
+        ("tb_split_first_op_id", 0),
+    ):
+        first_size = split_src.shape[dim] // 2
+        second_size = split_src.shape[dim] - first_size
+        first_shape = list(split_src.shape)
+        second_shape = list(split_src.shape)
+        first_shape[dim] = first_size
+        second_shape[dim] = second_size
+        first, second = graph._execute_tbgraph_on_cpu(
+            _customized_tb(
+                [
+                    _tb_input(10, 1, (3, 4)),
+                    {
+                        "op_type": op_type,
+                        "input_tensors": [{"guid": 10}],
+                        "output_tensors": [
+                            _tb_tensor(11, first_shape),
+                            _tb_tensor(12, second_shape),
+                        ],
+                    },
+                    _tb_output(11, 2),
+                    _tb_output(12, 3),
+                ],
+                [(1, (3, 4))],
+                [(2, first_shape), (3, second_shape)],
+            ),
+            {1: split_src},
+        )
+        expected = torch.split(split_src, (first_size, second_size), dim)
+        assert torch.equal(first, expected[0])
+        assert torch.equal(second, expected[1])
+
+
+def test_cpu_interpreter_tb_reduction_to_dimx_and_max(graph):
+    values = torch.tensor(
+        [[1.0, 4.0, 2.0, 8.0, 0.0, 3.0], [5.0, -1.0, 7.0, 2.0, 6.0, 9.0]]
+    )
+    grouped = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (2, 6)),
+                {
+                    "op_type": "tb_reduction_1_to_dimx_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (2, 2))],
+                },
+                _tb_output(11, 2),
+            ],
+            [(1, (2, 6))],
+            [(2, (2, 2))],
+        ),
+        {1: values},
+    )[0]
+    expected = values.reshape(2, 2, 3).sum(dim=-1)
+    assert torch.equal(grouped, expected)
+
+    with pytest.raises(ValueError, match="not divisible"):
+        graph._cpu_reduction_to_dimx_sum(values, dim=1, reduction_dimx=4)
+
+    reduced_max, reduced_diff = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (2, 6)),
+                {
+                    "op_type": "tb_reduction_1_max_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (2, 1)), _tb_tensor(12, (2, 1))],
+                },
+                _tb_output(11, 2),
+                _tb_output(12, 3),
+            ],
+            [(1, (2, 6))],
+            [(2, (2, 1)), (3, (2, 1))],
+        ),
+        {1: values},
+    )
+    assert torch.equal(reduced_max, values.max(dim=1, keepdim=True).values)
+    assert torch.equal(reduced_diff, torch.zeros_like(reduced_max))
