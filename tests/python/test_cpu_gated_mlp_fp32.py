@@ -702,3 +702,53 @@ def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
     assert not graph._is_tb_layer_norm_graph(broken)
 
     assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
+
+
+def _concat_ops():
+    return [
+        _op("kn_input_op", [], [1]),
+        _op("kn_input_op", [], [2]),
+        _op("kn_concat_1_op", [1, 2], [3]),
+        _op("kn_output_op", [3], []),
+    ]
+
+
+def _add_ops():
+    return [
+        _op("kn_input_op", [], [1]),
+        _op("kn_input_op", [], [2]),
+        _op("kn_add_op", [1, 2], [3]),
+        _op("kn_output_op", [3], []),
+    ]
+
+
+def _rms_ops():
+    return [
+        _op("kn_input_op", [], [1]),
+        _op("kn_rms_norm_op", [1], [2]),
+        _op("kn_output_op", [2], []),
+    ]
+
+
+@pytest.mark.parametrize("backend", ("mps", "ascend", "maca"))
+def test_non_cpu_fallback_backends_execute_graph_ops(graph, backend):
+    # Pattern-matching by input count silently treated concat/add as matmul
+    # and returned RMSNorm inputs unchanged.
+    if backend == "maca" and torch.cuda.is_available():
+        pytest.skip("MACA uses cuda_call when a CUDA device is visible")
+    left = torch.arange(16, dtype=torch.float32).reshape(4, 4)
+    right = left + 100
+    concat = graph.KNGraph(_Graph(_concat_ops()), backend=backend)(
+        inputs=[left, right]
+    )[0]
+    torch.testing.assert_close(concat, torch.cat([left, right], dim=1))
+
+    added = graph.KNGraph(_Graph(_add_ops()), backend=backend)(
+        inputs=[left, right]
+    )[0]
+    torch.testing.assert_close(added, left + right)
+
+    values = torch.tensor([[1.0, 2.0, 3.0, 4.0], [2.0, 0.0, 0.0, 2.0]])
+    normed = graph.KNGraph(_Graph(_rms_ops()), backend=backend)(inputs=[values])[0]
+    torch.testing.assert_close(normed, graph._cpu_rms_norm(values))
+    assert not torch.equal(normed, values)
