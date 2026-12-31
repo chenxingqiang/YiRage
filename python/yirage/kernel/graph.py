@@ -3668,106 +3668,15 @@ class KNGraph:
         return output_tensors
 
     def ascend_call(self, **kwargs):
-        """Execute the optimized graph on Ascend NPU using PyTorch NPU backend
+        """Execute the optimized graph on Ascend by interpreting its operators.
 
-        Since the C++ kernel search is currently disabled for Ascend,
-        we interpret and execute the graph operations using PyTorch directly.
-        torch_npu will accelerate these operations on the Ascend NPU.
-
-        This implementation handles common fused patterns from LLM optimization:
-        - RMSNorm + Linear (for attention QKV projection)
-        - SiLU + Mul + MatMul (for MLP down projection)
-        - Gated MLP patterns
+        C++ kernel search is disabled for Ascend, so execution walks the muGraph
+        with PyTorch. torch_npu accelerates those ops on the NPU. Input-count
+        pattern matching is not used: concat, add, and RMSNorm must follow the
+        graph, not a guessed fused template.
         """
         input_tensors = kwargs.get("inputs", [])
-
-        # Pattern matching for common fused operations
-        if len(input_tensors) == 2:
-            # 2 inputs: likely matmul
-            A, B = input_tensors[0], input_tensors[1]
-            if A.dim() >= 2 and B.dim() >= 2:
-                result = torch.matmul(A, B)
-                return [result]
-
-        elif len(input_tensors) == 3:
-            # 3 inputs: Multiple patterns possible
-            t1, t2, t3 = input_tensors[0], input_tensors[1], input_tensors[2]
-
-            # Pattern 1: RMSNorm + Linear (t1=x, t2=norm_weight(1D), t3=linear_weight(2D))
-            # For QKV projection: hidden_states, layernorm.weight, fused_qkv_weight
-            if t2.dim() == 1 and t3.dim() == 2:
-                eps = 1e-6
-                variance = t1.pow(2).mean(-1, keepdim=True)
-                x_normalized = t1 * torch.rsqrt(variance + eps)
-                x_normed = x_normalized * t2
-                result = torch.matmul(x_normed, t3)
-                return [result]
-
-            # Pattern 2: SiLU + Mul + MatMul (t1=gate, t2=up, t3=down_weight)
-            # For MLP down projection: gate_output, up_output, down_proj.weight.T
-            # Check if t1 and t2 have same shape (both are activations)
-            elif t1.shape == t2.shape and t3.dim() == 2:
-                # SiLU(gate) * up @ weight
-                intermediate = torch.nn.functional.silu(t1) * t2
-                result = torch.matmul(intermediate, t3)
-                return [result]
-
-            # Pattern 3: Two linear layers
-            elif t2.dim() == 2 and t3.dim() == 2:
-                result = torch.matmul(torch.matmul(t1, t2), t3)
-                return [result]
-
-            # Pattern 4: Linear + element-wise
-            elif t2.dim() == 2 and t3.dim() == 1:
-                intermediate = torch.matmul(t1, t2)
-                result = intermediate * t3
-                return [result]
-
-        elif len(input_tensors) == 4:
-            # 4 inputs: MLP or attention patterns
-            x = input_tensors[0]
-            w1, w2, w3 = input_tensors[1], input_tensors[2], input_tensors[3]
-
-            if w1.dim() == 1:
-                # Norm + Gate + Up pattern
-                eps = 1e-6
-                variance = x.pow(2).mean(-1, keepdim=True)
-                x_normed = x * torch.rsqrt(variance + eps) * w1
-                if w2.dim() == 2 and w3.dim() == 2:
-                    gate = torch.matmul(x_normed, w2)
-                    up = torch.matmul(x_normed, w3)
-                    result = torch.nn.functional.silu(gate) * up
-                    return [result]
-            elif w1.dim() == 2:
-                gate = torch.matmul(x, w1)
-                up = torch.matmul(x, w2)
-                intermediate = torch.nn.functional.silu(gate) * up
-                result = torch.matmul(intermediate, w3)
-                return [result]
-
-            results = [torch.matmul(x, w) if w.dim() >= 2 else x * w for w in input_tensors[1:]]
-            return [results[-1] if len(results) > 0 else x]
-
-        elif len(input_tensors) == 5:
-            # Full MLP with norm
-            x, norm_w, gate_w, up_w, down_w = input_tensors
-            eps = 1e-6
-            variance = x.pow(2).mean(-1, keepdim=True)
-            x_normed = x * torch.rsqrt(variance + eps) * norm_w
-            gate = torch.matmul(x_normed, gate_w)
-            up = torch.matmul(x_normed, up_w)
-            intermediate = torch.nn.functional.silu(gate) * up
-            result = torch.matmul(intermediate, down_w)
-            return [result]
-
-        # Ultimate fallback
-        import warnings
-
-        warnings.warn(
-            f"Ascend execution using passthrough for {len(input_tensors)} inputs. "
-            f"Performance may be suboptimal."
-        )
-        return [input_tensors[0]]
+        return _interpret_mugraph_on_cpu(self.cygraph, input_tensors)
 
     def cpu_call(self, **kwargs):
         """Execute the optimized muGraph on CPU by interpreting its operators."""
@@ -3834,14 +3743,16 @@ class KNGraph:
             return _interpret_mugraph_on_cpu_impl(self.cygraph, input_tensors)
 
     def mps_call(self, **kwargs):
-        """Execute the optimized graph on Apple MPS"""
-        return self.ascend_call(**kwargs)  # Use same implementation for now
+        """Execute the optimized graph on Apple MPS by interpreting operators."""
+        input_tensors = kwargs.get("inputs", [])
+        return _interpret_mugraph_on_cpu(self.cygraph, input_tensors)
 
     def maca_call(self, **kwargs):
         """Execute the optimized graph on MetaX MACA GPU (mcPytorch CUDA API)."""
         if torch.cuda.is_available():
             return self.cuda_call(**kwargs)
-        return self.ascend_call(**kwargs)
+        input_tensors = kwargs.get("inputs", [])
+        return _interpret_mugraph_on_cpu(self.cygraph, input_tensors)
 
     def cuda_call(self, **kwargs):
         results = self.compile(**kwargs)
