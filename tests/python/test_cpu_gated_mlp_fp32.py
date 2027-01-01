@@ -445,6 +445,45 @@ def _tb_tensor(guid, dims):
     return {"guid": guid, "num_dims": len(dims), "dim": list(dims)}
 
 
+_TB_IMAP = {"x": -1, "y": -1, "z": -1}
+
+
+def _tb_input(st_guid, dt_guid, dims, imap, forloop_dim):
+    return {
+        "op_type": "tb_input_op",
+        "input_tensors": [],
+        "output_tensors": [_tb_tensor(st_guid, dims)],
+        "input_map": imap,
+        "forloop_dim": forloop_dim,
+        "dtensor": {"guid": dt_guid},
+    }
+
+
+def _tb_output(st_guid, dt_guid, imap):
+    return {
+        "op_type": "tb_output_op",
+        "input_tensors": [{"guid": st_guid}],
+        "output_tensors": [],
+        "output_map": imap,
+        "forloop_dim": -1,
+        "dtensor": {"guid": dt_guid},
+    }
+
+
+def _customized_tb(operators, inputs, outputs, *, grid=(1, 1, 1), forloop_range=1):
+    gx, gy, gz = grid
+    return {
+        "op_type": "kn_customized_op",
+        "input_tensors": [_tb_tensor(guid, dims) for guid, dims in inputs],
+        "output_tensors": [_tb_tensor(guid, dims) for guid, dims in outputs],
+        "bgraph": {
+            "grid_dim": {"x": gx, "y": gy, "z": gz},
+            "forloop_range": forloop_range,
+            "operators": operators,
+        },
+    }
+
+
 def _customized_rms_graph(*, after_accum, rows=8, hidden=32):
     """Customized RMS either inside the forloop or after accumulation."""
     tile = _tb_tensor(10, (rows, hidden))
@@ -702,3 +741,280 @@ def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
     assert not graph._is_tb_layer_norm_graph(broken)
 
     assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
+
+
+def test_cpu_tb_forloop_accum_covers_every_tile(graph):
+    # Softmax, RMS, and online attention accumulate across forloop tiles.
+    # Dropping the second tile, reducing the wrong axis, or dividing mean
+    # before the last iteration silently changes the fused result.
+    rows, cols, tile, loops = 2, 8, 4, 2
+    values = torch.tensor(
+        [
+            [1.0, 8.0, 3.0, 0.0, 4.0, 2.0, 7.0, 6.0],
+            [9.0, 1.0, 5.0, 2.0, 3.0, 8.0, 0.0, 4.0],
+        ]
+    )
+    first, second = values[:, :tile], values[:, tile:]
+
+    summed = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (rows, tile), _TB_IMAP, 1),
+                {
+                    "op_type": "tb_forloop_accum_red_ld_sum_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (rows, 1))],
+                },
+                _tb_output(11, 2, _TB_IMAP),
+            ],
+            [(1, (rows, cols))],
+            [(2, (rows, 1))],
+            forloop_range=loops,
+        ),
+        {1: values},
+    )[0]
+    torch.testing.assert_close(summed, values.sum(dim=-1, keepdim=True), rtol=0, atol=0)
+    assert not torch.equal(summed, first.sum(dim=-1, keepdim=True))
+
+    mean = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (rows, tile), _TB_IMAP, 1),
+                {
+                    "op_type": "tb_forloop_accum_red_ld_mean_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (rows, 1))],
+                },
+                _tb_output(11, 2, _TB_IMAP),
+            ],
+            [(1, (rows, cols))],
+            [(2, (rows, 1))],
+            forloop_range=loops,
+        ),
+        {1: values},
+    )[0]
+    torch.testing.assert_close(mean, values.mean(dim=-1, keepdim=True), rtol=0, atol=0)
+    assert not torch.equal(mean, first.mean(dim=-1, keepdim=True))
+    assert not torch.equal(mean, values.sum(dim=-1, keepdim=True))
+
+    peaked = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (rows, tile), _TB_IMAP, 1),
+                {
+                    "op_type": "tb_forloop_accum_max_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (rows, tile))],
+                },
+                _tb_output(11, 2, _TB_IMAP),
+            ],
+            [(1, (rows, cols))],
+            [(2, (rows, tile))],
+            forloop_range=loops,
+        ),
+        {1: values},
+    )[0]
+    torch.testing.assert_close(peaked, torch.maximum(first, second), rtol=0, atol=0)
+    assert not torch.equal(peaked, second)
+
+    rdx = 2
+    grouped = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (rows, tile), _TB_IMAP, 1),
+                {
+                    "op_type": "tb_forloop_accum_redtox_ld_sum_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (rows, rdx))],
+                },
+                _tb_output(11, 2, _TB_IMAP),
+            ],
+            [(1, (rows, cols))],
+            [(2, (rows, rdx))],
+            forloop_range=loops,
+        ),
+        {1: values},
+    )[0]
+    expected = None
+    for piece in (first, second):
+        partial = piece.reshape(rows, rdx, tile // rdx).sum(dim=-1)
+        expected = partial if expected is None else expected + partial
+    torch.testing.assert_close(grouped, expected, rtol=0, atol=0)
+
+    rescale = torch.tensor([[0.5], [0.25]])
+    scaled = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (rows, tile), _TB_IMAP, 1),
+                _tb_input(12, 3, (rows, 1), _TB_IMAP, -1),
+                {
+                    "op_type": "tb_forloop_accum_no_red_rescale_op",
+                    "input_tensors": [{"guid": 10}, {"guid": 12}],
+                    "output_tensors": [_tb_tensor(11, (rows, tile))],
+                },
+                _tb_output(11, 2, _TB_IMAP),
+            ],
+            [(1, (rows, cols)), (3, (rows, 1))],
+            [(2, (rows, tile))],
+            forloop_range=loops,
+        ),
+        {1: values, 3: rescale},
+    )[0]
+    expected = first * rescale + second
+    torch.testing.assert_close(scaled, expected, rtol=0, atol=0)
+    assert not torch.equal(scaled, first + second)
+
+    scaled_sum = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (rows, tile), _TB_IMAP, 1),
+                _tb_input(12, 3, (rows, 1), _TB_IMAP, -1),
+                {
+                    "op_type": "tb_forloop_accum_red_ld_sum_rescale_op",
+                    "input_tensors": [{"guid": 10}, {"guid": 12}],
+                    "output_tensors": [_tb_tensor(11, (rows, 1))],
+                },
+                _tb_output(11, 2, _TB_IMAP),
+            ],
+            [(1, (rows, cols)), (3, (rows, 1))],
+            [(2, (rows, 1))],
+            forloop_range=loops,
+        ),
+        {1: values, 3: rescale},
+    )[0]
+    expected = first.sum(dim=-1, keepdim=True) * rescale + second.sum(
+        dim=-1, keepdim=True
+    )
+    torch.testing.assert_close(scaled_sum, expected, rtol=0, atol=0)
+
+
+def test_cpu_tb_grid_and_forloop_write_distinct_tiles(graph):
+    # Each grid block owns one mapped slice. Ignoring the map rewrites the
+    # first tile into every output block and leaves the rest at zero.
+    matrix = torch.arange(16, dtype=torch.float32).reshape(4, 4)
+    for grid, imap, tile in (
+        ((2, 1, 1), {"x": 0, "y": -1, "z": -1}, (2, 4)),
+        ((1, 2, 1), {"x": -1, "y": 1, "z": -1}, (4, 2)),
+    ):
+        copied = graph._execute_tbgraph_on_cpu(
+            _customized_tb(
+                [
+                    _tb_input(10, 1, tile, imap, -1),
+                    {
+                        "op_type": "tb_forloop_accum_no_red_op",
+                        "input_tensors": [{"guid": 10}],
+                        "output_tensors": [_tb_tensor(11, tile)],
+                    },
+                    _tb_output(11, 2, imap),
+                ],
+                [(1, (4, 4))],
+                [(2, (4, 4))],
+                grid=grid,
+            ),
+            {1: matrix},
+        )[0]
+        torch.testing.assert_close(copied, matrix, rtol=0, atol=0)
+
+    volume = torch.arange(16, dtype=torch.float32).reshape(2, 2, 4)
+    copied_z = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (1, 2, 4), {"x": -1, "y": -1, "z": 0}, -1),
+                {
+                    "op_type": "tb_forloop_accum_no_red_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (1, 2, 4))],
+                },
+                _tb_output(11, 2, {"x": -1, "y": -1, "z": 0}),
+            ],
+            [(1, (2, 2, 4))],
+            [(2, (2, 2, 4))],
+            grid=(1, 1, 2),
+        ),
+        {1: volume},
+    )[0]
+    torch.testing.assert_close(copied_z, volume, rtol=0, atol=0)
+
+    rows = torch.arange(32, dtype=torch.float32).reshape(4, 8)
+    reduced = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (2, 4), {"x": 0, "y": -1, "z": -1}, 1),
+                {
+                    "op_type": "tb_forloop_accum_red_ld_sum_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (2, 1))],
+                },
+                _tb_output(11, 2, {"x": 0, "y": -1, "z": -1}),
+            ],
+            [(1, (4, 8))],
+            [(2, (4, 1))],
+            grid=(2, 1, 1),
+            forloop_range=2,
+        ),
+        {1: rows},
+    )[0]
+    torch.testing.assert_close(reduced, rows.sum(dim=-1, keepdim=True), rtol=0, atol=0)
+
+
+def test_cpu_tb_reduction_max_carries_previous_tile(graph):
+    # Online softmax keeps the running max. A missing carry reports a zero
+    # diff on the later tile and rescales from the wrong peak.
+    values = torch.tensor([[1.0, 5.0, 2.0, 0.0], [3.0, 1.0, 9.0, 4.0]])
+    reduced_max, reduced_diff = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (2, 2), _TB_IMAP, 1),
+                {
+                    "op_type": "tb_reduction_1_max_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (2, 1)), _tb_tensor(12, (2, 1))],
+                },
+                _tb_output(11, 2, _TB_IMAP),
+                _tb_output(12, 3, _TB_IMAP),
+            ],
+            [(1, (2, 4))],
+            [(2, (2, 1)), (3, (2, 1))],
+            forloop_range=2,
+        ),
+        {1: values},
+    )
+    first_max = values[:, :2].max(dim=-1, keepdim=True).values
+    second_max = values[:, 2:].max(dim=-1, keepdim=True).values
+    running = torch.maximum(first_max, second_max)
+    torch.testing.assert_close(reduced_max, running, rtol=0, atol=0)
+    torch.testing.assert_close(reduced_diff, first_max - running, rtol=0, atol=0)
+    assert reduced_diff[1, 0] < 0
+
+
+def test_fp16_forloop_rms_accum_reduces_in_fp32(graph):
+    # Squares of 300 overflow FP16. The forloop RMS accumulator must keep
+    # the FP32 partials until the last tile, then restore FP16.
+    hidden = torch.tensor(
+        [[300.0, -300.0, 0.5, -0.25, 300.0, -300.0, 1.0, -1.0]],
+        dtype=torch.float16,
+    )
+    naive = torch.sqrt(hidden.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+    reference = torch.sqrt(hidden.float().pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+    assert torch.isinf(naive).all()
+    output = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (1, 4), _TB_IMAP, 1),
+                {
+                    "op_type": "tb_forloop_accum_red_ld_rms_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(11, (1, 1))],
+                },
+                _tb_output(11, 2, _TB_IMAP),
+            ],
+            [(1, (1, 8))],
+            [(2, (1, 1))],
+            forloop_range=2,
+        ),
+        {1: hidden},
+    )[0]
+    assert output.dtype == torch.float16
+    torch.testing.assert_close(output, reference.half(), rtol=0, atol=0)
+    assert torch.isfinite(output).all()
+    assert not torch.equal(output, naive.half())
