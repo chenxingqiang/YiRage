@@ -17,6 +17,7 @@
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "layout.h"
+#include "utils/fingerprint_functions.h"
 #include "utils/hash_utils.h"
 #include <cassert>
 
@@ -139,10 +140,103 @@ KNElementBinaryOp::operator json() const {
               {"output_tensors", output_tensors}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU)
+namespace {
+size_t broadcast_fingerprint_index(DTensor const &input, DTensor const &output,
+                                   size_t linear) {
+  size_t index = 0;
+  size_t stride = 1;
+  for (int d = output.num_dims - 1; d >= 0; --d) {
+    int coord = static_cast<int>(linear % output.dim[d]);
+    linear /= output.dim[d];
+    int src = input.dim[d] == 1 ? 0 : coord;
+    index += static_cast<size_t>(src) * stride;
+    stride *= input.dim[d];
+  }
+  return index;
+}
+
+type::FPType sub_fingerprint(type::FPType a, type::FPType b) {
+  uint32_t x = a;
+  uint32_t y = b % config::FP_PQ;
+  return static_cast<type::FPType>((x + config::FP_PQ - y) % config::FP_PQ);
+}
+} // namespace
+
 bool KNElementBinaryOp::fingerprint(void) {
-  // CPU/Ascend fingerprint simplified
+  auto mesh = kgraph->gpu_dim;
+  if (kgraph->disable_fingerprint || input_tensors.size() != 2 ||
+      output_tensors.size() != 1 || !mesh.x ||
+      mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 || mesh.z != 1)
+    return false;
+  auto const &lhs = input_tensors[0];
+  auto const &rhs = input_tensors[1];
+  auto const &out = output_tensors[0];
+  if (lhs.num_dims != out.num_dims || rhs.num_dims != out.num_dims ||
+      !disjoint_fingerprint_storage(lhs, out) ||
+      !disjoint_fingerprint_storage(rhs, out))
+    return false;
+  for (int d = 0; d < out.num_dims; ++d) {
+    if ((lhs.dim[d] != out.dim[d] && lhs.dim[d] != 1) ||
+        (rhs.dim[d] != out.dim[d] && rhs.dim[d] != 1))
+      return false;
+  }
+
+  using namespace yirage::type;
+  switch (op_type) {
+  case KN_ADD_OP:
+  case KN_SUB_OP:
+  case KN_MUL_OP:
+  case KN_DIV_OP:
+  case KN_POW_OP:
+    break;
+  default:
+    return false;
+  }
+
+  DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
+  if (!dmm->ensure_fingerprint_ranks(mesh.x) ||
+      dmm->div_p_lookup_table == nullptr || dmm->div_q_lookup_table == nullptr)
+    return false;
+
+  size_t count = out.num_elements();
+  for (unsigned rank = 0; rank < mesh.x; ++rank) {
+    char *base = dmm->fp_base_ptr[rank];
+    if (!base)
+      return false;
+    auto *a = reinterpret_cast<FPType *>(base + lhs.fp_offset);
+    auto *b = reinterpret_cast<FPType *>(base + rhs.fp_offset);
+    auto *c = reinterpret_cast<FPType *>(base + out.fp_offset);
+    for (size_t i = 0; i < count; ++i) {
+      FPType x = a[broadcast_fingerprint_index(lhs, out, i)];
+      FPType y = b[broadcast_fingerprint_index(rhs, out, i)];
+      switch (op_type) {
+      case KN_ADD_OP:
+        c[i] = utils::compute_add_fingerprint(x, y);
+        break;
+      case KN_SUB_OP:
+        c[i] = sub_fingerprint(x, y);
+        break;
+      case KN_MUL_OP:
+        c[i] = utils::compute_mul_fingerprint(x, y);
+        break;
+      case KN_DIV_OP:
+        c[i] = utils::compute_div_fingerprint(x, y, dmm->div_p_lookup_table,
+                                              dmm->div_q_lookup_table);
+        break;
+      case KN_POW_OP:
+        c[i] = utils::compute_pow_fingerprint(x, y);
+        break;
+      default:
+        return false;
+      }
+    }
+  }
+  return true;
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNElementBinaryOp::fingerprint(void) {
+  // Ascend keeps the historical host no-op until a real fingerprint lands.
   return true;
 }
 #endif

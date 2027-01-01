@@ -1057,6 +1057,13 @@ cdef class CyKNGraph:
             operators.append(self._get_kn_operator_info(op))
         return operators
 
+    def fingerprint_matches(self, CyKNGraph other):
+        """Return True when candidate fingerprints match this marked graph."""
+        cdef ProbabilisticVerifier *verifier = new ProbabilisticVerifier(self.p_kgraph[0])
+        cdef bint ok = verifier.verify(other.p_kgraph[0]).is_valid()
+        del verifier
+        return ok
+
     def get_num_inputs(self):
         return self.p_kgraph.get_num_input_dtensors()
 

@@ -105,3 +105,59 @@ def test_plain_matmul_fast_path_when_enabled():
     assert _is_plain_matmul_mugraph(kg.cygraph)
     out = kg(inputs=inputs)[0]
     assert torch.allclose(out, ref, rtol=0.02, atol=0.08)
+
+
+def _fingerprint_pair(build_ref, build_cand):
+    import yirage as yr
+
+    ref = yr.new_kernel_graph()
+    cand = yr.new_kernel_graph()
+    build_ref(ref, mark=True)
+    build_cand(cand, mark=False)
+    return ref.cygraph.fingerprint_matches(cand.cygraph)
+
+
+def test_cpu_fingerprint_rejects_inequivalent_elementwise_graphs():
+    def exp_graph(g, mark):
+        x = g.new_input(dims=(4, 8), dtype=yr.float16)
+        y = g.exp(x)
+        if mark:
+            g.mark_output(y)
+
+    def relu_graph(g, mark):
+        x = g.new_input(dims=(4, 8), dtype=yr.float16)
+        y = g.relu(x)
+        if mark:
+            g.mark_output(y)
+
+    def add_graph(g, mark):
+        a = g.new_input(dims=(4, 8), dtype=yr.float16)
+        b = g.new_input(dims=(4, 8), dtype=yr.float16)
+        y = g.add(a, b)
+        if mark:
+            g.mark_output(y)
+
+    def mul_graph(g, mark):
+        a = g.new_input(dims=(4, 8), dtype=yr.float16)
+        b = g.new_input(dims=(4, 8), dtype=yr.float16)
+        y = g.mul(a, b)
+        if mark:
+            g.mark_output(y)
+
+    def reduce_graph(dim):
+        def _build(g, mark):
+            x = g.new_input(dims=(4, 8), dtype=yr.float16)
+            y = g.reduction(x, dim)
+            if mark:
+                g.mark_output(y)
+
+        return _build
+
+    import yirage as yr
+
+    assert _fingerprint_pair(exp_graph, exp_graph)
+    assert not _fingerprint_pair(exp_graph, relu_graph)
+    assert _fingerprint_pair(add_graph, add_graph)
+    assert not _fingerprint_pair(add_graph, mul_graph)
+    assert _fingerprint_pair(reduce_graph(0), reduce_graph(0))
+    assert not _fingerprint_pair(reduce_graph(0), reduce_graph(1))
