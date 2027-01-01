@@ -382,6 +382,15 @@ cdef extern from "threadblock/graph.h" namespace "yirage::threadblock":
         int reduction_dimx
         vector[CppTBOperator*] operators
 
+cdef extern from "search/verification/output_match.h" namespace "yirage::search":
+    cdef cppclass OutputMatch:
+        bool is_valid()
+
+cdef extern from "search/verification/probabilistic_verifier.h" namespace "yirage::search":
+    cdef cppclass ProbabilisticVerifier:
+        ProbabilisticVerifier(const CppKNGraph &input_graph) except +
+        OutputMatch verify(const CppKNGraph &graph)
+
 cdef extern from "search/search_c.h" namespace "yirage::search_c":
     ctypedef struct MInt3:
         int x

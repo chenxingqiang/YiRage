@@ -17,6 +17,7 @@
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "layout.h"
+#include "utils/fingerprint_functions.h"
 #include "utils/hash_utils.h"
 #include <cassert>
 
@@ -242,10 +243,86 @@ KNElementUnaryOp::operator json() const {
   return j;
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU)
 bool KNElementUnaryOp::fingerprint(void) {
-  // CPU/Ascend fingerprint - simplified implementation
+  auto mesh = kgraph->gpu_dim;
+  if (kgraph->disable_fingerprint || input_tensors.size() != 1 ||
+      output_tensors.size() != 1 || !mesh.x ||
+      mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 || mesh.z != 1)
+    return false;
+  auto const &input = input_tensors[0];
+  auto const &output = output_tensors[0];
+  if (!separate_fingerprint_buffers(input, output) ||
+      input.num_elements() != output.num_elements())
+    return false;
+
+  using namespace yirage::type;
+  switch (op_type) {
+  case KN_EXP_OP:
+  case KN_SQUARE_OP:
+  case KN_SQRT_OP:
+  case KN_SILU_OP:
+  case KN_GELU_OP:
+  case KN_RELU_OP:
+  case KN_CLAMP_OP:
+  case KN_MUL_SCALAR_OP:
+    break;
+  default:
+    return false;
+  }
+
+  DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
+  if (!dmm->ensure_fingerprint_ranks(mesh.x) ||
+      dmm->exp_lookup_table == nullptr || dmm->sqrt_p_lookup_table == nullptr ||
+      dmm->sqrt_q_lookup_table == nullptr)
+    return false;
+
+  size_t count = input.num_elements();
+  FPType scalar_fp =
+      static_cast<FPType>(scalar * 1000) % config::FP_PQ;
+  for (unsigned rank = 0; rank < mesh.x; ++rank) {
+    char *base = dmm->fp_base_ptr[rank];
+    if (!base)
+      return false;
+    auto *src = reinterpret_cast<FPType *>(base + input.fp_offset);
+    auto *dst = reinterpret_cast<FPType *>(base + output.fp_offset);
+    for (size_t i = 0; i < count; ++i) {
+      switch (op_type) {
+      case KN_EXP_OP:
+        dst[i] = utils::compute_exp_fingerprint(src[i], dmm->exp_lookup_table);
+        break;
+      case KN_SQUARE_OP:
+        dst[i] = utils::compute_square_fingerprint(src[i]);
+        break;
+      case KN_SQRT_OP:
+        dst[i] = utils::compute_sqrt_fingerprint(
+            src[i], dmm->sqrt_p_lookup_table, dmm->sqrt_q_lookup_table);
+        break;
+      case KN_SILU_OP:
+        dst[i] = utils::compute_silu_fingerprint(src[i], dmm->exp_lookup_table);
+        break;
+      case KN_GELU_OP:
+        dst[i] = utils::compute_gelu_fingerprint(src[i], dmm->exp_lookup_table);
+        break;
+      case KN_RELU_OP:
+        dst[i] = utils::compute_relu_fingerprint(src[i]);
+        break;
+      case KN_CLAMP_OP:
+        dst[i] = utils::compute_clamp_fingerprint(src[i]);
+        break;
+      case KN_MUL_SCALAR_OP:
+        dst[i] = utils::compute_mul_fingerprint(src[i], scalar_fp);
+        break;
+      default:
+        return false;
+      }
+    }
+  }
+  return true;
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNElementUnaryOp::fingerprint(void) {
+  // Ascend keeps the historical host no-op until a real fingerprint lands.
   return true;
 }
 #endif

@@ -17,9 +17,11 @@
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "layout.h"
+#include "utils/fingerprint_functions.h"
 #include "utils/hash_utils.h"
 #include <cassert>
 #include <iostream>
+#include <vector>
 
 namespace yirage {
 namespace kernel {
@@ -78,11 +80,51 @@ KNAllReduceOp::operator json() const {
               {"inplace", inplace}};
 }
 
-#if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
-    defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+#if defined(YIRAGE_FINGERPRINT_USE_CPU)
 bool KNAllReduceOp::fingerprint(void) {
-  // Simplified fingerprint for CPU/Ascend (host-side verification)
-  // The actual kernel execution will be verified at runtime
+  auto mesh = kgraph->gpu_dim;
+  if (kgraph->disable_fingerprint || input_tensors.size() != 1 ||
+      output_tensors.size() != 1 || !mesh.x ||
+      mesh.x > config::MAX_NUM_DEVICES || mesh.y != 1 || mesh.z != 1)
+    return false;
+  auto const &input = input_tensors[0];
+  auto const &output = output_tensors[0];
+  if (input.num_elements() != output.num_elements() ||
+      !valid_fingerprint_buffer(input) || !valid_fingerprint_buffer(output))
+    return false;
+  if (inplace) {
+    if (input.fp_offset != output.fp_offset)
+      return false;
+  } else if (!separate_fingerprint_buffers(input, output)) {
+    return false;
+  }
+
+  DeviceMemoryManager *dmm = DeviceMemoryManager::get_instance();
+  if (!dmm->ensure_fingerprint_ranks(mesh.x))
+    return false;
+
+  size_t count = input.num_elements();
+  std::vector<type::FPType *> inputs(mesh.x, nullptr);
+  std::vector<type::FPType *> outputs(mesh.x, nullptr);
+  for (unsigned rank = 0; rank < mesh.x; ++rank) {
+    char *base = dmm->fp_base_ptr[rank];
+    if (!base)
+      return false;
+    inputs[rank] = reinterpret_cast<type::FPType *>(base + input.fp_offset);
+    outputs[rank] = reinterpret_cast<type::FPType *>(base + output.fp_offset);
+  }
+  for (size_t i = 0; i < count; ++i) {
+    type::FPType sum = 0;
+    for (unsigned rank = 0; rank < mesh.x; ++rank)
+      sum = utils::compute_add_fingerprint(sum, inputs[rank][i]);
+    for (unsigned rank = 0; rank < mesh.x; ++rank)
+      outputs[rank][i] = sum;
+  }
+  return true;
+}
+#elif defined(YIRAGE_FINGERPRINT_USE_ASCEND)
+bool KNAllReduceOp::fingerprint(void) {
+  // Ascend keeps the historical host no-op until a real fingerprint lands.
   return true;
 }
 #endif
