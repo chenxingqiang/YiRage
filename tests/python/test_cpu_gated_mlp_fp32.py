@@ -702,3 +702,301 @@ def test_layer_norm_matcher_rejects_near_miss_graphs(graph):
     assert not graph._is_tb_layer_norm_graph(broken)
 
     assert not graph._is_tb_layer_norm_graph(ops + [ops[-1]])
+
+
+_TB_IMAP = {"x": -1, "y": -1, "z": -1}
+
+
+def _kn_outputs(*guids):
+    return [_op("kn_output_op", [guid], []) for guid in guids]
+
+
+def _tb_input(st_guid, dt_guid, dims, *, forloop_dim=-1):
+    return {
+        "op_type": "tb_input_op",
+        "input_tensors": [],
+        "output_tensors": [_tb_tensor(st_guid, dims)],
+        "input_map": _TB_IMAP,
+        "forloop_dim": forloop_dim,
+        "dtensor": {"guid": dt_guid},
+    }
+
+
+def _tb_output(st_guid, dt_guid):
+    return {
+        "op_type": "tb_output_op",
+        "input_tensors": [{"guid": st_guid}],
+        "output_tensors": [],
+        "output_map": _TB_IMAP,
+        "forloop_dim": -1,
+        "dtensor": {"guid": dt_guid},
+    }
+
+
+def _customized_tb(operators, inputs, outputs, *, forloop_range=1):
+    return {
+        "op_type": "kn_customized_op",
+        "input_tensors": [_tb_tensor(guid, dims) for guid, dims in inputs],
+        "output_tensors": [_tb_tensor(guid, dims) for guid, dims in outputs],
+        "bgraph": {
+            "grid_dim": {"x": 1, "y": 1, "z": 1},
+            "forloop_range": forloop_range,
+            "operators": operators,
+        },
+    }
+
+
+def _run_kn(graph, ops, inputs):
+    return graph._interpret_mugraph_on_cpu_impl(_Graph(ops), inputs)
+
+
+def test_cpu_interpreter_kn_elementwise_and_broadcast_matmul(graph):
+    # Residual adds, gated products, and [B,S,K]@[K,N] projections all go
+    # through this interpreter. A swapped subtract/divide or a flattened
+    # 3-D matmul silently changes every later decode row.
+    left = torch.tensor([[1.0, 4.0, -2.0], [0.5, -3.0, 8.0]])
+    right = torch.tensor([[2.0, -1.0, 4.0], [1.5, 2.0, -0.5]])
+    positive = torch.tensor([[0.25, 1.0, 4.0], [0.5, 2.0, 8.0]])
+
+    for op_type, expected in (
+        ("kn_add_op", left + right),
+        ("kn_sub_op", left - right),
+        ("kn_mul_op", left * right),
+        ("kn_div_op", left / right),
+        ("kn_pow_op", torch.pow(left.abs() + 0.5, right.abs())),
+    ):
+        operands = (left.abs() + 0.5, right.abs()) if op_type == "kn_pow_op" else (left, right)
+        got = _run_kn(
+            graph,
+            [
+                _op("kn_input_op", [], [1]),
+                _op("kn_input_op", [], [2]),
+                _op(op_type, [1, 2], [3]),
+                *_kn_outputs(3),
+            ],
+            list(operands),
+        )[0]
+        torch.testing.assert_close(got, expected, rtol=0, atol=0)
+        if op_type in ("kn_sub_op", "kn_div_op"):
+            swapped = right - left if op_type == "kn_sub_op" else right / left
+            assert not torch.equal(got, swapped)
+
+    for op_type, values, expected in (
+        ("kn_exp_op", left, torch.exp(left)),
+        ("kn_square_op", left, left * left),
+        ("kn_sqrt_op", positive, torch.sqrt(positive)),
+        ("kn_log_op", positive, torch.log(positive)),
+        ("kn_silu_op", left, F.silu(left)),
+        ("kn_gelu_op", left, F.gelu(left)),
+        ("kn_relu_op", left, F.relu(left)),
+        ("kn_sigmoid_op", left, torch.sigmoid(left)),
+    ):
+        got = _run_kn(
+            graph,
+            [
+                _op("kn_input_op", [], [1]),
+                _op(op_type, [1], [2]),
+                *_kn_outputs(2),
+            ],
+            [values],
+        )[0]
+        torch.testing.assert_close(got, expected, rtol=1e-6, atol=1e-6)
+
+    activations = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4) / 10
+    weight = torch.arange(20, dtype=torch.float32).reshape(4, 5) / 7 - 1
+    projected = _run_kn(
+        graph,
+        [
+            _op("kn_input_op", [], [1]),
+            _op("kn_input_op", [], [2]),
+            _op("kn_matmul_op", [1, 2], [3]),
+            *_kn_outputs(3),
+        ],
+        [activations, weight],
+    )[0]
+    assert projected.shape == (2, 3, 5)
+    torch.testing.assert_close(projected, activations @ weight, rtol=1e-5, atol=1e-5)
+    flat = activations.reshape(-1, 4) @ weight
+    torch.testing.assert_close(projected.reshape(-1, 5), flat, rtol=1e-5, atol=1e-5)
+
+    with pytest.raises(NotImplementedError, match="unhandled KN op"):
+        _run_kn(
+            graph,
+            [
+                _op("kn_input_op", [], [1]),
+                _op("kn_softmax_op", [1], [2]),
+                *_kn_outputs(2),
+            ],
+            [left],
+        )
+
+
+def test_cpu_tb_reductions_follow_axis_and_keep_dim(graph):
+    # LayerNorm and attention reduce one named axis and keep that axis at
+    # length 1. Reducing a neighbor axis, or dropping keepdim, broadcasts
+    # the wrong statistics into the next square or softmax tile.
+    volume = torch.arange(24, dtype=torch.float32).reshape(2, 3, 4)
+    for axis, op_type in (
+        (0, "tb_reduction_0_op"),
+        (1, "tb_reduction_1_op"),
+        (2, "tb_reduction_2_op"),
+    ):
+        tile = tuple(volume.shape)
+        kept = list(volume.shape)
+        kept[axis] = 1
+        reduced = graph._execute_tbgraph_on_cpu(
+            _customized_tb(
+                [
+                    _tb_input(10, 1, tile),
+                    {
+                        "op_type": op_type,
+                        "input_tensors": [{"guid": 10}],
+                        "output_tensors": [_tb_tensor(11, tuple(kept))],
+                    },
+                    _tb_output(11, 2),
+                ],
+                [(1, tile)],
+                [(2, tuple(kept))],
+            ),
+            {1: volume},
+        )[0]
+        expected = volume.sum(dim=axis, keepdim=True)
+        assert reduced.shape == expected.shape
+        torch.testing.assert_close(reduced, expected, rtol=0, atol=0)
+        other = (axis + 1) % 3
+        assert reduced.shape != volume.sum(dim=other, keepdim=True).shape
+
+    grouped_src = torch.arange(48, dtype=torch.float32).reshape(2, 6, 4)
+    for axis, op_type, rdx in (
+        (0, "tb_reduction_0_to_dimx_op", 1),
+        (1, "tb_reduction_1_to_dimx_op", 2),
+        (2, "tb_reduction_2_to_dimx_op", 2),
+    ):
+        out_shape = list(grouped_src.shape)
+        out_shape[axis] = rdx
+        grouped = graph._execute_tbgraph_on_cpu(
+            _customized_tb(
+                [
+                    _tb_input(10, 1, tuple(grouped_src.shape)),
+                    {
+                        "op_type": op_type,
+                        "input_tensors": [{"guid": 10}],
+                        "output_tensors": [_tb_tensor(11, tuple(out_shape))],
+                    },
+                    _tb_output(11, 2),
+                ],
+                [(1, tuple(grouped_src.shape))],
+                [(2, tuple(out_shape))],
+            ),
+            {1: grouped_src},
+        )[0]
+        expected = graph._cpu_reduction_to_dimx_sum(
+            grouped_src, dim=axis, reduction_dimx=rdx
+        )
+        torch.testing.assert_close(grouped, expected, rtol=0, atol=0)
+        assert grouped.shape == tuple(out_shape)
+
+    for axis, op_type in (
+        (0, "tb_reduction_0_max_op"),
+        (2, "tb_reduction_2_max_op"),
+    ):
+        kept = list(volume.shape)
+        kept[axis] = 1
+        reduced_max, reduced_diff = graph._execute_tbgraph_on_cpu(
+            _customized_tb(
+                [
+                    _tb_input(10, 1, tuple(volume.shape)),
+                    {
+                        "op_type": op_type,
+                        "input_tensors": [{"guid": 10}],
+                        "output_tensors": [
+                            _tb_tensor(11, tuple(kept)),
+                            _tb_tensor(12, tuple(kept)),
+                        ],
+                    },
+                    _tb_output(11, 2),
+                    _tb_output(12, 3),
+                ],
+                [(1, tuple(volume.shape))],
+                [(2, tuple(kept)), (3, tuple(kept))],
+            ),
+            {1: volume},
+        )
+        expected = volume.max(dim=axis, keepdim=True).values
+        torch.testing.assert_close(reduced_max, expected, rtol=0, atol=0)
+        torch.testing.assert_close(
+            reduced_diff, torch.zeros_like(expected), rtol=0, atol=0
+        )
+
+
+def test_cpu_tb_after_accum_residual_and_unsupported_ops(graph):
+    # Residual MLP graphs add after the forloop accumulator. Running that
+    # add inside the loop, or treating an unknown TB opcode as a copy,
+    # would drop the residual or hide a missing kernel.
+    values = torch.tensor([[1.0, -2.0, 3.0], [4.0, 0.5, -1.5]])
+    residual = torch.tensor([[0.5, 0.5, 0.5], [-1.0, 2.0, 0.0]])
+    fused = graph._execute_tbgraph_on_cpu(
+        _customized_tb(
+            [
+                _tb_input(10, 1, (2, 3)),
+                _tb_input(11, 3, (2, 3)),
+                {
+                    "op_type": "tb_forloop_accum_no_red_op",
+                    "input_tensors": [{"guid": 10}],
+                    "output_tensors": [_tb_tensor(12, (2, 3))],
+                },
+                {
+                    "op_type": "tb_add_op",
+                    "input_tensors": [{"guid": 12}, {"guid": 11}],
+                    "output_tensors": [_tb_tensor(13, (2, 3))],
+                },
+                _tb_output(13, 2),
+            ],
+            [(1, (2, 3)), (3, (2, 3))],
+            [(2, (2, 3))],
+        ),
+        {1: values, 3: residual},
+    )[0]
+    torch.testing.assert_close(fused, values + residual, rtol=0, atol=0)
+    assert not torch.equal(fused, values)
+
+    with pytest.raises(NotImplementedError, match="tb_softmax_op"):
+        graph._execute_tbgraph_on_cpu(
+            _customized_tb(
+                [
+                    _tb_input(10, 1, (2, 3)),
+                    {
+                        "op_type": "tb_softmax_op",
+                        "input_tensors": [{"guid": 10}],
+                        "output_tensors": [_tb_tensor(11, (2, 3))],
+                    },
+                    _tb_output(11, 2),
+                ],
+                [(1, (2, 3))],
+                [(2, (2, 3))],
+            ),
+            {1: values},
+        )
+
+    with pytest.raises(NotImplementedError, match="post-forloop"):
+        graph._execute_tbgraph_on_cpu(
+            _customized_tb(
+                [
+                    _tb_input(10, 1, (2, 3)),
+                    {
+                        "op_type": "tb_forloop_accum_no_red_op",
+                        "input_tensors": [{"guid": 10}],
+                        "output_tensors": [_tb_tensor(11, (2, 3))],
+                    },
+                    {
+                        "op_type": "tb_softmax_op",
+                        "input_tensors": [{"guid": 11}],
+                        "output_tensors": [_tb_tensor(12, (2, 3))],
+                    },
+                    _tb_output(12, 2),
+                ],
+                [(1, (2, 3))],
+                [(2, (2, 3))],
+            ),
+            {1: values},
+        )
