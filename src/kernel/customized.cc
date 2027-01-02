@@ -17,6 +17,7 @@
 #include "kernel/device_memory_manager.h"
 #include "kernel/graph.h"
 #include "threadblock/chunk.h"
+#include "threadblock/concat.h"
 #include "threadblock/element_unary.h"
 #include "threadblock/graph.h"
 #include "threadblock/operator.h"
@@ -295,9 +296,69 @@ KNCustomizedOp::operator json() const {
               {"bgraph", bgraph}};
 }
 
+namespace {
+size_t hash_stensor_owner_independent(threadblock::STensor const &tensor) {
+  size_t ret = std::hash<int>()(static_cast<int>(tensor.data_type));
+  hash_combine(ret, static_cast<int>(tensor.layout));
+  hash_combine(ret, tensor.num_dims);
+  for (int i = 0; i < tensor.num_dims; ++i) {
+    hash_combine(ret, tensor.dim[i]);
+  }
+  hash_combine(ret, tensor.after_accum);
+  return ret;
+}
+} // namespace
+
 size_t KNCustomizedOp::get_owner_independent_hash() const {
-  // CPU fingerprint simplified
-  return true;
+  size_t ret = KNOperator::get_owner_independent_hash();
+  hash_combine(ret, bgraph.grid_dim);
+  hash_combine(ret, bgraph.block_dim);
+  hash_combine(ret, bgraph.cluster_dim);
+  hash_combine(ret, bgraph.forloop_range);
+  hash_combine(ret, bgraph.reduction_dimx);
+  hash_combine(ret, bgraph.operators.size());
+  for (threadblock::TBOperator const *op : bgraph.operators) {
+    hash_combine(ret, static_cast<int>(op->op_type));
+    hash_combine(ret, op->input_tensors.size());
+    for (threadblock::STensor const &tensor : op->input_tensors) {
+      hash_combine(ret, hash_stensor_owner_independent(tensor));
+    }
+    hash_combine(ret, op->output_tensors.size());
+    for (threadblock::STensor const &tensor : op->output_tensors) {
+      hash_combine(ret, hash_stensor_owner_independent(tensor));
+    }
+    if (auto const *input =
+            dynamic_cast<threadblock::TBInputOp const *>(op)) {
+      hash_combine(ret, input->input_map);
+      hash_combine(ret, input->forloop_dim);
+    } else if (auto const *output =
+                   dynamic_cast<threadblock::TBOutputOp const *>(op)) {
+      hash_combine(ret, output->output_map);
+      hash_combine(ret, output->forloop_dim);
+      hash_combine(ret, static_cast<int>(output->epilogue));
+    } else if (auto const *clamp =
+                   dynamic_cast<threadblock::TBClampUnaryOp const *>(op)) {
+      hash_combine(ret, clamp->min_val);
+      hash_combine(ret, clamp->max_val);
+    } else if (auto const *unary =
+                   dynamic_cast<threadblock::TBElementUnaryOp const *>(op)) {
+      if (op->op_type == type::TB_MUL_SCALAR_OP) {
+        hash_combine(ret, unary->scalar);
+      }
+    } else if (auto const *split =
+                   dynamic_cast<threadblock::TBSplitOp const *>(op)) {
+      hash_combine(ret, split->split_size);
+      hash_combine(ret, split->split_dim);
+    } else if (auto const *concat =
+                   dynamic_cast<threadblock::TBConcatOp const *>(op)) {
+      hash_combine(ret, concat->concat_dim);
+    } else if (auto const *chunk =
+                   dynamic_cast<threadblock::TBChunkOp const *>(op)) {
+      hash_combine(ret, chunk->chunk_size);
+      hash_combine(ret, chunk->chunk_dim);
+    }
+  }
+  return ret;
 }
 
 #if defined(YIRAGE_FINGERPRINT_USE_CPU) ||                                     \
